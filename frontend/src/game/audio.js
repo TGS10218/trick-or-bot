@@ -56,9 +56,12 @@ export function playBoo() {
 
 // ---------------------------------------------------------------------------
 // 음원 파일 재생 (frontend/public/assets/sounds/, 목록과 출처는 CREDITS.md)
-//   배경음 bgm/ : playBgm(이름) — 한 곡만 나오고, bgm/loops.json의 구간을 끊김 없이 반복
-//   효과음 sfx/ : playSfx(이름)
-//   목소리 voice/: playVoice(묶음) — 묶음 안에서 무작위로 하나 (방금 나온 번호는 피함)
+//   playBgm(이름) / stopBgm()  배경음. 한 곡만 나오고 bgm/loops.json의 구간을 끊김 없이 반복
+//   playSfx(이름)              효과음
+//   playVoice(묶음)            대사. 묶음 안에서 무작위로 하나, 한 번에 하나만, 나오는 동안 배경음을 줄인다
+//   stopGameSounds()           게임 중 효과음·대사를 한 번에 끈다 (게임 끝, 화면 나감)
+//   playClick()                버튼 클릭음 (화면이 바뀌어도 끊기지 않음)
+//   playDing(isStart)          카운트다운 "띵" (파일 없이 합성)
 // ---------------------------------------------------------------------------
 const SOUND_DIR = '/assets/sounds/';
 
@@ -76,6 +79,7 @@ let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호
 const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
 let voiceSrc = null;    // 지금 나오는 목소리 (목소리는 한 번에 하나만)
+const gameSounds = new Set();  // 지금 나오는 게임 중 효과음·목소리
 
 // 사용자 입력 전에도 만들 수 있다 (소리는 unlockAudio() 뒤에 나기 시작)
 function getCtx() {
@@ -106,8 +110,7 @@ function playBuffer(buf) {
   return src;
 }
 
-// 게임 중에 나는 효과음·목소리. 게임이 끝나거나 화면을 나가면 stopGameSounds()로 한 번에 끈다
-const gameSounds = new Set();
+// 게임 중에 나는 효과음·목소리는 gameSounds에 모아 두고, 끝나면 목록에서 뺀다
 function playGameSound(buf) {
   const src = playBuffer(buf);
   gameSounds.add(src);
@@ -153,7 +156,7 @@ function quietBgmWhile(voice) {
   bgmVolume.gain.cancelScheduledValues(t);
   bgmVolume.gain.setValueAtTime(bgmVolume.gain.value, t);
   bgmVolume.gain.linearRampToValueAtTime(0.35, t + 0.25);
-  voice.addEventListener('ended', () => {
+  voice.addEventListener('ended', () => {  // onended는 playGameSound가 쓰고 있어서 addEventListener로 하나 더 단다
     if (voiceSrc !== voice) return;  // 다음 대사가 이어서 나오고 있으면 그 대사가 끝날 때 되돌린다
     const end = ctx.currentTime;
     bgmVolume.gain.cancelScheduledValues(end);
