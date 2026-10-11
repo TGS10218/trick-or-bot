@@ -3,7 +3,7 @@ import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
 import {
-  isMuted, playBgm, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
+  isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
 } from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
@@ -190,7 +190,7 @@ function useGameSounds(s, remaining) {
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'run') playBgm('patrol_sneaky');  // 카운트다운 소리(countdown_start)는 서버에 카운트다운 단계가 생기면 연결
+      if (game === 'run') playBgm('patrol_sneaky');
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
@@ -311,6 +311,10 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
   }, [canStart]);
   useEffect(() => {
     if (count === 0) engine?.sendStart();
+  }, [count]);
+  // 카운트다운 소리: 3·2·1은 "띵", START!는 높고 긴 "띵~"
+  useEffect(() => {
+    if (count != null) playDing(count === 0);
   }, [count]);
 
   if (snap?.error) {

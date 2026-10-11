@@ -198,3 +198,27 @@ export function stopBgm() {
   gain.gain.linearRampToValueAtTime(0, t + 0.5);
   src.stop(t + 0.5);
 }
+
+// 카운트다운 "띵" (실로폰 느낌: 맑은 기본음 + 높은 배음이 빨리 사라진다)
+//   isStart: false = 3·2·1 (짧게), true = START! (한 옥타브 높게, 길게)
+export function playDing(isStart) {
+  const c = getCtx();
+  const t = c.currentTime;
+  const freq = isStart ? 2093 : 1047;  // C7 / C6
+  const length = isStart ? 1.2 : 0.5;
+  ding(t, freq, length, 0.3);
+  ding(t, freq * 4, length * 0.3, 0.06);
+}
+
+function ding(at, freq, length, gain) {
+  const o = ctx.createOscillator();
+  const g = ctx.createGain();
+  o.type = 'sine';
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(0.0001, at);
+  g.gain.exponentialRampToValueAtTime(gain, at + 0.005);
+  g.gain.exponentialRampToValueAtTime(0.0001, at + length);
+  o.connect(g).connect(master);
+  o.start(at);
+  o.stop(at + length);
+}
