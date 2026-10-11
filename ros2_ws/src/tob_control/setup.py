@@ -27,6 +27,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'boo_controller_node = tob_control.boo_controller_node:main',
             'pumpkin_controller = tob_control.pumpkin_controller_node:main',
         ],
     },
