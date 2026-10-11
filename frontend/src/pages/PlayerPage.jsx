@@ -170,10 +170,7 @@ function useGameSounds(s, remaining) {
 
     // 시작·끝
     if (!first && game !== p.game) {
-      if (game === 'run') {
-        playSfx('countdown_start');
-        playBgm('patrol_sneaky');
-      }
+      if (game === 'run') playBgm('patrol_sneaky');  // 카운트다운 소리(countdown_start)는 서버에 카운트다운 단계가 생기면 연결
       if (game === 'clear') {
         playSfx('clear_fanfare');
         setTimeout(() => playVoice('boo_ending'), 2000);

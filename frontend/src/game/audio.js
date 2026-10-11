@@ -30,6 +30,9 @@ export function playHeartbeat(strength) {
   const t = ctx.currentTime, v = 0.15 + 0.45 * strength;
   thump(t, 70, v);
   thump(t + 0.16, 58, v * 0.7);
+  // 노트북 스피커는 100 Hz 아래가 거의 안 나서, 같은 박자에 높은 "톡"을 겹친다
+  thump(t, 200, v * 0.5);
+  thump(t + 0.16, 170, v * 0.35);
 }
 
 // 피격 "부우~": 내려가는 톱니파 + 떨림
@@ -71,6 +74,7 @@ let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호
 const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
+let voiceSrc = null;    // 지금 나오는 목소리 (목소리는 한 번에 하나만)
 
 // 사용자 입력 전에도 만들 수 있다 (소리는 unlockAudio() 뒤에 나기 시작)
 function getCtx() {
@@ -96,6 +100,7 @@ function playBuffer(buf) {
   src.buffer = buf;
   src.connect(master);
   src.start();
+  return src;
 }
 
 export async function playSfx(name) {
@@ -112,7 +117,9 @@ export async function playVoice(group, minGapSec = 0) {
   let n = 1 + Math.floor(Math.random() * count);
   if (count > 1 && n === lastVoice[group]) n = (n % count) + 1;  // 방금 나온 번호면 다음 번호
   lastVoice[group] = n;
-  playBuffer(await load(`voice/${group}_${n}.mp3`));
+  const buf = await load(`voice/${group}_${n}.mp3`);
+  if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
+  voiceSrc = playBuffer(buf);
 }
 
 // 배경음 바꾸기: 지금 곡은 0.5초 동안 줄이고, 새 곡은 0.5초 동안 키운다
