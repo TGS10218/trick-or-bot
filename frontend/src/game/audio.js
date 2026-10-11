@@ -144,17 +144,17 @@ export async function playVoice(group, minGapSec = 0) {
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
   voiceSrc = playGameSound(buf);
+  quietBgmWhile(voiceSrc);
 }
 
-// 대사가 잘 들리게: 대사가 나오는 동안 배경음을 30%로 줄였다가, 끝나면 1초 동안 원래 크기로 되돌린다
-export async function playVoiceWithQuietBgm(group) {
-  await playVoice(group);
-  const voice = voiceSrc;
+// 대사가 잘 들리게: 대사가 나오는 동안 배경음을 35%로 줄였다가, 끝나면 1초 동안 원래 크기로 되돌린다
+function quietBgmWhile(voice) {
   const t = ctx.currentTime;
   bgmVolume.gain.cancelScheduledValues(t);
   bgmVolume.gain.setValueAtTime(bgmVolume.gain.value, t);
-  bgmVolume.gain.linearRampToValueAtTime(0.3, t + 0.3);
+  bgmVolume.gain.linearRampToValueAtTime(0.35, t + 0.25);
   voice.addEventListener('ended', () => {
+    if (voiceSrc !== voice) return;  // 다음 대사가 이어서 나오고 있으면 그 대사가 끝날 때 되돌린다
     const end = ctx.currentTime;
     bgmVolume.gain.cancelScheduledValues(end);
     bgmVolume.gain.setValueAtTime(bgmVolume.gain.value, end);

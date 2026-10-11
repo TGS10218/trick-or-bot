@@ -3,7 +3,7 @@ import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
 import {
-  isMuted, playBgm, playHeartbeat, playSfx, playVoice, playVoiceWithQuietBgm, setMuted, stopBgm, stopGameSounds,
+  isMuted, playBgm, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
 } from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
@@ -194,7 +194,7 @@ function useGameSounds(s, remaining) {
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
-        later(2000, () => playVoiceWithQuietBgm('boo_ending'));  // 대사 동안 클리어 곡을 줄인다
+        later(2000, () => playVoice('boo_ending'));
       }
       if (game === 'over') {
         stopBgm();
@@ -210,7 +210,7 @@ function useGameSounds(s, remaining) {
         if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 5);
         if (bs === 'chase') {
           playSfx('chase_alert');
-          later(300, () => playVoice('boo_angry'));
+          later(300, () => playVoice('boo_angry', 5));
           playBgm(chaseBgm(lv));
         }
         if (bs === 'search') playVoice('boo_hmm', 5);
