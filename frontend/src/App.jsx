@@ -5,18 +5,23 @@ import HomePage from './pages/HomePage.jsx';
 import GameMenus from './components/GameMenus.jsx';
 import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
+import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
 
-const pages = [
+// 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
+const ADMIN_MENU = [
   { id: 'home', label: '메인 / 레벨 선택' },
   { id: 'player', label: '플레이어 화면' },
-  { id: 'admin', label: '운영자 화면' },
+  { id: 'admin', label: '로봇 제어' },
+  { id: 'monitor', label: '관제 화면' },
 ];
+const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'monitor', 'leaderboard']);
 
 export default function App() {
   const [page, setPage] = useState('intro');
   const [selectedLevel, setSelectedLevel] = useState(1);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminToken, setAdminToken] = useState(null);  // 게임 서버가 준 관리자 토큰 (새로고침하면 다시 로그인)
+  const [adminConn, setAdminConn] = useState(null);    // 로봇 제어 화면의 /ws/admin 연결 상태 (상단바 표시)
   const [lastRecord, setLastRecord] = useState(null);  // 클리어 후 저장한 기록 {lv, id}
 
   useEffect(() => {
@@ -39,32 +44,36 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [page]);
 
+  const logout = async () => {
+    const token = adminToken;
+    setAdminToken(null);
+    setPage('title');
+    if (token) {
+      await fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    }
+  };
+
   return (
     <div className="app-shell">
-      {isAdmin && page === 'admin' && (
-        <header className="admin-topbar">
-          <div className="admin-topbar-brand">🎃 TRICK OR BOT | ADMIN</div>
+      {adminToken && ADMIN_PAGES.has(page) && (
+        <header className="admin-topbar rc-topbar">
+          <div className="rc-topbar-brand">TRICK OR BOT <small>관리자</small></div>
 
           <nav>
-            <button onClick={() => setPage('home')}>
-              메인 / 레벨 선택
-            </button>
-
-            <button onClick={() => setPage('player')}>
-              플레이어 화면
-            </button>
-
-            <button onClick={() => setPage('admin')}>
-              운영자 화면
-            </button>
-
-            <button onClick={() => {
-              setIsAdmin(false);
-              setPage('title');
-            }}>
-              로그아웃
-            </button>
+            {ADMIN_MENU.map((m) => (
+              <button key={m.id} className={page === m.id ? 'active' : ''} onClick={() => setPage(m.id)}>
+                {m.label}
+              </button>
+            ))}
           </nav>
+          <div className="rc-topbar-right">
+            {page === 'admin' && adminConn && (
+              <span className={`rc-conn rc-conn-${adminConn}`}>
+                <i />{adminConn === 'open' ? '게임 서버 연결' : adminConn === 'connecting' ? '연결 중…' : '연결 끊김'}
+              </span>
+            )}
+            <button className="rc-logout" onClick={logout}>로그아웃</button>
+          </div>
         </header>
       )}
 
@@ -93,7 +102,7 @@ export default function App() {
 
       {page === 'title' && (
         <main className="title-screen">
-            <GameMenus onAdminLogin={() => { setIsAdmin(true); setPage("admin"); }} />
+            <GameMenus onAdminLogin={(token) => { setAdminToken(token); setPage('admin'); }} />
           <div className="title-content">
             <div className="title-pumpkin">🎃</div>
             <h1 className="game-title">TRICK <span>OR</span> BOT: Candy Escape</h1> 
@@ -118,7 +127,10 @@ export default function App() {
       {page === 'leaderboard' && (
         <LeaderboardPage lv={lastRecord?.lv ?? selectedLevel} highlightId={lastRecord?.id} onHome={() => setPage('home')} />
       )}
-      {page === 'admin' && <AdminPage />}
+      {page === 'admin' && (adminToken
+        ? <AdminPage token={adminToken} onRelogin={logout} onConnChange={setAdminConn} />
+        : <main className="page rc-relogin"><p>관리자 로그인이 필요합니다.</p><button className="primary-button" onClick={() => setPage('title')}>로그인 화면으로</button></main>)}
+      {page === 'monitor' && <MonitorPage />}
     </div>
   );
 }

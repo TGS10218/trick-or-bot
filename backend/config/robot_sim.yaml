@@ -18,12 +18,35 @@ pumpkin:
   camera_frame: ""
   tf_timeout_s: 0.05
 
+  # 관리자 회수: pumpkin_controller·velocity_gate를 거치지 않고 cmd_vel에 직접 발행한다 (속도 상한은 위 max_lin·max_ang)
+  admin_cmd_vel_topic: /robot2/cmd_vel       # [확인 필요]
+  admin_cmd_vel_type: TwistStamped           # [확인 필요] Twist | TwistStamped (2026-10-11 실물 robot2는 TwistStamped)
+  # 관리자 화면: 도킹·배터리 (irobot_create_msgs, sensor_msgs/BatteryState) [확인 필요]
+  dock_action: /robot2/dock                  # [확인 필요]
+  undock_action: /robot2/undock              # [확인 필요]
+  dock_status_topic: /robot2/dock_status     # [확인 필요] irobot_create_msgs/DockStatus
+  battery_topic: /robot2/battery_state       # [확인 필요]
+
 boo:
   tf_topic: /robot1/tf
   tf_static_topic: /robot1/tf_static
   map_frame: map
   base_frame: base_link
   mock_speed: 0.2
+
+  # 관리자 회수: 게임 서버가 부우 cmd_vel에 직접 발행한다. 회수 중에는 override 신호로 자율 이동을 멈춰야 한다
+  cmd_vel_topic: /robot1/cmd_vel             # [확인 필요] Nav2 collision_monitor 출력과 같은 토픽
+  cmd_vel_type: TwistStamped                 # [확인 필요] Twist | TwistStamped (ros2 topic info -v)
+  max_lin: 0.2                               # [확인 필요] m/s
+  max_ang: 1.0                               # [확인 필요] rad/s
+  cmd_rate_hz: 10                            # [확인 필요]
+  watchdog_s: 0.5                            # [확인 필요] 입력이 이만큼 끊기면 정지
+  override_topic: /robot1/admin_override     # [확인 필요] std_msgs/Bool, TRANSIENT_LOCAL. 구독하는 부우 노드는 아직 없음
+  image_topic: /robot1/oakd/rgb/preview/image_raw/compressed   # [확인 필요] 관리자 화면 영상
+  dock_action: /robot1/dock                  # [확인 필요]
+  undock_action: /robot1/undock              # [확인 필요]
+  dock_status_topic: /robot1/dock_status     # [확인 필요]
+  battery_topic: /robot1/battery_state       # [확인 필요]
 
 # camera_info가 오기 전까지만 쓰는 값
 camera_placeholder:
@@ -34,3 +57,5 @@ camera_placeholder:
   cx: 125.0
   cy: 125.0
   frame: oakd_rgb_camera_optical_frame
+
+admin_video_fps: 10   # [확인 필요] 관리자 화면 부우 영상 최대 fps

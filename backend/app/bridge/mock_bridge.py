@@ -1,3 +1,4 @@
+import asyncio
 import io
 import math
 import threading
@@ -17,6 +18,8 @@ GRID_STEP = 0.5          # 바닥 격자 간격 (m)
 MARK_R = 0.10            # 사탕 자리 바닥 표시 반지름 (m). 실제 아레나의 바닥 테이프 역할
 NEAR = 0.05              # 이보다 가까운 점은 잘라 낸다 (m)
 WALL_H = 0.6             # 판자벽 높이 (m), SR-015
+MOCK_BATTERY = {"pumpkin": 0.82, "boo": 0.67}  # 가짜 배터리 (0~1)
+MOCK_DOCK_S = 2.0        # 가짜 도킹·언도킹에 걸리는 시간 (s)
 
 
 def _wall_segments(m: dict) -> list[tuple[tuple[float, float], tuple[float, float]]]:
@@ -59,8 +62,43 @@ def _quat_mul(a, b):
             aw * bw - ax * bx - ay * by - az * bz)
 
 
+class _Body:
+    """차동 구동 로봇 하나: 마지막 속도 명령을 시간에 대해 적분한다. 호출한 쪽이 잠금을 책임진다."""
+
+    def __init__(self, x: float, y: float, yaw: float):
+        self.x, self.y, self.yaw = x, y, yaw
+        self.lin = self.ang = 0.0
+        self.t = time.monotonic()
+
+    def integrate(self) -> None:
+        now = time.monotonic()
+        dt, self.t = now - self.t, now
+        lin, ang = self.lin, self.ang
+        if ang:
+            # 원호 적분 (차동 구동)
+            yaw2 = self.yaw + ang * dt
+            r = lin / ang
+            self.x += r * (math.sin(yaw2) - math.sin(self.yaw))
+            self.y -= r * (math.cos(yaw2) - math.cos(self.yaw))
+            self.yaw = math.atan2(math.sin(yaw2), math.cos(yaw2))
+        else:
+            self.x += lin * math.cos(self.yaw) * dt
+            self.y += lin * math.sin(self.yaw) * dt
+
+    def set_cmd(self, lin: float, ang: float) -> None:
+        self.integrate()
+        self.lin, self.ang = lin, ang
+
+    def pose(self) -> tuple[float, float, float]:
+        self.integrate()
+        return self.x, self.y, self.yaw
+
+
 class MockBridge(Bridge):
     """가짜 펌킨: 마지막 cmd_vel을 시간에 대해 적분해 움직이고, 가짜 카메라 JPEG를 만든다. 벽 충돌은 없다.
+
+    가짜 부우는 순찰선을 왕복하고, 관리자 회수(override) 중에는 펌킨처럼 속도 명령을 적분한다.
+    도킹은 요청 MOCK_DOCK_S초 뒤 상태만 뒤집고, 배터리는 고정 값이다.
 
     가짜 카메라는 바닥 격자와 사탕 자리 표시(원)를 브라우저와 별개의 코드로 투영해 그린다.
     브라우저 AR 아이콘이 이 원 위에 붙어 있으면 투영이 맞는 것이다.
@@ -78,7 +116,11 @@ class MockBridge(Bridge):
         m = level["map"]
         self._walls = _wall_segments(m)
         self._bounds = (m["ox"], m["oy"], m["ox"] + m["w"] * m["res"], m["oy"] + m["h"] * m["res"])
+        self._boo_body: _Body | None = None  # 관리자 회수 중에만 있다
+        self._docked = {"pumpkin": True, "boo": True}
+        self._dock_busy: dict[str, str | None] = {"pumpkin": None, "boo": None}
         self._sink: VideoSink | None = None
+        self._boo_sink: VideoSink | None = None
         self._running = False
         self._cam_thread = threading.Thread(target=self._camera_loop, daemon=True)
 
@@ -92,43 +134,71 @@ class MockBridge(Bridge):
     def set_video_sink(self, sink: VideoSink) -> None:
         self._sink = sink
 
+    def set_boo_video_sink(self, sink: VideoSink) -> None:
+        self._boo_sink = sink
+
     def camera_info(self) -> dict:
         return dict(ROBOT["camera_placeholder"])
-
-    def _integrate(self) -> None:
-        now = time.monotonic()
-        dt, self._t = now - self._t, now
-        lin, ang = self._lin, self._ang
-        if ang:
-            # 원호 적분 (차동 구동)
-            yaw2 = self._yaw + ang * dt
-            r = lin / ang
-            self._x += r * (math.sin(yaw2) - math.sin(self._yaw))
-            self._y -= r * (math.cos(yaw2) - math.cos(self._yaw))
-            self._yaw = math.atan2(math.sin(yaw2), math.cos(yaw2))
-        else:
-            self._x += lin * math.cos(self._yaw) * dt
-            self._y += lin * math.sin(self._yaw) * dt
 
     def reset_pumpkin(self) -> None:
         """시작 위치·정지 상태로. 위치는 서버 메모리에만 있어 웹을 다시 열어도 남기 때문에 회차마다 되돌린다."""
         with self._lock:
-            self._x, self._y, self._yaw = self._start["x"], self._start["y"], self._start["yaw"]
-            self._lin = self._ang = 0.0
-            self._t = time.monotonic()
+            self._pumpkin = _Body(self._start["x"], self._start["y"], self._start["yaw"])
 
     def send_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
-            self._integrate()
-            self._lin, self._ang = lin, ang
+            self._pumpkin.set_cmd(lin, ang)
 
     def pumpkin_pose(self):
         with self._lock:
-            self._integrate()
-            return self._x, self._y, self._yaw
+            return self._pumpkin.pose()
+
+    # ---- 관리자 제어 ----
+    def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        self.send_cmd(lin, ang)  # mock에는 게임 상태 검사 노드가 없어 경로가 같다
+
+    def send_boo_cmd(self, lin: float, ang: float) -> None:
+        with self._lock:
+            if self._boo_body is not None:  # 회수 중이 아니면 자율(순찰) 중이므로 무시한다
+                self._boo_body.set_cmd(lin, ang)
+
+    def set_boo_override(self, on: bool) -> None:
+        with self._lock:
+            if on and self._boo_body is None:
+                pose = self._patrol_pose()
+                if pose is not None:
+                    self._boo_body = _Body(*pose)  # 지금 순찰 위치에서 이어서 움직인다
+            elif not on:
+                self._boo_body = None  # 순찰로 돌아간다 (시각 기준이라 위치가 순찰선으로 건너뛴다)
+
+    def robot_status(self, robot: str) -> dict:
+        return {"docked": self._docked[robot], "battery": MOCK_BATTERY[robot],
+                "dock_busy": self._dock_busy[robot]}
+
+    async def dock(self, robot: str, undock: bool = False) -> str | None:
+        if robot not in self._docked:
+            return f"알 수 없는 로봇: {robot}"
+        if self._dock_busy[robot]:
+            return f"이미 {self._dock_busy[robot]} 동작 중입니다"
+        if self._docked[robot] != undock:
+            return "이미 언도킹 상태입니다" if undock else "이미 도킹 상태입니다"
+        self._dock_busy[robot] = "undock" if undock else "dock"
+
+        def finish():
+            self._docked[robot] = not undock
+            self._dock_busy[robot] = None
+
+        asyncio.get_running_loop().call_later(MOCK_DOCK_S, finish)
+        return None
 
     def boo_pose(self):
-        """mock 부우: 순찰선 두 점을 일정 속도로 왕복한다."""
+        with self._lock:
+            if self._boo_body is not None:
+                return self._boo_body.pose()
+        return self._patrol_pose()
+
+    def _patrol_pose(self):
+        """mock 부우 순찰: 순찰선 두 점을 일정 속도로 왕복한다."""
         if len(self._patrol) < 2:
             return None
         (ax, ay), (bx, by) = self._patrol[:2]
@@ -162,89 +232,100 @@ class MockBridge(Bridge):
         gy = [y0 + i * GRID_STEP for i in range(int((y1 - y0) / GRID_STEP) + 1)]
         period = 1.0 / CAMERA_FPS
         seq = 0
+
+        def render(x: float, y: float, yaw: float, stamp: float, label: str):
+            """로봇 자세에서 본 가짜 카메라 JPEG와 카메라 자세."""
+            pose = self._camera_pose(x, y, yaw)
+            cam_x, cam_y, cam_z = pose[:3]
+            c, s = math.cos(yaw), math.sin(yaw)
+
+            def to_cam(px, py, pz=0.0):
+                # 로봇 yaw로 직접 풀기: 앞 = (c, s), 왼쪽 = (-s, c), 위 = z
+                dx, dy, dz = px - cam_x, py - cam_y, pz - cam_z
+                fwd, left = c * dx + s * dy, -s * dx + c * dy
+                return -left, -dz, fwd  # 광학 (x 오른쪽, y 아래, z 앞)
+
+            def proj(p):
+                return fx * p[0] / p[2] + cx, fy * p[1] / p[2] + cy
+
+            def seg(a, b):
+                """카메라 앞쪽(z ≥ NEAR)으로 자른 선분을 투영한다."""
+                pa, pb = to_cam(*a), to_cam(*b)
+                if pa[2] < NEAR and pb[2] < NEAR:
+                    return None
+                if pa[2] < NEAR or pb[2] < NEAR:
+                    t = (NEAR - pa[2]) / (pb[2] - pa[2])
+                    cut = tuple(pa[i] + t * (pb[i] - pa[i]) for i in range(3))
+                    pa, pb = (cut, pb) if pa[2] < NEAR else (pa, cut)
+                return proj(pa) + proj(pb)
+
+            def poly(pts3):
+                """광학 프레임 다각형을 z ≥ NEAR로 잘라 투영한다."""
+                out = []
+                for i, p in enumerate(pts3):
+                    q = pts3[(i + 1) % len(pts3)]
+                    if p[2] >= NEAR:
+                        out.append(p)
+                    if (p[2] >= NEAR) != (q[2] >= NEAR):
+                        t = (NEAR - p[2]) / (q[2] - p[2])
+                        out.append(tuple(p[k] + t * (q[k] - p[k]) for k in range(3)))
+                return [proj(p) for p in out] if len(out) >= 3 else None
+
+            img = Image.new("RGB", (w, h), (18, 14, 28))
+            d = ImageDraw.Draw(img)
+            d.rectangle([0, cy, w, h], fill=(30, 25, 42))  # 카메라가 수평이라 지평선 = cy
+            for gxv in gx:
+                if (l := seg((gxv, y0), (gxv, y1))):
+                    d.line(l, fill=(70, 62, 110), width=1)
+            for gyv in gy:
+                if (l := seg((x0, gyv), (x1, gyv))):
+                    d.line(l, fill=(70, 62, 110), width=1)
+            # 사탕 자리 바닥 표시: 실제 아레나에 붙인 테이프 원과 같은 역할
+            for (px, py) in self._candies:
+                ring = [(px + MARK_R * math.cos(a), py + MARK_R * math.sin(a))
+                        for a in (2 * math.pi * k / 24 for k in range(25))]
+                for a, b in zip(ring, ring[1:]):
+                    if (l := seg(a, b)):
+                        d.line(l, fill=(0, 230, 120), width=2)
+                if (l := seg((px - MARK_R, py), (px + MARK_R, py))):
+                    d.line(l, fill=(0, 230, 120), width=1)
+                if (l := seg((px, py - MARK_R), (px, py + MARK_R))):
+                    d.line(l, fill=(0, 230, 120), width=1)
+            # 벽: 먼 면부터 그려 가까운 면이 앞을 가리게 한다 (사탕 자리 표시도 가려진다)
+            faces = []
+            for (a, b) in self._walls:
+                ca, cb = to_cam(*a), to_cam(*b)
+                if ca[2] < NEAR and cb[2] < NEAR:
+                    continue
+                mid = ((a[0] + b[0]) / 2 - cam_x, (a[1] + b[1]) / 2 - cam_y)
+                faces.append((mid[0] ** 2 + mid[1] ** 2, a, b))
+            for _, a, b in sorted(faces, key=lambda f: f[0], reverse=True):
+                pts = poly([to_cam(a[0], a[1], 0), to_cam(b[0], b[1], 0),
+                            to_cam(b[0], b[1], WALL_H), to_cam(a[0], a[1], WALL_H)])
+                if pts:
+                    shade = (92, 70, 58) if a[1] == b[1] else (120, 92, 72)  # 가로·세로 면 밝기 차이
+                    d.polygon(pts, fill=shade, outline=(60, 44, 36))
+            clock = datetime.fromtimestamp(stamp).strftime("%H:%M:%S.%f")[:-3]
+            d.text((20, 20), clock, font=big, fill=(255, 255, 255))
+            d.text((20, 76), f"MOCK {label} cam #{seq}  {w}x{h}",
+                   font=small, fill=(180, 180, 200))
+            d.text((20, h - 40), f"x {x:+.2f}  y {y:+.2f}  yaw {math.degrees(yaw):+.0f}°",
+                   font=small, fill=(180, 180, 200))
+            buf = io.BytesIO()
+            img.save(buf, "JPEG", quality=JPEG_QUALITY)
+            return pose, buf.getvalue()
+
         while self._running:
             t0 = time.monotonic()
             seq += 1
-            if self._sink and self._sink.want_frame():
+            targets = ((self._sink, self.pumpkin_pose, "PUMPKIN", True),
+                       (self._boo_sink, self.boo_pose, "BOO", False))
+            for sink, pose_fn, label, with_pose in targets:
+                if sink is None or not sink.want_frame():
+                    continue
+                if (xyz := pose_fn()) is None:
+                    continue
                 stamp = time.time()
-                x, y, yaw = self.pumpkin_pose()
-                pose = self._camera_pose(x, y, yaw)
-                cam_x, cam_y, cam_z = pose[:3]
-                c, s = math.cos(yaw), math.sin(yaw)
-
-                def to_cam(px, py, pz=0.0):
-                    # 로봇 yaw로 직접 풀기: 앞 = (c, s), 왼쪽 = (-s, c), 위 = z
-                    dx, dy, dz = px - cam_x, py - cam_y, pz - cam_z
-                    fwd, left = c * dx + s * dy, -s * dx + c * dy
-                    return -left, -dz, fwd  # 광학 (x 오른쪽, y 아래, z 앞)
-
-                def proj(p):
-                    return fx * p[0] / p[2] + cx, fy * p[1] / p[2] + cy
-
-                def seg(a, b):
-                    """카메라 앞쪽(z ≥ NEAR)으로 자른 선분을 투영한다."""
-                    pa, pb = to_cam(*a), to_cam(*b)
-                    if pa[2] < NEAR and pb[2] < NEAR:
-                        return None
-                    if pa[2] < NEAR or pb[2] < NEAR:
-                        t = (NEAR - pa[2]) / (pb[2] - pa[2])
-                        cut = tuple(pa[i] + t * (pb[i] - pa[i]) for i in range(3))
-                        pa, pb = (cut, pb) if pa[2] < NEAR else (pa, cut)
-                    return proj(pa) + proj(pb)
-
-                def poly(pts3):
-                    """광학 프레임 다각형을 z ≥ NEAR로 잘라 투영한다."""
-                    out = []
-                    for i, p in enumerate(pts3):
-                        q = pts3[(i + 1) % len(pts3)]
-                        if p[2] >= NEAR:
-                            out.append(p)
-                        if (p[2] >= NEAR) != (q[2] >= NEAR):
-                            t = (NEAR - p[2]) / (q[2] - p[2])
-                            out.append(tuple(p[k] + t * (q[k] - p[k]) for k in range(3)))
-                    return [proj(p) for p in out] if len(out) >= 3 else None
-
-                img = Image.new("RGB", (w, h), (18, 14, 28))
-                d = ImageDraw.Draw(img)
-                d.rectangle([0, cy, w, h], fill=(30, 25, 42))  # 카메라가 수평이라 지평선 = cy
-                for gxv in gx:
-                    if (l := seg((gxv, y0), (gxv, y1))):
-                        d.line(l, fill=(70, 62, 110), width=1)
-                for gyv in gy:
-                    if (l := seg((x0, gyv), (x1, gyv))):
-                        d.line(l, fill=(70, 62, 110), width=1)
-                # 사탕 자리 바닥 표시: 실제 아레나에 붙인 테이프 원과 같은 역할
-                for (px, py) in self._candies:
-                    ring = [(px + MARK_R * math.cos(a), py + MARK_R * math.sin(a))
-                            for a in (2 * math.pi * k / 24 for k in range(25))]
-                    for a, b in zip(ring, ring[1:]):
-                        if (l := seg(a, b)):
-                            d.line(l, fill=(0, 230, 120), width=2)
-                    if (l := seg((px - MARK_R, py), (px + MARK_R, py))):
-                        d.line(l, fill=(0, 230, 120), width=1)
-                    if (l := seg((px, py - MARK_R), (px, py + MARK_R))):
-                        d.line(l, fill=(0, 230, 120), width=1)
-                # 벽: 먼 면부터 그려 가까운 면이 앞을 가리게 한다 (사탕 자리 표시도 가려진다)
-                faces = []
-                for (a, b) in self._walls:
-                    ca, cb = to_cam(*a), to_cam(*b)
-                    if ca[2] < NEAR and cb[2] < NEAR:
-                        continue
-                    mid = ((a[0] + b[0]) / 2 - cam_x, (a[1] + b[1]) / 2 - cam_y)
-                    faces.append((mid[0] ** 2 + mid[1] ** 2, a, b))
-                for _, a, b in sorted(faces, key=lambda f: f[0], reverse=True):
-                    pts = poly([to_cam(a[0], a[1], 0), to_cam(b[0], b[1], 0),
-                                to_cam(b[0], b[1], WALL_H), to_cam(a[0], a[1], WALL_H)])
-                    if pts:
-                        shade = (92, 70, 58) if a[1] == b[1] else (120, 92, 72)  # 가로·세로 면 밝기 차이
-                        d.polygon(pts, fill=shade, outline=(60, 44, 36))
-                clock = datetime.fromtimestamp(stamp).strftime("%H:%M:%S.%f")[:-3]
-                d.text((20, 20), clock, font=big, fill=(255, 255, 255))
-                d.text((20, 76), f"MOCK cam #{seq}  {w}x{h}",
-                       font=small, fill=(180, 180, 200))
-                d.text((20, h - 40), f"x {x:+.2f}  y {y:+.2f}  yaw {math.degrees(yaw):+.0f}°",
-                       font=small, fill=(180, 180, 200))
-                buf = io.BytesIO()
-                img.save(buf, "JPEG", quality=JPEG_QUALITY)
-                self._sink.push(stamp, pose, buf.getvalue())
+                pose, jpeg = render(*xyz, stamp, label)
+                sink.push(stamp, pose if with_pose else None, jpeg)
             time.sleep(max(0.0, period - (time.monotonic() - t0)))

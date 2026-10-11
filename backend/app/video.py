@@ -42,9 +42,14 @@ class _Slot:
 
 
 @router.websocket("/ws/video")
-async def ws_video(ws: WebSocket):
+async def ws_video(ws: WebSocket, robot: str = "pumpkin"):
+    """robot=pumpkin(기본, 플레이어 1인칭·AR 포즈 포함) | boo(관리자 화면, 포즈 없음)."""
+    hubs = {"pumpkin": ws.app.state.video, "boo": ws.app.state.video_boo}
+    if robot not in hubs:
+        await ws.close(code=1008)
+        return
     await ws.accept()
-    hub: VideoHub = ws.app.state.video
+    hub: VideoHub = hubs[robot]
     slot = _Slot()
     hub.clients.add(slot)
 

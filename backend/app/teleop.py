@@ -1,8 +1,7 @@
 import asyncio
 import logging
 import time
-
-from .bridge import Bridge
+from collections.abc import Callable
 
 log = logging.getLogger("teleop")
 
@@ -11,10 +10,15 @@ W, A, S, D = 1, 2, 4, 8
 
 
 class Teleop:
-    """WASD 비트마스크 → 펌킨 이동 요청. 키를 누르는 동안 일정 주기로 발행하고, 입력이 끊기면 정지한다."""
+    """WASD 비트마스크 → 이동 명령. 키를 누르는 동안 일정 주기로 발행하고, 입력이 끊기면 정지한다.
 
-    def __init__(self, bridge: Bridge, cfg: dict):
-        self.bridge = bridge
+    send_fn(lin, ang)으로 발행하므로 플레이어(펌킨 이동 요청)와 관리자 회수(펌킨·부우)에 같이 쓴다.
+    locked이면 키 입력을 무시하고 발행하지 않는다 (다른 쪽이 같은 로봇을 조작 중이거나 비상 정지 중).
+    """
+
+    def __init__(self, send_fn: Callable[[float, float], None], cfg: dict, name: str):
+        self.send = send_fn
+        self.name = name
         self.max_lin = float(cfg["max_lin"])
         self.max_ang = float(cfg["max_ang"])
         self.period = 1.0 / float(cfg["cmd_rate_hz"])
@@ -22,34 +26,47 @@ class Teleop:
         self.mask = 0
         self.last_rx = 0.0
         self.owner = None  # 조작권을 가진 연결 하나
+        self.locked = False
 
     def _velocity(self, mask: int) -> tuple[float, float]:
         lin = self.max_lin * ((mask & W > 0) - (mask & S > 0))
         ang = self.max_ang * ((mask & A > 0) - (mask & D > 0))
         return lin, ang
 
+    def set_locked(self, on: bool, reason: str) -> None:
+        """잠그기 전에 한 번 정지시킨다. 잠긴 동안은 같은 로봇의 다른 발행자를 0으로 덮지 않는다."""
+        if on and not self.locked:
+            self.halt(reason)
+        self.locked = on
+
     def on_keys(self, mask: int) -> None:
+        if self.locked:
+            return
         self.last_rx = time.monotonic()
         if mask != self.mask:
             self.mask = mask
             # 키 상태가 바뀌면 다음 주기를 기다리지 않고 바로 발행 (정지 포함)
-            self.bridge.send_cmd(*self._velocity(mask))
+            self.send(*self._velocity(mask))
 
     def on_heartbeat(self) -> None:
         self.last_rx = time.monotonic()
 
     def halt(self, reason: str) -> None:
         if self.mask:
-            log.info("정지: %s", reason)
+            log.info("%s 정지: %s", self.name, reason)
         self.mask = 0
-        self.bridge.send_cmd(0.0, 0.0)
+        if not self.locked:
+            self.send(0.0, 0.0)
 
     async def run(self) -> None:
         while True:
             await asyncio.sleep(self.period)
+            if self.locked:
+                self.mask = 0
+                continue
             if not self.mask:
                 continue
             if time.monotonic() - self.last_rx > self.watchdog:
                 self.halt(f"입력 {self.watchdog}s 끊김")
             else:
-                self.bridge.send_cmd(*self._velocity(self.mask))
+                self.send(*self._velocity(self.mask))
