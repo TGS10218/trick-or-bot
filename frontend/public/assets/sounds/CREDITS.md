@@ -1,0 +1,109 @@
+# 🎵 Sound Credits — Trick or Bot
+
+모든 음원은 무료 라이선스로, 게임 안에서 사용할 수 있습니다. 출처 표기 의무는 없지만 기록을 위해 남깁니다.
+음원 파일만 따로 재배포하거나 판매하는 것은 두 라이선스 모두 금지입니다.
+
+- **Pixabay Content License**: https://pixabay.com/service/license-summary/
+- **Mixkit Sound Effects Free License** (비디오 게임 사용 허용): https://mixkit.co/license/#sfxFree
+
+받은 날짜: 2026-10-11
+
+## 배경음 (bgm/)
+
+| 파일 | 원본 제목 | 제작자 | 출처 | 사용 메모 |
+|---|---|---|---|---|
+| `lobby.mp3` | Halloween Kids Background Music | SigmaMusicArt | [Pixabay 417482](https://pixabay.com/music/scary-childrens-tunes-halloween-kids-background-music-417482/) | 로비·레벨 선택 |
+| `patrol_sneaky.mp3` | Sneaky Halloween | Tunetank | [Pixabay 348138](https://pixabay.com/music/happy-childrens-tunes-sneaky-halloween-348138/) | 순찰 중. 레벨별 템포 ×1.00~×1.20 |
+| `chase_lv1.mp3` | Halloween Background Music | SigmaMusicArt | [Pixabay 597995](https://pixabay.com/music/scary-childrens-tunes-halloween-background-music-597995/) | 추적 Lv1·Lv2 |
+| `chase_lv3.mp3` | Happy Halloween | SOULFULJAMTRACKS | [Pixabay 598625](https://pixabay.com/music/scary-childrens-tunes-happy-halloween-598625/) | 추적 Lv3 |
+| `chase_lv4.mp3` | Crazy chase | Grand_Project | [Pixabay 126687](https://pixabay.com/music/chase-scene-crazy-chase-126687/) | 추적 Lv4·Lv5. **0:05부터 끝까지 반복** |
+| `clear_party.mp3` | Halloween Dance Energetic Music | Tunetank | [Pixabay 385488](https://pixabay.com/music/scary-childrens-tunes-halloween-dance-energetic-music-385488/) | 클리어 → 결과·리더보드 |
+
+## 효과음 (sfx/)
+
+| 파일 | 원본 제목 | 제작자 | 출처 | 쓰는 곳 |
+|---|---|---|---|---|
+| `countdown_start.mp3` | Children happy countdown | Mixkit | [Mixkit 923](https://mixkit.co/free-sound-effects/countdown/) | 게임 시작 카운트다운 |
+| `candy_get.mp3` | Video game treasure | Mixkit | [Mixkit 2066](https://mixkit.co/free-sound-effects/game/) | 사탕 획득 |
+| `gate_open.mp3` | Magic wand | freesound_community | [Pixabay 6214](https://pixabay.com/sound-effects/film-special-effects-magic-wand-6214/) | 사탕 3개 → Candy Gate 열림 |
+| `chase_alert.mp3` | Cartoon clarinet suspense | Mixkit | [Mixkit 742](https://mixkit.co/free-sound-effects/suspense/) | 부우 추적 시작 |
+| `hit_boing.mp3` | Boing hit sound | Mixkit | [Mixkit 2894](https://mixkit.co/free-sound-effects/funny/) | 잡힘 (녹음 목소리와 함께) |
+| `clock_tick.mp3` | Ticking Clock_1 | freesound_community | [Pixabay 27477](https://pixabay.com/sound-effects/household-ticking-clock-1-27477/) | 30초 남음 |
+| `midnight_gong.mp3` | Classic clock gong | Mixkit | [Mixkit 1066](https://mixkit.co/free-sound-effects/clock/) | 시간 초과 (자정 종) |
+| `game_over.mp3` | Fairytale game over | Mixkit | [Mixkit 1945](https://mixkit.co/free-sound-effects/game-over/) | 게임오버 |
+| `clear_fanfare.mp3` | Brass fanfare with timpani and winchimes, reverberated | u_ss015dykrt | [Pixabay 146260](https://pixabay.com/sound-effects/musical-brass-fanfare-with-timpani-and-winchimes-reverberated-146260/) | 클리어 팡파레 |
+| `ui_click.mp3` | Hard pop click | Mixkit | [Mixkit 2364](https://mixkit.co/free-sound-effects/funny/) | 버튼 클릭 |
+
+## 믹싱 기준 (2026-10-11 처리)
+
+모든 파일을 같은 크기 기준으로 맞췄습니다. 처리 전 원본 파일은 저장소에 올리지 않고 사운드 담당자 PC에 보관합니다.
+
+| 종류 | 목표 크기 | 메모 |
+|---|---|---|
+| 배경음 (bgm/) | **-22 LUFS** | 대사·효과음보다 6~7 dB 작게. 앞뒤 무음 제거, 128 kbps 스테레오 |
+| 효과음 (sfx/) | **-16 LUFS** | `ui_click`, `clock_tick`은 -20 (배경에 깔리는 소리). `clock_tick`은 원본이 아주 작아 잡음 정리 후 키움 |
+| 목소리 (voice/) | **-15 LUFS** | 가장 잘 들려야 하는 소리 |
+
+모든 파일의 최대 크기는 -1 dBTP 이하로 제한했습니다.
+
+## 배경음 반복 구간 (bgm/loops.json)
+
+배경음은 처음부터 한 번 재생한 뒤, `loopStart` ~ `loopEnd` 구간만 반복합니다. 이음새가 자연스러운 지점을 소리 분석으로 찾았습니다.
+Web Audio의 `AudioBufferSourceNode`(`loop`, `loopStart`, `loopEnd`)로 재생하면 끊김 없이 반복됩니다.
+
+| 파일 | 반복 구간 | 메모 |
+|---|---|---|
+| lobby | 10.0 ~ 90.0초 | |
+| patrol_sneaky | 10.5 ~ 60.6초 | |
+| chase_lv1 | 11.3 ~ 91.3초 | |
+| chase_lv3 | 12.1 ~ 50.7초 | 이음새 유사도가 다른 곡보다 낮음. 들어 보고 확인 |
+| chase_lv4 | 19.6 ~ 97.4초 | 처음 시작은 0:05부터 (`startAt`) |
+| clear_party | 15.0 ~ 111.0초 | |
+
+## 원본 파일
+
+Mixkit 효과음의 원본 WAV(44.1 kHz, 16-bit)와 처리 전 mp3, 목소리 녹음 원본(m4a)은 용량 때문에 저장소에 올리지 않고 사운드 담당자 PC에 보관합니다.
+
+## 코드로 만드는 소리 (파일 없음)
+
+| 소리 | 위치 |
+|---|---|
+| 두근두근 (부우가 2 m 안) | `frontend/src/game/audio.js` `playHeartbeat` |
+
+## 목소리 (voice/)
+
+팀원이 직접 녹음한 목소리입니다 (2026-10-10~11 녹음, 저작권 팀 소유). 녹음 대본(녹음 가이드)은 사운드 담당자가 보관합니다.
+
+**같은 묶음(이름이 같고 끝 번호만 다른 파일) 중 하나를 무작위로 재생합니다.**
+
+처리: 말소리만 자르기 → 잡음 줄이기 → 피치 올리기(빠르기 유지) → 크기 맞추기(-15 LUFS)
+- **유령 효과**: 피치 +5 + 살짝 울림 + 약한 떨림
+
+| 파일 | 쓰는 곳 | 원본 녹음 | 버전 |
+|---|---|---|---|
+| `boo_huh_1.mp3` | 발견 (순찰 → 의심) | 뿌우 (1) | 피치 +3 |
+| `boo_huh_2.mp3` | 발견 (순찰 → 의심) | 뿌우 (1) | 피치 +5 |
+| `boo_huh_3.mp3` | 발견 (순찰 → 의심) | 뿌우 (1) | 피치 +7 |
+| `boo_huh_4.mp3` | 발견 (순찰 → 의심) | 뿌우 (1) | 유령 효과 |
+| `boo_huh_5.mp3` | 발견 (순찰 → 의심) | 뿌우 (2) | 피치 +3 |
+| `boo_huh_6.mp3` | 발견 (순찰 → 의심) | 뿌우 (2) | 피치 +5 |
+| `boo_huh_7.mp3` | 발견 (순찰 → 의심) | 뿌우 (2) | 피치 +7 |
+| `boo_huh_8.mp3` | 발견 (순찰 → 의심) | 뿌우 (2) | 유령 효과 |
+| `boo_angry_1.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (1) | 피치 +3 |
+| `boo_angry_2.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (1) | 피치 +5 |
+| `boo_angry_3.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (1) | 피치 +7 |
+| `boo_angry_4.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (1) | 유령 효과 |
+| `boo_angry_5.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (2) | 피치 +3 |
+| `boo_angry_6.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (2) | 피치 +5 |
+| `boo_angry_7.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (2) | 피치 +7 |
+| `boo_angry_8.mp3` | 추적 시작 · Lv5 돌진 | 뿌우우우우우우 (2) | 유령 효과 |
+| `boo_gotcha_1.mp3` | 잡힘 (sfx/hit_boing.mp3와 함께) | 부우우 | 유령 효과 |
+| `boo_gotcha_2.mp3` | 잡힘 (sfx/hit_boing.mp3와 함께) | 부! | 유령 효과 |
+| `boo_no_candy_1.mp3` | 잡힘 대사 | 축제 전 사탕 금지 (3), 앞 잡음 제거 | 피치 +5 |
+| `boo_hmm_1.mp3` | 수색 (두리번) | 흐음 | 피치 +5 |
+| `boo_gate_1.mp3` | 사탕 3개 → 게이트 열림 | 달빛 사탕 3개 (3) | 피치 +5 |
+| `boo_ending_1.mp3` | 클리어 엔딩 | 또 놓쳤네… 사탕 하나 (3) | 피치 +3 |
+| `pumpkin_phew_1.mp3` | 숨기 성공 | 휴우~ | 피치 +2 |
+| `pumpkin_phew_2.mp3` | 숨기 성공 | 휴우~ | 피치 +4 |
+| `pumpkin_tot_1.mp3` | Lv2 트릿존 완료 | 트릭 올 트릿 | 피치 +2 |
+| `pumpkin_tot_2.mp3` | Lv2 트릿존 완료 | 트릭 올 트릿 | 피치 +4 |
