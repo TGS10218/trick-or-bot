@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 """점유 격자 맵(pgm + yaml)을 Gazebo 월드(SDF)로 바꾼다.
 
-  python3 simulation/tools/map_to_world.py                    # 기본: backend/config/level1.yaml의 맵과 좌표
-  python3 simulation/tools/map_to_world.py --level backend/config/level1.yaml --out simulation/worlds/holloween.sdf
+  python3 simulation/tools/map_to_world.py                    # 기본: 백엔드 표시 설정의 지도와 공통 레벨의 좌표
+  python3 simulation/tools/map_to_world.py --level config/level1.yaml --out simulation/worlds/holloween.sdf
 
 - 벽(점유) 칸을 직사각형으로 합쳐 높이 WALL_H 박스로 세운다 (판자벽 SR-015, 모든 벽이 직선이라는 가정)
 - 월드 좌표 = map 좌표 (맵 원점·해상도를 그대로 쓴다). 그래서 레벨 yaml의 사탕·탈출문·시작 좌표를 그대로 쓸 수 있다
-- --markers: 사탕(초록)·탈출문(보라) 자리에 바닥 표시를 깐다. 충돌 없음, AR 위치가 맞는지 눈으로 보는 용도
+- 사탕(초록)·탈출존(보라) 바닥 표시가 기본이다. 충돌 없음, AR 확인용. --no-markers로 제외
 """
 import argparse
-import math
+import sys
 from pathlib import Path
 
 import yaml
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+from backend.app.levels import load_level_config
 WALL_H = 0.6          # 판자벽 높이 (m)
 MARK_R = 0.10         # 바닥 표시 반지름 (m)
 
@@ -126,15 +128,17 @@ HEADER = """<?xml version="1.0"?>
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--level", default=str(REPO / "backend/config/level1.yaml"))
+    ap.add_argument("--level-path", help="공통 레벨 절대 경로 (기본: 표시 설정 또는 TOB_LEVEL_PATH)")
     ap.add_argument("--out", default=str(REPO / "simulation/worlds/holloween.sdf"))
     ap.add_argument("--no-markers", action="store_true", help="사탕·탈출문 바닥 표시를 넣지 않는다")
     ap.add_argument("--step", type=float, default=0.006,
                     help="물리 계산 간격(s). TB4 예제는 0.003인데 로봇 두 대면 실시간을 못 따라가서 기본 0.006")
     args = ap.parse_args()
 
-    level_path = Path(args.level).resolve()
-    level = yaml.safe_load(level_path.read_text(encoding="utf-8"))
-    map_yaml = (level_path.parent / level["map_yaml"]).resolve()
+    level = load_level_config(args.level, args.level_path)
+    level_path = Path(level["_level_path"])
+    map_yaml = Path(level["_map_path"])
+    print(f"공통 레벨: {level_path} / 지도: {map_yaml}")
     meta, w, h, occ = load_occupancy(map_yaml)
     res = float(meta["resolution"])
     ox, oy = float(meta["origin"][0]), float(meta["origin"][1])
@@ -155,9 +159,8 @@ def main():
         g = level.get("gate")
         if g:
             parts.append(disc("mark_gate", g["x"], g["y"], MARK_R, "0.65 0.3 1 1"))
-            yaw, front = float(g.get("yaw", 0.0)), float(level.get("gate_front_m", 0.4))
-            parts.append(disc("mark_gate_front", g["x"] + front * math.cos(yaw), g["y"] + front * math.sin(yaw),
-                              float(level.get("gate_zone_r", 0.3)), "0.45 0.2 0.7 1"))
+            parts.append(disc("mark_exit_zone", g["x"], g["y"],
+                              level["gate_enter_r"], "0.45 0.2 0.7 1"))
 
     parts.append("  </world>\n</sdf>\n")
     out.parent.mkdir(parents=True, exist_ok=True)

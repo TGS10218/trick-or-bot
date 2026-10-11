@@ -31,7 +31,7 @@ export class GameEngine {
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
-    this.gate = { op: null, dw: null, need: 3 };
+    this.gate = { op: null, dw: null, need: 0 };
     this.gateOpenAt = null;            // 문이 열리기 시작한 시각 (performance.now)
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
     this.debug = true;
@@ -124,8 +124,8 @@ export class GameEngine {
     if (g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 끝난 순간에 멈춤
     return Math.max(0, g.t0 + g.dur - this.serverNow());
   }
-  dwellProgress() {
-    return this.gate.dw == null ? 0 : Math.min(1, Math.max(0, (this.serverNow() - this.gate.dw) / this.gate.need));
+  gateProgress() {
+    return this.gate.op == null ? 0 : 1;  // 서버가 알린 탈출 가능 상태만 표시한다
   }
   allCollected() { return !!this.session && this.collected.size === this.session.candies.length; }
 
@@ -189,6 +189,7 @@ export class GameEngine {
       }
       case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
+      case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;
       case 'own': this.busy = false; break;
       case 'cds':
@@ -201,7 +202,7 @@ export class GameEngine {
         this.collected.add(m.id);
         this.pendingGone.set(m.id, { ts: m.ts * 1000, rx: Date.now() });
         this.drawMinimap();
-        if (this.allCollected()) this.showToast(`🎃 달빛 사탕 ${m.n}개! 탈출문 앞 원 안에서 ${this.gate.need}초 기다리자`);
+        if (this.allCollected()) this.showToast(`🎃 달빛 사탕 ${m.n}개! 탈출존으로 이동하자`);
         break;
       default:
         return;
@@ -323,7 +324,7 @@ export class GameEngine {
     return [g.x + g.front * Math.cos(yaw), g.y + g.front * Math.sin(yaw)];
   }
 
-  // 문 앞 구역: 바닥에 빛나는 고리 + 머문 시간만큼 채워지는 호
+  // 탈출존 표시: 서버가 알린 탈출 가능 상태를 그린다
   drawGateZone(f) {
     const [fx, fy] = this.gateFront(), R = this.session.gate.zoneR, N = 40, g = this.vctx;
     if (this.occluded(f.pose[0], f.pose[1], fx, fy)) return;
@@ -351,7 +352,7 @@ export class GameEngine {
     g.save();
     g.shadowColor = 'rgba(190,120,255,.9)'; g.shadowBlur = 14 * dpr;
     stroke(N, `rgba(190,120,255,${0.45 + 0.35 * pulse})`, 3 * dpr);
-    const prog = this.dwellProgress();
+    const prog = this.gateProgress();
     if (prog > 0) { g.shadowColor = 'rgba(255,190,80,.9)'; stroke(Math.round(N * prog), '#ffc56b', 7 * dpr); }
     g.restore();
   }
