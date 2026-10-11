@@ -154,6 +154,9 @@ class MockBridge(Bridge):
             return self._pumpkin.pose()
 
     # ---- 관리자 제어 ----
+    def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        self.send_cmd(lin, ang)  # mock에는 게임 상태 검사 노드가 없어 경로가 같다
+
     def send_boo_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
             if self._boo_body is not None:  # 회수 중이 아니면 자율(순찰) 중이므로 무시한다

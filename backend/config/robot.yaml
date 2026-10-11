@@ -15,6 +15,9 @@ pumpkin:
   camera_frame: ""                   # 비우면 영상 header.frame_id 사용 [확인 필요]
   tf_timeout_s: 0.05                 # 영상 시각의 TF가 아직 안 왔으면 이만큼만 기다린다
 
+  # 관리자 회수: pumpkin_controller·velocity_gate를 거치지 않고 cmd_vel에 직접 발행한다 (속도 상한은 위 max_lin·max_ang)
+  admin_cmd_vel_topic: /robot2/cmd_vel       # [확인 필요]
+  admin_cmd_vel_type: TwistStamped           # [확인 필요] Twist | TwistStamped (2026-10-11 실물 robot2는 TwistStamped)
   # 관리자 화면: 도킹·배터리 (irobot_create_msgs, sensor_msgs/BatteryState) [확인 필요]
   dock_action: /robot2/dock                  # [확인 필요]
   undock_action: /robot2/undock              # [확인 필요]

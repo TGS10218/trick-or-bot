@@ -80,12 +80,10 @@ class RosBridge(Bridge):
         self._boo_map, self._boo_base = boo["map_frame"], boo["base_frame"]
         self._boo_tf, self._boo_tf_node, self._boo_tf_listener = self._make_tf("trick_or_bot_tf_boo", boo)
 
-        # 관리자 회수: 부우는 cmd_vel에 직접 발행한다. 자율 이동 정지는 override 신호를 받은 부우 쪽 노드가 맡는다
-        if boo["cmd_vel_type"] not in ("Twist", "TwistStamped"):
-            raise ValueError(f"boo.cmd_vel_type={boo['cmd_vel_type']} 는 Twist 또는 TwistStamped여야 합니다")
-        self._boo_stamped = boo["cmd_vel_type"] == "TwistStamped"
-        self._boo_cmd_pub = self._node.create_publisher(
-            TwistStamped if self._boo_stamped else Twist, boo["cmd_vel_topic"], 10)
+        # 관리자 회수: 두 로봇 모두 cmd_vel에 직접 발행한다 (펌킨은 pumpkin_controller의 게임 상태 검사를 거치지 않는다).
+        # 부우 자율 이동 정지는 override 신호를 받은 부우 쪽 노드가 맡는다
+        self._pumpkin_admin_pub = self._cmd_vel_pub("pumpkin", cfg["admin_cmd_vel_topic"], cfg["admin_cmd_vel_type"])
+        self._boo_cmd_pub = self._cmd_vel_pub("boo", boo["cmd_vel_topic"], boo["cmd_vel_type"])
         self._override_pub = self._node.create_publisher(Bool, boo["override_topic"], LATCHED_QOS)
         self._boo_override = False
         self._boo_sink: VideoSink | None = None
@@ -107,6 +105,23 @@ class RosBridge(Bridge):
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
         self._thread = threading.Thread(target=self._spin, daemon=True)
+
+    def _cmd_vel_pub(self, robot: str, topic: str, msg_type: str):
+        if msg_type not in ("Twist", "TwistStamped"):
+            raise ValueError(f"{robot} cmd_vel 타입 {msg_type} 는 Twist 또는 TwistStamped여야 합니다 (robot.yaml)")
+        return self._node.create_publisher(TwistStamped if msg_type == "TwistStamped" else Twist, topic, 10)
+
+    def _publish_twist(self, pub, frame: str, lin: float, ang: float) -> None:
+        if pub.msg_type is TwistStamped:
+            msg = TwistStamped()
+            msg.header.stamp = self._node.get_clock().now().to_msg()
+            msg.header.frame_id = frame
+            twist = msg.twist
+        else:
+            msg = twist = Twist()
+        twist.linear.x = lin
+        twist.angular.z = ang
+        pub.publish(msg)
 
     @staticmethod
     def _make_tf(name: str, cfg: dict):
@@ -166,17 +181,11 @@ class RosBridge(Bridge):
         self._cmd_pub.publish(msg)
 
     # ---- 관리자 제어 ----
+    def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        self._publish_twist(self._pumpkin_admin_pub, self._base_frame, lin, ang)
+
     def send_boo_cmd(self, lin: float, ang: float) -> None:
-        if self._boo_stamped:
-            msg = TwistStamped()
-            msg.header.stamp = self._node.get_clock().now().to_msg()
-            msg.header.frame_id = self._boo_base
-            twist = msg.twist
-        else:
-            msg = twist = Twist()
-        twist.linear.x = lin
-        twist.angular.z = ang
-        self._boo_cmd_pub.publish(msg)
+        self._publish_twist(self._boo_cmd_pub, self._boo_base, lin, ang)
 
     def set_boo_override(self, on: bool) -> None:
         self._boo_override = on

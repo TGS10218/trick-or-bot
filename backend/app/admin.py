@@ -68,7 +68,8 @@ class AdminControl:
     def __init__(self, bridge: Bridge, player: Teleop):
         self.bridge = bridge
         self.player = player  # 플레이어의 펌킨 Teleop (잠금 대상)
-        self.teleops = {"pumpkin": Teleop(bridge.send_cmd, ROBOT["pumpkin"], "관리자-펌킨"),
+        # 관리자 펌킨 조작은 cmd_vel에 직접 발행한다 (게임이 끝난 뒤에도 움직일 수 있어야 한다)
+        self.teleops = {"pumpkin": Teleop(bridge.send_pumpkin_admin_cmd, ROBOT["pumpkin"], "관리자-펌킨"),
                         "boo": Teleop(bridge.send_boo_cmd, ROBOT["boo"], "관리자-부우")}
         self.manual: str | None = None  # 회수 중인 로봇
         self.owner: WebSocket | None = None  # 조작권을 가진 연결
@@ -126,6 +127,7 @@ class AdminControl:
             self.estop = True
             self._apply_locks()
             self.bridge.send_cmd(0.0, 0.0)
+            self.bridge.send_pumpkin_admin_cmd(0.0, 0.0)
             self.bridge.send_boo_cmd(0.0, 0.0)
             log.warning("비상 정지")
         elif self.estop:

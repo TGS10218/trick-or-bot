@@ -61,6 +61,10 @@ class Bridge(ABC):
 
     # ---- 관리자 제어 ----
     @abstractmethod
+    def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수 중 펌킨 속도 명령. 게임 상태 검사(pumpkin_controller)를 거치지 않고 cmd_vel에 직접 발행한다."""
+
+    @abstractmethod
     def send_boo_cmd(self, lin: float, ang: float) -> None:
         """관리자 회수 중 부우 속도 명령 (m/s, rad/s). 호출한 쪽이 주기·워치독을 책임진다."""
 
