@@ -37,6 +37,34 @@ export default function GameMenus({ onAdminLogin }) {
   const [tab, setTab] = useState('language');
   const [adminId, setAdminId] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  // 게임 서버에서 확인한다. 성공하면 토큰을 App에 넘긴다
+  const submitLogin = async (e) => {
+    e.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const r = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: adminId, password: adminPassword }),
+      });
+      if (r.ok) {
+        const { token } = await r.json();
+        setAdminPassword('');
+        setMenu(null);
+        onAdminLogin(token);
+      } else {
+        setLoginError(r.status === 401 ? '아이디 또는 비밀번호가 올바르지 않습니다.' : `로그인 실패 (${r.status})`);
+      }
+    } catch {
+      setLoginError('게임 서버에 연결할 수 없습니다.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
 
   const openSettings = () => {
     setTab('language');
@@ -52,7 +80,7 @@ export default function GameMenus({ onAdminLogin }) {
         <button onClick={openSettings}>
           <span>⚙</span>설정
         </button>
-        <button onClick={() => setMenu('admin')}>
+        <button onClick={() => { setLoginError(''); setMenu('admin'); }}>
           <span>♙</span>관리자 전용
         </button>
       </aside>
@@ -130,18 +158,7 @@ export default function GameMenus({ onAdminLogin }) {
               <div className="admin-login">
                 <h2>관리자 로그인</h2>
 
-                <form onSubmit={(e) => {
-                  e.preventDefault();
-
-                  // UI 테스트용 로그인
-                  if (adminId === 'admin' && adminPassword === '1234') {
-                    onAdminLogin();
-                    setMenu(null);
-                    setAdminPassword('');
-                  } else {
-                    alert('아이디 또는 비밀번호가 올바르지 않습니다.');
-                  }
-                }}>
+                <form onSubmit={submitLogin}>
                   <input
                     type="text"
                     placeholder="관리자 아이디"
@@ -158,7 +175,8 @@ export default function GameMenus({ onAdminLogin }) {
                     required
                   />
 
-                  <button type="submit">로그인</button>
+                  {loginError && <p className="rc-login-error" role="alert">{loginError}</p>}
+                  <button type="submit" disabled={loggingIn}>{loggingIn ? '확인 중…' : '로그인'}</button>
                 </form>
               </div>
             )}
