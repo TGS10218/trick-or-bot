@@ -6,7 +6,10 @@ export function unlockAudio() {
   if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
   if (ctx.state === 'suspended') ctx.resume();
 }
-export function setMuted(v) { muted = v; }
+export function setMuted(v) {
+  muted = v;
+  if (master) master.gain.value = v ? 0 : 1;  // 음원 파일 소리도 같이 끄고 켠다
+}
 export function isMuted() { return muted; }
 
 function thump(at, freq, gain) {
@@ -46,4 +49,105 @@ export function playBoo() {
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
   o.connect(f).connect(g).connect(ctx.destination);
   o.start(t); lfo.start(t); o.stop(t + 0.85); lfo.stop(t + 0.85);
+}
+
+// ---------------------------------------------------------------------------
+// 음원 파일 재생 (frontend/public/assets/sounds/, 목록과 출처는 CREDITS.md)
+//   배경음 bgm/ : playBgm(이름) — 한 곡만 나오고, bgm/loops.json의 구간을 끊김 없이 반복
+//   효과음 sfx/ : playSfx(이름)
+//   목소리 voice/: playVoice(묶음) — 묶음 안에서 무작위로 하나 (방금 나온 번호는 피함)
+// ---------------------------------------------------------------------------
+const SOUND_DIR = '/assets/sounds/';
+
+// 목소리 묶음별 파일 개수 (파일 이름: 묶음_번호.mp3)
+const VOICE_COUNT = {
+  boo_huh: 8, boo_angry: 8, boo_gotcha: 2, boo_no_candy: 1, boo_hmm: 1,
+  boo_gate: 1, boo_ending: 1, pumpkin_phew: 2, pumpkin_tot: 2,
+};
+
+const buffers = {};     // 파일 경로 → 디코딩한 소리 (한 번만 불러온다)
+let loops = null;       // bgm/loops.json
+let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M 키 음소거)
+let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
+const lastVoice = {};   // 묶음별 마지막 번호
+const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
+
+// 사용자 입력 전에도 만들 수 있다 (소리는 unlockAudio() 뒤에 나기 시작)
+function getCtx() {
+  if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
+  if (!master) {
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : 1;
+    master.connect(ctx.destination);
+  }
+  return ctx;
+}
+
+async function load(path) {
+  if (!buffers[path]) {
+    const res = await fetch(SOUND_DIR + path);
+    buffers[path] = await getCtx().decodeAudioData(await res.arrayBuffer());
+  }
+  return buffers[path];
+}
+
+function playBuffer(buf) {
+  const src = getCtx().createBufferSource();
+  src.buffer = buf;
+  src.connect(master);
+  src.start();
+}
+
+export async function playSfx(name) {
+  playBuffer(await load(`sfx/${name}.mp3`));
+}
+
+// minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: "뿌우?!"가 계속 반복되지 않게)
+export async function playVoice(group, minGapSec = 0) {
+  const now = performance.now() / 1000;
+  if (voiceTime[group] != null && now - voiceTime[group] < minGapSec) return;
+  voiceTime[group] = now;
+
+  const count = VOICE_COUNT[group];
+  let n = 1 + Math.floor(Math.random() * count);
+  if (count > 1 && n === lastVoice[group]) n = (n % count) + 1;  // 방금 나온 번호면 다음 번호
+  lastVoice[group] = n;
+  playBuffer(await load(`voice/${group}_${n}.mp3`));
+}
+
+// 배경음 바꾸기: 지금 곡은 0.5초 동안 줄이고, 새 곡은 0.5초 동안 키운다
+export async function playBgm(name) {
+  if (bgm && bgm.name === name) return;
+  stopBgm();
+  const mine = { name };
+  bgm = mine;
+  if (!loops) loops = await (await fetch(SOUND_DIR + 'bgm/loops.json')).json();
+  const buf = await load(`bgm/${name}.mp3`);
+  if (bgm !== mine) return;  // 불러오는 사이에 다른 곡으로 바뀌었으면 틀지 않는다
+
+  const c = getCtx();
+  const lp = loops[name];
+  const src = c.createBufferSource();
+  const gain = c.createGain();
+  src.buffer = buf;
+  src.loop = true;
+  src.loopStart = lp.loopStart;
+  src.loopEnd = lp.loopEnd;
+  gain.gain.setValueAtTime(0, c.currentTime);
+  gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.5);
+  src.connect(gain).connect(master);
+  src.start(0, lp.startAt ?? 0);
+  mine.src = src;
+  mine.gain = gain;
+}
+
+export function stopBgm() {
+  if (!bgm) return;
+  const { src, gain } = bgm;
+  bgm = null;
+  if (!src) return;  // 아직 불러오는 중이던 곡
+  const t = ctx.currentTime;
+  gain.gain.setValueAtTime(gain.gain.value, t);
+  gain.gain.linearRampToValueAtTime(0, t + 0.5);
+  src.stop(t + 0.5);
 }

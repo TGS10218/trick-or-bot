@@ -7,6 +7,7 @@ import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
+import { playBgm, playSfx, stopBgm, unlockAudio } from './game/audio.js';
 
 // 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
 const ADMIN_MENU = [
@@ -43,6 +44,22 @@ export default function App() {
 
     return () => clearTimeout(timer);
   }, [page]);
+
+  // 배경음: 타이틀·레벨 선택은 로비 곡, 관리자 화면은 끈다 (게임 화면 곡은 PlayerPage가 정한다)
+  useEffect(() => {
+    if (page === 'title' || page === 'home') playBgm('lobby');
+    if (page === 'admin' || page === 'monitor') stopBgm();
+  }, [page]);
+
+  // 소리는 사용자 입력 뒤에만 난다. 버튼을 누르면 "뽁"
+  useEffect(() => {
+    const onDown = (e) => {
+      unlockAudio();
+      if (e.target.closest('button')) playSfx('ui_click');
+    };
+    addEventListener('pointerdown', onDown);
+    return () => removeEventListener('pointerdown', onDown);
+  }, []);
 
   const logout = async () => {
     const token = adminToken;

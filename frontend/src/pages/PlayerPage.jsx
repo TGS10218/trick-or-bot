@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
-import { isMuted, playBoo, playHeartbeat, setMuted, unlockAudio } from '../game/audio.js';
+import { isMuted, playBgm, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, unlockAudio } from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import '../game/game.css';
 
@@ -58,6 +58,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const shake = useHitShake(s?.hit);
 
   const remaining = engine && session ? Math.ceil(engine.remainingSec()) : null;
+  useGameSounds(s, remaining);
   const timerText = remaining == null ? '--:--' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
@@ -132,17 +133,91 @@ function useHeartbeatSound(k) {
   }, []);
 }
 
-// 피격: BOO!! 소리 + 화면 흔들림
+// 피격: "뽀잉" + 부우 "부!" + 화면 흔들림
 function useHitShake(hit) {
   const [shake, setShake] = useState(false);
   useEffect(() => {
     if (!hit) return undefined;
-    playBoo();
+    playSfx('hit_boing');
+    playVoice('boo_gotcha');
     setShake(true);
     const t = setTimeout(() => setShake(false), 500);
     return () => clearTimeout(t);
   }, [hit?.n]);
   return shake;
+}
+
+// 레벨별 추적 배경음: Lv1·2 / Lv3 / Lv4·5
+function chaseBgm(lv) {
+  if (lv <= 2) return 'chase_lv1';
+  if (lv === 3) return 'chase_lv3';
+  return 'chase_lv4';
+}
+
+// 게임 상황이 바뀌는 순간에 배경음·효과음·목소리를 낸다 (음원: public/assets/sounds/, 설명: CREDITS.md)
+function useGameSounds(s, remaining) {
+  const prev = useRef({});
+  const game = s?.game?.s ?? 'ready';
+  const reason = s?.game?.r;
+  const bs = s?.hud?.bs ?? 'patrol';
+  const candies = s?.collected?.length ?? 0;
+  const gateOpen = s?.gate?.op != null;
+  const lv = s?.session?.lv ?? 1;
+
+  useEffect(() => {
+    const p = prev.current;
+    const first = p.game == null;  // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다
+
+    // 시작·끝
+    if (!first && game !== p.game) {
+      if (game === 'run') {
+        playSfx('countdown_start');
+        playBgm('patrol_sneaky');
+      }
+      if (game === 'clear') {
+        playSfx('clear_fanfare');
+        setTimeout(() => playVoice('boo_ending'), 2000);
+        setTimeout(() => playBgm('clear_party'), 7000);  // 팡파레 끝부분과 겹치며 시작
+      }
+      if (game === 'over') {
+        stopBgm();
+        if (reason === 'timeout') playSfx('midnight_gong');
+        if (reason === 'caught') playVoice('boo_no_candy');
+        setTimeout(() => playSfx('game_over'), 1500);
+      }
+    }
+
+    if (game === 'run' && !first) {
+      // 부우 상태가 바뀔 때
+      if (bs !== p.bs) {
+        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 5);
+        if (bs === 'chase') {
+          playSfx('chase_alert');
+          setTimeout(() => playVoice('boo_angry'), 300);
+          playBgm(chaseBgm(lv));
+        }
+        if (bs === 'search') playVoice('boo_hmm', 5);
+        if (bs === 'patrol' && (p.bs === 'chase' || p.bs === 'search')) {
+          playVoice('pumpkin_phew', 5);
+          playBgm('patrol_sneaky');
+        }
+      }
+      // 사탕 획득
+      if (candies > p.candies) playSfx('candy_get');
+      // 사탕을 다 모아 문이 열림
+      if (gateOpen && !p.gateOpen) {
+        playSfx('gate_open');
+        setTimeout(() => playVoice('boo_gate'), 1500);
+      }
+      // 남은 시간 30초, 14초에 째깍 (파일이 16초라 두 번이면 끝까지 이어진다)
+      if (remaining != null && p.remaining != null) {
+        if (p.remaining > 30 && remaining <= 30) playSfx('clock_tick');
+        if (p.remaining > 14 && remaining <= 14) playSfx('clock_tick');
+      }
+    }
+
+    prev.current = { game, bs, candies, gateOpen, remaining };
+  });
 }
 
 // mock 전용: 부우 판단 로직이 붙기 전에 HUD를 미리 보는 버튼 (서버 /api/debug/hud에 값을 넣는다)
