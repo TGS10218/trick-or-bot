@@ -8,7 +8,7 @@ from pydantic import BaseModel, Field
 
 from .bridge import create_bridge
 from .game import Game
-from .levels import list_levels, load_level, pack_occ
+from .levels import load_levels, pack_occ
 from .records import Records
 from .settings import BACKEND_DIR, MOCK, ROBOT, STATIC_DIR
 from .teleop import Teleop
@@ -21,7 +21,8 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(m
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    level = load_level(1)
+    app.state.level_configs = load_levels()
+    level = app.state.level_configs[1]
     bridge = create_bridge(MOCK, level)
     video = VideoHub(asyncio.get_running_loop(), level["video_fps"])
     bridge.set_video_sink(video)
@@ -49,30 +50,32 @@ app.include_router(video_router)
 @app.get("/api/levels")
 def get_levels():
     """설정이 준비된 레벨 목록. 레벨 선택 화면이 시작 가능 여부를 표시하는 데 쓴다."""
-    return list_levels()
+    return [{"id": cfg["lv"], "name": cfg["name"], "time": cfg["time_limit_s"]}
+            for cfg in app.state.level_configs.values()]
 
 
 @app.get("/api/session")
 def get_session(lv: int = 1):
     """게임 시작 시 한 번만 받는 정적 데이터: 레벨 설정 + 맵 메타 + 카메라 내부 파라미터."""
-    try:
-        cfg = load_level(lv)
-    except FileNotFoundError:
-        raise HTTPException(404, f"level {lv} 없음")
+    if lv not in app.state.level_configs:
+        raise HTTPException(404, f"레벨 {lv} 설정이 없습니다")
+    # 파일을 다시 읽지 않는다. 진행 중 게임과 웹이 같은 시작 스냅샷을 사용한다.
+    cfg = app.state.game.level if lv == app.state.game.lv else app.state.level_configs[lv]
     return {
         "lv": cfg["lv"],
         "name": cfg["name"],
         "time": cfg["time_limit_s"],
         "pickR": cfg["pick_radius_m"],
         "candies": cfg["candies"],
-        "gate": {**cfg["gate"], "front": cfg["gate_front_m"], "zoneR": cfg["gate_zone_r"],
-                 "dwell": cfg["gate_dwell_s"], "enterR": cfg["gate_enter_r"]},
+        # 옛 화면의 필드는 유지하되 중심·반경은 공통 탈출존에서 파생한다.
+        "gate": {**cfg["gate"], "front": 0.0, "zoneR": cfg["gate_enter_r"],
+                 "dwell": 0.0, "enterR": cfg["gate_enter_r"]},
         # 점유 격자는 비트로 묶어 여기서 한 번만 보낸다 (브라우저 가림 처리용)
         "map": {**{k: v for k, v in cfg["map"].items() if k != "occ"}, "occ": pack_occ(cfg["map"]["occ"])},
         "cam": app.state.bridge.camera_info(),
         "net": {"fps": cfg["video_fps"]},
-        "hud": {"hearts": cfg.get("hearts", 3), "heartbeatR": cfg.get("heartbeat_radius_m", 2.0),
-                "cctv": len(cfg.get("cctv") or [])},
+        "hud": {"hearts": cfg["hearts"], "heartbeatR": cfg["heartbeat_radius_m"],
+                "cctv": len(cfg["cctv"])},
         "mock": MOCK,
     }
 
@@ -80,14 +83,16 @@ def get_session(lv: int = 1):
 @app.post("/api/game/start")
 async def start_game():
     """회차 시작 (운영자용). 플레이어 화면에서는 Enter로 시작한다."""
-    await app.state.game.start()
+    if (err := await app.state.game.start()) is not None:
+        raise HTTPException(409, err)
     return {"state": app.state.game.state}
 
 
 @app.post("/api/game/reset")
 async def reset_game():
     """시작 전 상태로 되돌린다. 로봇 복귀는 이후 단계."""
-    await app.state.game.reset()
+    if (err := await app.state.game.reset()) is not None:
+        raise HTTPException(409, err)
     return {"state": app.state.game.state}
 
 

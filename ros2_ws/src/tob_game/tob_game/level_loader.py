@@ -24,14 +24,20 @@ def load_level(path, config_file=None):
     """필수 값과 Level 1 범위를 검사하고 새 딕셔너리 스냅샷을 반환한다."""
     path = config_path(path, config_file)
 
-    def fail(key, message):
-        raise LevelConfigError(f'{path}: {key}: {message}')
-
     try:
         with path.open(encoding='utf-8') as stream:
             data = yaml.safe_load(stream)
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
-        fail('YAML', f'설정 파일을 읽을 수 없습니다 ({exc})')
+        raise LevelConfigError(f'{path}: YAML: 설정 파일을 읽을 수 없습니다 ({exc})') from exc
+    return validate_level(data, path)
+
+
+def validate_level(data, path):
+    """메모리의 설정도 같은 규칙으로 검사한다. 편집 도구는 저장 전에 호출한다."""
+    path = config_path(path)
+
+    def fail(key, message):
+        raise LevelConfigError(f'{path}: {key}: {message}')
 
     def value(key, expected=None):
         item = data

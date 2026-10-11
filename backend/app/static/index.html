@@ -97,7 +97,7 @@
     let collected = new Set();           // 서버가 획득 판정한 사탕 id
     const pendingGone = new Map();       // id → {ts: 서버 판정 시각, rx: 수신 시각} (브라우저 ms), 화면에서 빠지기 전
     let game = { s: 'ready', t0: null, dur: 0, r: null, el: null };  // 서버 상태. 남은 시간은 브라우저가 계산
-    let gate = { op: null, dw: null, need: 3 };  // 탈출문: op = 열린 시각, dw = 문 앞 구역에 들어온 시각 (서버 s)
+    let gate = { op: null, dw: null, need: 0 };  // 탈출문: op = 열린 시각, dw/need = 대기 없는 화면 호환 필드
     let occ = null;                      // 점유 격자 (Uint8Array, 셀당 1/0, 0행 = 맵 위쪽)
     let clockOffset = null;              // 서버 시계 − 브라우저 시계 (ms)
     const offsetSamples = [];
@@ -160,7 +160,7 @@
           collected.add(m.id);
           pendingGone.set(m.id, { ts: m.ts * 1000, rx: Date.now() });
           drawCandyCount(); drawMinimap();
-          if (allCollected()) showToast(`🎃 달빛 사탕 ${m.n}개! 탈출문 앞 원 안에서 ${gate.need}초 기다리자`);
+          if (allCollected()) showToast(`🎃 달빛 사탕 ${m.n}개! 탈출존으로 이동하자`);
           drawGateHint();
         }
       };
@@ -290,7 +290,7 @@
         const p = placeOnFloor(f, cd.x, cd.y);
         if (p) items.push({ kind: 'candy', id: cd.id, ...p, r: Math.min(ICON_MAX, Math.max(ICON_MIN, p.pxPerM * CANDY_R)) });
       }
-      if (allCollected() && gate.op == null) drawGateZone(f);       // 문 앞 구역 (머무르면 열림)
+      if (allCollected() && gate.op == null) drawGateZone(f);       // 탈출존
       const gp = placeOnFloor(f, session.gate.x, session.gate.y);   // 탈출문은 항상 (잠김/열림)
       if (gp) items.push({ kind: 'gate', id: 'gate', ...gp });
       items.sort((a, b) => b.dist - a.dist);  // 먼 것부터 그려 가까운 것이 위에 오게
@@ -298,7 +298,7 @@
       for (const it of items) it.kind === 'gate' ? drawGate(vctx, it, t) : drawCandy(vctx, it, t);
     }
 
-    // 문 앞 구역: 바닥에 빛나는 고리 + 머문 시간만큼 채워지는 호
+    // 탈출존: 서버가 알린 탈출 가능 상태 표시
     function gateFront() {
       const g = session.gate, yaw = g.yaw ?? 0;
       return [g.x + g.front * Math.cos(yaw), g.y + g.front * Math.sin(yaw)];
@@ -331,7 +331,7 @@
       vctx.save();
       vctx.shadowColor = 'rgba(190,120,255,.9)'; vctx.shadowBlur = 14 * dpr;
       stroke(0, N, `rgba(190,120,255,${0.45 + 0.35 * pulse})`, 3 * dpr);
-      const prog = dwellProgress();
+      const prog = gateProgress();
       if (prog > 0) {
         vctx.shadowColor = 'rgba(255,190,80,.9)';
         stroke(0, Math.round(N * prog), '#ffc56b', 7 * dpr);
@@ -626,26 +626,17 @@
       if (game.s === 'clear') return Math.max(0, game.dur - (game.el ?? 0));   // 클리어 순간에 멈춤
       return Math.max(0, game.t0 + game.dur - serverNow());
     }
-    function dwellProgress() {
-      return gate.dw == null ? 0 : Math.min(1, Math.max(0, (serverNow() - gate.dw) / gate.need));
+    function gateProgress() {
+      return gate.op == null ? 0 : 1;  // 서버가 알린 탈출 가능 상태만 표시한다
     }
     // 상단 안내: 사탕을 다 모은 뒤 무엇을 해야 하는지
     function drawGateHint() {
       const el = $('gatehint');
       if (game.s !== 'run' || !allCollected()) { el.classList.remove('show'); return; }
       el.classList.add('show');
-      if (gate.op != null) {
-        $('gatehint-text').textContent = '🚪 문이 열렸다! 안으로 들어가자';
-        $('gatebar-fill').style.width = '100%';
-      } else {
-        const p = dwellProgress();
-        $('gatehint-text').textContent = gate.dw == null
-          ? `탈출문 앞 보라색 원 안에서 ${gate.need}초 기다리기`
-          : `문 여는 중… ${(p * gate.need).toFixed(1)} / ${gate.need}초 (원 밖으로 나가면 처음부터)`;
-        $('gatebar-fill').style.width = `${(p * 100).toFixed(0)}%`;
-      }
+      $('gatehint-text').textContent = '🚪 사탕을 모두 모았다! 탈출존으로 이동하자';
+      $('gatebar-fill').style.width = gate.op != null ? '100%' : '0%';
     }
-    setInterval(() => { if (gate.dw != null) drawGateHint(); }, 100);
     function drawTimer() {
       const s = Math.ceil(remainingSec());
       $('timer').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -729,7 +720,7 @@
         const [u, v] = toC(cd.x, cd.y);
         g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
       }
-      // 문 앞 구역 (사탕을 다 모았고 아직 안 열렸을 때)
+      // 탈출존 (서버의 탈출 가능 상태 수신 전)
       if (allCollected() && gate.op == null) {
         const [fx, fy] = gateFront(), [u, v] = toC(fx, fy), r = session.gate.zoneR / m.res * k;
         g.strokeStyle = '#c084fc'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 2 * dpr]);

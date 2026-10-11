@@ -1,4 +1,5 @@
-# rclpy는 시스템 ROS 2 Jazzy 것을 쓴다 (venv는 --system-site-packages로 생성)
+# 실제 로봇 모드의 rclpy는 ROS 2 Jazzy 것을 쓴다 (venv는 --system-site-packages로 생성).
+# MOCK=1에는 ROS 런타임이 필요 없다. 공통 검증 코드는 같은 저장소에서 읽는다.
 fastapi>=0.110
 uvicorn[standard]>=0.27
 pyyaml>=6

@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 import math
+import os
 from pathlib import Path
 import time
 from uuid import uuid4
@@ -14,7 +15,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from tob_game.level_loader import LevelConfigError, load_level
+from tob_game.level_loader import config_path, LevelConfigError, load_level
 from tob_game.round_logger import RoundLogger
 from tob_game.rules import break_capture, evaluate, Observation, RoundState
 from tob_interfaces.msg import GameEvent, GameState, SafetyState, TargetObservation
@@ -49,8 +50,9 @@ class GameManagerNode(Node):
         super().__init__('game_manager', **kwargs)
         share = Path(get_package_share_directory('tob_game'))
         self._config_file = share / 'config' / 'game_manager.yaml'
+        override = os.environ.get('TOB_LEVEL_PATH')
         defaults = {
-            'level_path': 'levels/level1.yaml',
+            'level_path': override if override is not None else 'levels/level1.yaml',
             'result_log_path': '~/.local/state/tob_game/rounds.jsonl',
             'tick_period_s': 0.05,
             'state_period_s': 0.1,
@@ -77,6 +79,12 @@ class GameManagerNode(Node):
             elif not value.strip():
                 raise ValueError(f'ROS 파라미터 {name}: 빈 경로는 사용할 수 없습니다')
             self.settings[name] = value
+        if (self.settings['level_path'] == override
+                and not Path(override).expanduser().is_absolute()):
+            raise ValueError('TOB_LEVEL_PATH: 절대 공통 레벨 경로가 필요합니다')
+        self.settings['level_path'] = str(config_path(
+            self.settings['level_path'], self._config_file))
+        self.get_logger().info(f"공통 레벨 경로: {self.settings['level_path']}")
         if self.settings['tick_period_s'] > self.settings['max_clock_step_s']:
             raise ValueError('tick_period_s는 max_clock_step_s 이하여야 합니다')
         self._round_logger = RoundLogger(

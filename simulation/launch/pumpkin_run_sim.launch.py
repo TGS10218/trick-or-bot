@@ -2,19 +2,20 @@
 
   ros2 launch ~/cobot4_ws/simulation/launch/pumpkin_run_sim.launch.py
 
-- /robot1 = 부우, /robot2 = 펌킨. 시작 위치는 backend/config/level1.yaml의 boo_start, pumpkin_start
+- /robot1 = 부우, /robot2 = 펌킨. 시작 위치는 공통 레벨의 layout.start_poses
 - 월드 좌표 = map 좌표 (simulation/tools/map_to_world.py로 생성). AMCL도 같은 holloween 맵을 쓴다
 - 펌킨 카메라는 시뮬레이터가 raw만 내보내므로 compressed로 다시 내보낸다 (게임 서버는 CompressedImage만 구독)
 """
 import os
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import (DeclareLaunchArgument, ExecuteProcess, OpaqueFunction, SetEnvironmentVariable,
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, LogInfo, OpaqueFunction, SetEnvironmentVariable,
                             SetLaunchConfiguration, Shutdown, TimerAction)
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
@@ -22,7 +23,9 @@ from launch_ros.actions import Node
 REPO = Path(__file__).resolve().parents[2]
 WORLDS_DIR = REPO / 'simulation' / 'worlds'
 WORLD = 'holloween'   # 경로가 아니라 이름이어야 한다 (TB4 브리지가 /world/<이름>/model/... 토픽을 만든다)
-LEVEL = REPO / 'backend' / 'config' / 'level1.yaml'
+DISPLAY_CONFIG = REPO / 'backend' / 'config' / 'level1.yaml'
+sys.path.insert(0, str(REPO))
+from backend.app.levels import load_level_config
 ROBOTS = (('robot1', 'boo_start', 'boo_model'), ('robot2', 'pumpkin_start', 'model'))
 SPAWN_GAP_S = 8.0   # 두 번째 로봇은 첫 로봇이 다 뜬 뒤에 스폰 (동시에 띄우면 브리지·컨트롤러가 꼬이기 쉽다)
 LOCALIZATION_DELAY_S = 15.0  # 로봇 노드가 다 뜬 뒤 AMCL을 띄운다. 같이 띄우면 map_server가 Configuring에서 멈추는 일이 있다
@@ -103,9 +106,11 @@ def amcl_params(ns: str, pose: dict) -> str:
 
 
 def robots(context, *args, **kwargs):
-    level = yaml.safe_load(LEVEL.read_text(encoding='utf-8'))
-    map_yaml = str((LEVEL.parent / level['map_yaml']).resolve())
-    actions = []
+    level = load_level_config(
+        LaunchConfiguration('backend_config').perform(context),
+        LaunchConfiguration('level_path').perform(context) or None)
+    map_yaml = level['_map_path']
+    actions = [LogInfo(msg=f"공통 레벨: {level['_level_path']} / 시뮬레이션 지도: {map_yaml}")]
     for i, (ns, key, model_arg) in enumerate(ROBOTS):
         pose = level[key]
         model = LaunchConfiguration(model_arg).perform(context)
@@ -165,6 +170,10 @@ def generate_launch_description():
     os.environ['AMENT_PREFIX_PATH'] = overlay + ':' + os.environ.get('AMENT_PREFIX_PATH', '')
     return LaunchDescription([
         SetEnvironmentVariable('AMENT_PREFIX_PATH', os.environ['AMENT_PREFIX_PATH']),
+        DeclareLaunchArgument('backend_config', default_value=str(DISPLAY_CONFIG),
+                              description='지도·공통 레벨 경로가 있는 백엔드 표시 설정'),
+        DeclareLaunchArgument('level_path', default_value='',
+                              description='공통 레벨 절대 경로. 비우면 TOB_LEVEL_PATH 또는 표시 설정 사용'),
         DeclareLaunchArgument('model', default_value='standard', choices=['standard', 'lite'],
                               description='standard = OAK-D 카메라 포함'),
         DeclareLaunchArgument('boo_model', default_value='standard', choices=['standard', 'lite'],
