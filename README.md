@@ -17,33 +17,29 @@ npm run build
 
 ## 실행
 
-로봇 두 대가 켜져 있고, 같은 ROS 네트워크에서 토픽이 보이는 상태에서:
+로봇 두 대가 켜져 있고(드라이버·라이다·카메라), 같은 ROS 네트워크에서 토픽이 보이는 상태에서:
 
 ```bash
-# 아래 두 변수는 실행 터미널마다 동일하게 지정한다.
-export TOB_REPO=/home/may/trick_or_bot/Trick_or_Bot
-export TOB_LEVEL_PATH="$TOB_REPO/ros2_ws/src/tob_game/config/levels/level1.yaml"
-
 # 처음 한 번 + ros2_ws 코드를 바꿨을 때
 source /opt/ros/jazzy/setup.bash
 cd "$TOB_REPO/ros2_ws"
-colcon build --packages-select tob_interfaces tob_game tob_control tob_safety
+colcon build --packages-select tob_interfaces tob_game tob_control tob_safety \
+  tob_localization tob_perception tob_bringup
+source install/setup.bash
 
-# ROS 노드: 각각 별도 터미널에서 ROS와 workspace 환경을 source한다.
-source "$TOB_REPO/ros2_ws/install/setup.bash"
-ros2 launch tob_game game_manager.launch.py level_path:="$TOB_LEVEL_PATH"
-ros2 run tob_control pumpkin_controller --ros-args \
-  --params-file "$TOB_REPO/ros2_ws/install/tob_control/share/tob_control/config/control.yaml"
-ros2 run tob_safety velocity_gate --ros-args -r __node:=pumpkin_velocity_gate \
-  --params-file "$TOB_REPO/ros2_ws/install/tob_safety/share/tob_safety/config/safety.yaml"
-
-# 게임 서버
-cd "$TOB_REPO/backend"
-.venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+# 터미널 1: 위치추정·탐지·게임·펌킨 게이트·Boo Nav2·웹 서버 전체 (rviz:=true면 두 로봇 RViz도)
+ros2 launch tob_bringup system.launch.py rviz:=true
+# 터미널 2: safety_supervisor 구현 전 시험용 이동 허가. 사람이 지켜볼 때만. Ctrl+C하면 허가 만료
+ros2 launch tob_bringup test_safety.launch.py
 ```
 
+- 레벨은 `TOB_LEVEL_PATH` → 저장소 소스의 `level1.yaml` 순서로 골라 game_manager와 웹 서버에 같은 경로를 넘긴다.
+- 부분만 실행: `localization`·`perception`·`robot`·`game`·`navigation`·`web`을 `:=false`로 끈다.
+  예) 펌킨 조작만 `perception:=false navigation:=false`. 하위 launch(`game.launch.py` 등)를 따로 실행해도 된다.
+- 언도킹과 RViz `2D Pose Estimate`(두 로봇 각각)는 직접 한다. Boo는 START 전에는 움직이지 않는다.
+- 두 지도(`holloween_boo`, `holloween_pumpkin`)의 좌표가 서로 맞지 않아 잡힘 거리는 아직 신뢰할 수 없다.
+
 게임 서버는 `/robot2/cmd_vel`에 직접 발행하지 않는다. 키보드 입력은 `/tob/pumpkin/cmd_request` → `pumpkin_controller`(game_manager가 RUNNING일 때만) → `velocity_gate` → `/robot2/cmd_vel`을 거친다.
-통합 launch는 이후에 만든다.
 
 브라우저에서 **http://<서버 IP>:8000** → GAME START → Level 1 → 게임 시작 → **Enter**
 

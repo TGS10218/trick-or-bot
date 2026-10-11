@@ -24,3 +24,37 @@
 # 카메라 드라이버가 이미 실행 중이면 중복 실행하지 않는다.
 # [완료 기준]
 # 관측 출처가 구분되고 사용하지 않는 웹캠 노드는 실행되지 않는다.
+#
+# [구현 메모]
+# - Level 1은 웹캠을 쓰지 않으므로 Boo 카메라 탐지와 target_localizer만 실행한다.
+# - target_localizer는 전용 YAML이 아직 없어 코드 초기값으로 실행한다.
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition, UnlessCondition
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+
+
+def generate_launch_description():
+    detector_params = Path(get_package_share_directory('tob_perception')) / 'config/detectors.yaml'
+    use_sim_time = {'use_sim_time': LaunchConfiguration('use_sim_time')}
+    debug = LaunchConfiguration('debug')
+
+    def detector(condition, extra):
+        return Node(package='tob_perception', executable='boo_detector_node',
+                    name='boo_detector_node', output='screen', arguments=extra,
+                    parameters=[str(detector_params), use_sim_time], condition=condition)
+
+    return LaunchDescription([
+        DeclareLaunchArgument('use_sim_time', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('debug', default_value='false', choices=['true', 'false'],
+                              description='박스를 그린 디버그 영상 발행'),
+        detector(IfCondition(debug), ['--debug']),
+        detector(UnlessCondition(debug), []),
+        Node(package='tob_localization', executable='target_localizer_node',
+             name='target_localizer_node', output='screen', parameters=[use_sim_time]),
+    ])

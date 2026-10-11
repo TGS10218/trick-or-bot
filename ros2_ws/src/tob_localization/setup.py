@@ -28,6 +28,7 @@ setup(
     entry_points={
         'console_scripts': [
             'robot_pose_node = tob_localization.robot_pose_node:main',
+            'target_localizer_node = tob_localization.target_localizer_node:main',
         ],
     },
 )

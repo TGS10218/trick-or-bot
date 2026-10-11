@@ -24,3 +24,30 @@
 # 이미 실행 중인 TurtleBot 드라이버·센서 노드를 중복 실행하지 않는다.
 # [완료 기준]
 # 해당 로봇의 모든 이동 요청이 로컬 안전 경로를 거친다.
+#
+# [구현 메모]
+# - Pumpkin: velocity_gate만 실행한다. Collision Monitor 설정 전이라 게이트가 cmd_vel에 바로 발행한다.
+# - Boo: Nav2(navigation.launch.py)의 collision_monitor가 cmd_vel 앞단을 맡으므로 여기서 실행하지 않는다.
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    safety = Path(get_package_share_directory('tob_safety')) / 'config/safety.yaml'
+    return LaunchDescription([
+        DeclareLaunchArgument('use_sim_time', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('safety_params', default_value=str(safety)),
+        # safety.yaml의 pumpkin_velocity_gate 항목과 이름이 맞아야 한다
+        Node(package='tob_safety', executable='velocity_gate', name='pumpkin_velocity_gate',
+             output='screen',
+             parameters=[LaunchConfiguration('safety_params'),
+                         {'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'),
+                                                         value_type=bool)}]),
+    ])
