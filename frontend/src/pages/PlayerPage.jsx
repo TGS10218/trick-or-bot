@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
-import { isMuted, playBgm, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, unlockAudio } from '../game/audio.js';
+import {
+  isMuted, playBgm, playHeartbeat, playSfx, playTick, playVoice, setMuted, stopBgm, stopTick, unlockAudio,
+} from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import '../game/game.css';
 
@@ -164,6 +166,11 @@ function useGameSounds(s, remaining) {
   const gateOpen = s?.gate?.op != null;
   const lv = s?.session?.lv ?? 1;
 
+  // 게임 중에 화면을 나가도 째깍 소리를 끈다
+  useEffect(() => {
+    return () => stopTick();
+  }, []);
+
   // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
   useEffect(() => {
     const p = prev.current;
@@ -172,6 +179,7 @@ function useGameSounds(s, remaining) {
 
     // 시작·끝
     if (game !== p.game) {
+      if (game !== 'run') stopTick();  // 게임이 끝나면 째깍 소리도 끈다
       if (game === 'run') playBgm('patrol_sneaky');  // 카운트다운 소리(countdown_start)는 서버에 카운트다운 단계가 생기면 연결
       if (game === 'clear') {
         playSfx('clear_fanfare');
@@ -210,8 +218,8 @@ function useGameSounds(s, remaining) {
       }
       // 남은 시간 30초, 14초에 째깍 (파일이 16초라 두 번이면 끝까지 이어진다)
       if (remaining != null && p.remaining != null) {
-        if (p.remaining > 30 && remaining <= 30) playSfx('clock_tick');
-        if (p.remaining > 14 && remaining <= 14) playSfx('clock_tick');
+        if (p.remaining > 30 && remaining <= 30) playTick();
+        if (p.remaining > 14 && remaining <= 14) playTick();
       }
     }
   });

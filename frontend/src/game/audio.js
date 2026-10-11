@@ -107,6 +107,18 @@ export async function playSfx(name) {
   playBuffer(await load(`sfx/${name}.mp3`));
 }
 
+// 남은 시간 째깍 소리: 게임이 끝나면 stopTick()으로 바로 끈다
+let tickSrc = null;
+export async function playTick() {
+  const buf = await load('sfx/clock_tick.mp3');
+  stopTick();
+  tickSrc = playBuffer(buf);
+}
+export function stopTick() {
+  if (tickSrc) tickSrc.stop();
+  tickSrc = null;
+}
+
 // minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: "뿌우?!"가 계속 반복되지 않게)
 export async function playVoice(group, minGapSec = 0) {
   const now = performance.now() / 1000;
