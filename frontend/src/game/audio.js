@@ -71,6 +71,7 @@ const VOICE_COUNT = {
 const buffers = {};     // 파일 경로 → 디코딩한 소리 (한 번만 불러온다)
 let loops = null;       // bgm/loops.json
 let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M 키 음소거)
+let bgmVolume = null;   // 배경음 전체 볼륨 (대사가 나오는 동안 줄인다)
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호
 const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
@@ -83,6 +84,8 @@ function getCtx() {
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 1;
     master.connect(ctx.destination);
+    bgmVolume = ctx.createGain();
+    bgmVolume.connect(master);
   }
   return ctx;
 }
@@ -143,6 +146,22 @@ export async function playVoice(group, minGapSec = 0) {
   voiceSrc = playGameSound(buf);
 }
 
+// 대사가 잘 들리게: 대사가 나오는 동안 배경음을 30%로 줄였다가, 끝나면 1초 동안 원래 크기로 되돌린다
+export async function playVoiceWithQuietBgm(group) {
+  await playVoice(group);
+  const voice = voiceSrc;
+  const t = ctx.currentTime;
+  bgmVolume.gain.cancelScheduledValues(t);
+  bgmVolume.gain.setValueAtTime(bgmVolume.gain.value, t);
+  bgmVolume.gain.linearRampToValueAtTime(0.3, t + 0.3);
+  voice.addEventListener('ended', () => {
+    const end = ctx.currentTime;
+    bgmVolume.gain.cancelScheduledValues(end);
+    bgmVolume.gain.setValueAtTime(bgmVolume.gain.value, end);
+    bgmVolume.gain.linearRampToValueAtTime(1, end + 1);
+  });
+}
+
 // 배경음 바꾸기: 지금 곡은 0.5초 동안 줄이고, 새 곡은 0.5초 동안 키운다
 export async function playBgm(name) {
   if (bgm && bgm.name === name) return;
@@ -163,7 +182,7 @@ export async function playBgm(name) {
   src.loopEnd = lp.loopEnd;
   gain.gain.setValueAtTime(0, c.currentTime);
   gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.5);
-  src.connect(gain).connect(master);
+  src.connect(gain).connect(bgmVolume);
   src.start(0, lp.startAt ?? 0);
   request.src = src;
   request.gain = gain;
