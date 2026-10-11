@@ -12,6 +12,8 @@ const CANDY_R = 0.08;                  // 사탕 크기 기준 반지름 (m)
 const GATE_W = 0.5;                    // 탈출문 폭 (m)
 const ICON_MIN = 6, ICON_MAX = 140;    // 사탕 아이콘 반지름 한계 (canvas px)
 const MINI_W = 260;                    // 미니맵 CSS 폭 (px)
+const MINI_R = 1.0;                    // 미니맵에 보이는 반경 (m). 호박을 중심으로 이만큼만 보인다
+const MINI_DIM = 0.65;                 // 반경 밖을 덮는 어둠의 진하기 (0 = 안 어두움, 1 = 완전히 가림)
 
 const wsUrl = (path) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;
 
@@ -412,7 +414,7 @@ export class GameEngine {
     this.emit();
   }
 
-  // ---- 미니맵: 점유 격자로 바탕을 한 번만 그리고, 위치만 5 Hz로 덧그린다 ----
+  // ---- 미니맵: 지도 전체를 보여주되, 펌킨 주변(반경 MINI_R)만 밝고 나머지는 어둡게 덮는다 ----
   buildMinimapBase() {
     const m = this.session.map, dpr = devicePixelRatio || 1, c = this.minimap;
     c.style.height = `${Math.round(MINI_W * m.h / m.w)}px`;
@@ -431,16 +433,18 @@ export class GameEngine {
   drawMinimap() {
     if (!this.session || !this.miniBase) return;
     const c = this.minimap, g = c.getContext('2d'), m = this.session.map, dpr = devicePixelRatio || 1;
-    const k = c.width / m.w;
+    const k = c.width / m.w, ppm = k / m.res;           // 미니맵에서 1m = ppm px
     const toC = (x, y) => [(x - m.ox) / m.res * k, c.height - (y - m.oy) / m.res * k];
+
+    // 1) 지도 전체와 모든 물체를 평소처럼 그린다
     g.drawImage(this.miniBase, 0, 0);
     for (const cd of this.session.candies) {           // 남은 사탕
       if (this.collected.has(cd.id)) continue;
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
     }
-    if (this.allCollected() && this.gate.op == null) { // 탈출존
-      const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR / m.res * k;
+    if (this.allCollected() && this.gate.op == null) { // 문 앞 구역
+      const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR * ppm;
       g.strokeStyle = '#c084fc'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 2 * dpr]);
       g.beginPath(); g.arc(u, v, r, 0, 7); g.stroke(); g.setLineDash([]);
     }
@@ -450,7 +454,7 @@ export class GameEngine {
       renderGate(g, gateOpenness(this.gateOpenAt), performance.now() / 1000, this.session.candies.map((cd) => cd.id), this.collected);
       g.restore();
     }
-    if (this.boo) {                                    // 부우: 하얀 유령
+    if (this.boo) {                                    // 부우: 하얀 유령 (항상 그림, 반경 밖이면 아래 어둠에 덮임)
       const [u, v] = toC(this.boo[0], this.boo[1]), r = 6 * dpr;
       g.fillStyle = '#f4f4ff';
       g.beginPath(); g.arc(u, v - r * 0.2, r, Math.PI, 0); g.lineTo(u + r, v + r * 0.9);
@@ -459,7 +463,27 @@ export class GameEngine {
       g.fillStyle = '#222';
       g.beginPath(); g.arc(u - r * 0.35, v - r * 0.2, r * 0.18, 0, 7); g.arc(u + r * 0.35, v - r * 0.2, r * 0.18, 0, 7); g.fill();
     }
-    if (this.pose) {                                   // 나(펌킨): 주황 원 + 바라보는 방향
+
+    // 2) 전체를 어둡게 덮되, 펌킨 주변 원만 구멍을 뚫어 밝게 남긴다
+    g.save();
+    g.fillStyle = `rgba(5, 2, 12, ${MINI_DIM})`;
+    g.beginPath();
+    g.rect(0, 0, c.width, c.height);
+    if (this.pose) {
+      const [u, v] = toC(this.pose[0], this.pose[1]), R = MINI_R * ppm;
+      g.moveTo(u + R, v);
+      g.arc(u, v, R, 0, Math.PI * 2);
+    }
+    g.fill('evenodd');                                 // 사각형 안의 원 부분은 칠하지 않음 (구멍)
+    if (this.pose) {                                   // 밝은 영역 테두리
+      const [u, v] = toC(this.pose[0], this.pose[1]);
+      g.strokeStyle = 'rgba(255, 200, 120, .45)'; g.lineWidth = 1 * dpr;
+      g.beginPath(); g.arc(u, v, MINI_R * ppm, 0, Math.PI * 2); g.stroke();
+    }
+    g.restore();
+
+    // 3) 나(펌킨): 어둠 위에 그려서 항상 밝게. 주황 원 + 바라보는 방향
+    if (this.pose) {
       const [u, v] = toC(this.pose[0], this.pose[1]), yaw = this.pose[2], r = 6 * dpr;
       g.strokeStyle = '#ffb347'; g.lineWidth = 2 * dpr;
       g.beginPath(); g.moveTo(u, v); g.lineTo(u + 2.3 * r * Math.cos(yaw), v - 2.3 * r * Math.sin(yaw)); g.stroke();
