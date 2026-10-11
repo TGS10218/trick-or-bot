@@ -86,7 +86,7 @@ export default function App() {
           </div>
 
           <p className="warning-message">
-            본 게임은 12세 이용가 게임물로 만 12세 미만의 어린이나 청소년이 이용하기 부적절합니다.
+            본 게임은 전체 이용가입니다.
           </p>
         </div>
       )}
@@ -96,8 +96,8 @@ export default function App() {
             <GameMenus onAdminLogin={() => { setIsAdmin(true); setPage("admin"); }} />
           <div className="title-content">
             <div className="title-pumpkin">🎃</div>
-            <h1 className="game-title">TRICK <span>OR</span> BOT</h1>
-            <p className="game-subtitle">HALLOWEEN SURVIVAL GAME</p>
+            <h1 className="game-title">TRICK <span>OR</span> BOT: Candy Escape</h1> 
+            <p className="game-subtitle">부우 몰래 시작된 펌킨의 사탕 대탈출!</p> 
             <button
               className="game-start-button"
               onClick={() => setPage('home')}

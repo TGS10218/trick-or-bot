@@ -11,12 +11,12 @@ const CAM_TAU = 0.25;                                 // 클수록 천천히 따
 const GATE_W = 0.5, GATE_H = 0.4;                     // 탈출문 폭·높이 (m, 보기용 값)
 
 // 조명 설정 (부우 손전등이 보일 정도로만 살짝 어둡게)
-const AMBIENT = 0.4;                                  // 조도1_전체 밝기 (원래 0.7)
-const MOON = 0.4;                                     // 조도2_위에서 비추는 빛 (원래 1.0)
+const AMBIENT = 0.2;                                  // 조도1_전체 밝기 (원래 0.7)
+const MOON = 0.2;                                     // 조도2_위에서 비추는 빛 (원래 1.0)
 const FLASH_COLOR = 0xffd27a;                         // 손전등 빛 색 (따뜻한 노랑)
-const FLASH_ANGLE = 45;                               // 손전등 중심각 (도)
-const FLASH_POWER = 10;                                // 손전등 밝기
-const FLASH_RANGE = 15;                                // 손전등 빛이 닿는 최대 거리 (m)
+const FLASH_ANGLE = 60;                               // 손전등 중심각 (도)
+const FLASH_POWER = 30;                                // 손전등 밝기
+const FLASH_RANGE = 50;                                // 손전등 빛이 닿는 최대 거리 (m)
 
 // 판정은 서버가 한다. 여기서는 서버가 알려준 상태(collected, gate)를 그대로 그리기만 한다
 export default function QuarterView({ session, pose, boo, collected, gate, gateProgress }) {

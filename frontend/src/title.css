@@ -52,7 +52,8 @@
 }
 
 .game-subtitle {
-  font-size: 18px;
+  font-size: 30px;
+  font-weight: 700;
   letter-spacing: 8px;
   color: #d0a6a0;
   margin: 25px 0 65px;
@@ -487,6 +488,7 @@ body,
 .title-screen .title-content {
   position: relative;
   z-index: 2;
+  transform: translateY(-60px);
 }
 
 
