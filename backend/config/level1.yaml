@@ -12,7 +12,7 @@ cctv: []                 # Lv.1은 CCTV 없음. Lv.2부터 [{id, x, y, ...}]
 map_yaml: ../maps/holloween_pumpkin.yaml
 
 # 펌킨 시작 위치 (map 프레임, m / rad). mock 로봇의 초기 위치로도 쓴다
-pumpkin_start: {x: -0.7, y: 3, yaw: 1.57}
+pumpkin_start: {x: -0.7, y: 3, yaw: -1.57}  # -1.57 = 남쪽, 3.14 = 서쪽, 1.57 = 북쪽, 0 = 동쪽
 boo_start: {x: -3.5, y: -1.85, yaw: 0.00}    # 부우 시작 위치 (시뮬레이터 스폰·AMCL 초기 위치)
 
 # 사탕 좌표 (map 프레임, m). tools/pick_candies.py로 다시 찍으면 이 블록이 교체된다.
@@ -23,7 +23,7 @@ candies:
 
 # 탈출문 (map 프레임, m / rad). yaw = 문이 바라보는 방향(문 앞 구역 쪽). 처음엔 잠긴 문으로 보인다
 # 사탕을 다 모은 뒤 문 앞 구역에서 gate_dwell_s 머무르면 열리고, 열린 뒤 문 지점(gate_enter_r)에 닿으면 클리어
-gate: {x: -4.5, y: -1.8, yaw: 0.00}  # yaw [확인 필요]: tools/pick_candies.py --gate 에서 클릭+드래그로 방향 지정
+gate: {x: -4.55, y: -1.8, yaw: 1.57}  # yaw [확인 필요]: tools/pick_candies.py --gate 에서 클릭+드래그로 방향 지정
 gate_front_m: 0.0        # 문 지점 → 문 앞 구역 중심 거리
 gate_zone_r: 0.3         # 문 앞 구역 반경
 gate_dwell_s: 0.1        # 문 앞 구역에서 머물러야 하는 시간
