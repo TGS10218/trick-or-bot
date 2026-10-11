@@ -210,6 +210,18 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
   const [saveError, setSaveError] = useState(null);
   const game = snap?.game ?? { s: 'ready' };
   const session = snap?.session;
+    // 연결되면 3 → 2 → 1 → 시작
+  const [count, setCount] = useState(null);
+  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error;
+  useEffect(() => {
+    if (!canStart) { setCount(null); return; }
+    setCount(3);
+    const id = setInterval(() => setCount((n) => Math.max(n - 1, 0)), 1000);
+    return () => clearInterval(id);
+  }, [canStart]);
+  useEffect(() => {
+    if (count === 0) engine?.sendStart();
+  }, [count]);
 
   if (snap?.error) {
     return (
@@ -226,7 +238,9 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개를 모아 부우를 피해 탈출하라!</p>
           <p className="pr-small">W/S 전진·후진 · A/D 회전 · 부우에게 3번 잡히면 끝</p>
-          <button type="button" className="pr-button" disabled={!snap?.connected} onClick={() => engine?.sendStart()}>시작 (Enter)</button>
+          <div className="pr-countdown">
+            {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
+          </div>
         </div>
       </div>
     );

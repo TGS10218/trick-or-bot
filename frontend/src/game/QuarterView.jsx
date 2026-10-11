@@ -239,7 +239,11 @@ function createPumpkinModel() {
   const g = new THREE.Group();
   const black = new THREE.MeshBasicMaterial({ color: 0x1a0b00 });
   const body = new THREE.Mesh(new THREE.SphereGeometry(0.13, 32, 20),
-                              new THREE.MeshStandardMaterial({ color: 0xff7a00 }));
+                              new THREE.MeshStandardMaterial({ 
+                                color: 0xff7a00,
+                                emissive: 0xff5a00,        // 스스로 내는 빛 색
+                                emissiveIntensity: 0.6,    // 0 = 안 빛남, 1 이상 = 강하게
+                              }));
   body.scale.y = 0.85;                       // 살짝 납작한 호박
   body.position.y = 0.17;
   body.castShadow = true;

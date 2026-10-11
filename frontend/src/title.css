@@ -484,13 +484,27 @@ body,
   display: none;
 }
 
-/* 로고와 버튼을 배경 위에 표시 */
+/* 타이틀 화면 배치: 제목·부제는 보름달 높이, 버튼은 펌킨 발 높이 */
 .title-screen .title-content {
-  position: relative;
-  z-index: 2;
-  transform: translateY(-60px);
+  height: 100dvh;              /* 화면 전체 높이를 쓴다 */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 20vh 24px 9vh;      /* 위 여백 = 제목 높이, 아래 여백 = 버튼 높이 */
+  box-sizing: border-box;
 }
 
+.title-screen .game-title {
+  margin: 0;                   /* h1 기본 여백 제거 */
+}
+
+.title-screen .game-subtitle {
+  margin: 16px 0 0;            /* 제목과 부제 사이 간격 */
+}
+
+.title-screen .game-start-button {
+  margin-top: auto;            /* 버튼을 맨 아래로 밀어냄 */
+}
 
 /* STEP 8 - 관리자 로그인 */
 

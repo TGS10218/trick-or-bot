@@ -146,3 +146,7 @@
 .pr-debug .bad { color: #f66; }
 .pr-debug .pick { color: #fc6; }
 .pr-nodebug .pr-debug { display: none; }
+
+/* 카운트 다운 */
+.pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
+                text-shadow: 0 0 30px rgba(255,140,0,.7); }

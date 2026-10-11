@@ -229,7 +229,6 @@ export class GameEngine {
 
   onKeyDown(e) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
-    if (e.code === 'Enter' && !e.repeat && this.game.s === 'ready') { this.sendStart(); return; }
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
     const bit = KEY_BITS[e.code];
     if (!bit) return;
