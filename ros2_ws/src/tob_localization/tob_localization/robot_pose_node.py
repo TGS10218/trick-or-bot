@@ -26,3 +26,159 @@
 # AMCL을 새로 구현하거나 별도 센서 융합 필터를 추가하지 않는다.
 # [완료 기준]
 # 두 로봇 위치가 구분되고 TF 단절 시 해당 위치가 유효하지 않음을 알 수 있다.
+
+"""Publish timestamped map poses from a robot's isolated TF tree."""
+
+import math
+
+from geometry_msgs.msg import PoseStamped
+
+from rcl_interfaces.msg import ParameterDescriptor
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import (
+    DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy,
+)
+from rclpy.time import Time
+
+from tf2_ros import Buffer, TransformException, TransformListener
+
+
+class RobotPoseNode(Node):
+    """Query map-to-base TF at a configurable rate without waiting for TF."""
+
+    def __init__(self):
+        """Validate startup settings and create an independent TF buffer."""
+        super().__init__('robot_pose_node')
+        self._listener = None
+        try:
+            defaults = {
+                'map_frame': 'map',
+                'base_frame': 'base_link',
+                'pose_topic': '',
+                'publish_rate_hz': 10.0,
+                'tf_max_age_s': 1.0,
+                'tf_future_tolerance_s': 0.1,
+            }
+            settings = {
+                name: self.declare_parameter(
+                    name, value, ParameterDescriptor(read_only=True)
+                ).value
+                for name, value in defaults.items()
+            }
+            for name in ('map_frame', 'base_frame', 'pose_topic'):
+                value = settings[name]
+                if not isinstance(value, str) or not value.strip():
+                    raise ValueError(f'{name} must be a nonempty string')
+            for name in ('map_frame', 'base_frame'):
+                if settings[name].startswith('/') or ' ' in settings[name]:
+                    raise ValueError(f'{name} must be a TF frame without a leading slash')
+            if settings['map_frame'] == settings['base_frame']:
+                raise ValueError('map_frame and base_frame must differ')
+            for name in ('publish_rate_hz', 'tf_max_age_s', 'tf_future_tolerance_s'):
+                value = settings[name]
+                if not math.isfinite(value) or value < 0:
+                    raise ValueError(f'{name} must be finite and nonnegative')
+            if settings['publish_rate_hz'] == 0 or settings['tf_max_age_s'] == 0:
+                raise ValueError('publish_rate_hz and tf_max_age_s must be positive')
+
+            self._map_frame = settings['map_frame']
+            self._base_frame = settings['base_frame']
+            self._max_age_ns = int(settings['tf_max_age_s'] * 1e9)
+            self._future_ns = int(settings['tf_future_tolerance_s'] * 1e9)
+            self._last_stamp_ns = None
+            self._last_clock_ns = None
+            self._buffer = Buffer(node=self)
+            self._listener = TransformListener(self._buffer, self, spin_thread=False)
+            qos = QoSProfile(
+                reliability=ReliabilityPolicy.RELIABLE,
+                durability=DurabilityPolicy.VOLATILE,
+                history=HistoryPolicy.KEEP_LAST,
+                depth=1,
+            )
+            self._publisher = self.create_publisher(PoseStamped, settings['pose_topic'], qos)
+            self._timer = self.create_timer(
+                1.0 / settings['publish_rate_hz'], self._publish_pose
+            )
+            pose_topic = settings['pose_topic']
+            rate_hz = settings['publish_rate_hz']
+            self.get_logger().info(
+                f'{self._map_frame} -> {self._base_frame}: '
+                f'{pose_topic} at up to {rate_hz} Hz'
+            )
+        except Exception:
+            self.destroy_node()
+            raise
+
+    def _publish_pose(self):
+        """Publish only fresh, finite TF poses with a new original timestamp."""
+        now_ns = self.get_clock().now().nanoseconds
+        if self._last_clock_ns is not None and now_ns < self._last_clock_ns:
+            self._last_stamp_ns = None
+        self._last_clock_ns = now_ns
+        try:
+            transform = self._buffer.lookup_transform(
+                self._map_frame, self._base_frame, Time()
+            )
+            stamp = transform.header.stamp
+            stamp_ns = stamp.sec * 1_000_000_000 + stamp.nanosec
+            age_ns = now_ns - stamp_ns
+            if stamp_ns <= 0 or age_ns > self._max_age_ns or age_ns < -self._future_ns:
+                raise ValueError('TF timestamp is zero, expired, or too far in the future')
+            if self._last_stamp_ns is not None and stamp_ns <= self._last_stamp_ns:
+                return
+            translation = transform.transform.translation
+            rotation = transform.transform.rotation
+            values = (
+                translation.x, translation.y, translation.z,
+                rotation.x, rotation.y, rotation.z, rotation.w,
+            )
+            if not all(math.isfinite(value) for value in values):
+                raise ValueError('TF contains nonfinite coordinates')
+            norm = math.sqrt(sum(value * value for value in values[3:]))
+            if not math.isclose(norm, 1.0, rel_tol=1e-3):
+                raise ValueError('TF rotation is not a unit quaternion')
+
+            pose = PoseStamped()
+            pose.header = transform.header
+            pose.pose.position.x = translation.x
+            pose.pose.position.y = translation.y
+            pose.pose.position.z = translation.z
+            pose.pose.orientation = rotation
+            self._publisher.publish(pose)
+            self._last_stamp_ns = stamp_ns
+        except (TransformException, ValueError) as exc:
+            self.get_logger().warning(f'Pose unavailable: {exc}', throttle_duration_sec=5.0)
+
+    def destroy_node(self):
+        """Release TF subscriptions along with the node's own entities."""
+        if self._listener is not None:
+            self._listener.unregister()
+            self._listener = None
+        return super().destroy_node()
+
+
+def main(args=None):
+    """Run one pose process using namespace and TF remappings from ROS args."""
+    rclpy.init(args=args)
+    node = None
+    try:
+        node = RobotPoseNode()
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    except Exception as exc:
+        rclpy.logging.get_logger('robot_pose_node').error(f'Pose node stopped: {exc}')
+        return 1
+    finally:
+        if node is not None:
+            node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())
