@@ -1,0 +1,27 @@
+# 단위·통신 테스트 전용 가상 배치. 실제 레벨이나 지도에 적용하지 않는다.
+level: 1
+name: 테스트 전용
+frame_id: map
+rules:
+  time_limit_s: 10.0
+  initial_hp: 3
+  candy:
+    pickup_radius_m: 0.25
+  capture:
+    distance_m: 0.5
+    hold_s: 2.0
+    damage_hp: 1
+    cooldown_s: 3.0
+  simultaneous_result_priority: failed
+layout:
+  start_poses:
+    pumpkin: {x: 4.0, y: 4.0, yaw_rad: 0.0}
+    boo: {x: 3.0, y: 3.0, yaw_rad: 0.0}
+  candies:
+    - id: c1
+      position: {x: 0.0, y: 0.0}
+    - id: c2
+      position: {x: 1.0, y: 0.0}
+  exit_zone:
+    position: {x: 1.0, y: 0.0}
+    radius_m: 0.25
