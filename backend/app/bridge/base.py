@@ -58,3 +58,24 @@ class Bridge(ABC):
     @abstractmethod
     def set_video_sink(self, sink: VideoSink) -> None:
         """펌킨 카메라 JPEG를 받을 곳. start() 전에 호출한다."""
+
+    # ---- 관리자 제어 ----
+    @abstractmethod
+    def send_boo_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수 중 부우 속도 명령 (m/s, rad/s). 호출한 쪽이 주기·워치독을 책임진다."""
+
+    @abstractmethod
+    def set_boo_override(self, on: bool) -> None:
+        """부우 자율 이동을 멈추라는 관리자 신호 (회수·비상 정지 중 True)."""
+
+    @abstractmethod
+    def set_boo_video_sink(self, sink: VideoSink) -> None:
+        """부우 카메라 JPEG를 받을 곳 (포즈 없이 push). start() 전에 호출한다."""
+
+    @abstractmethod
+    def robot_status(self, robot: str) -> dict:
+        """{docked: bool|None, battery: 0~1|None, dock_busy: "dock"|"undock"|None}. 모르는 값은 None."""
+
+    @abstractmethod
+    async def dock(self, robot: str, undock: bool = False) -> str | None:
+        """도킹·언도킹 요청. 요청이 받아들여지면 None (완료는 robot_status의 dock_busy로 확인), 아니면 실패 이유."""
