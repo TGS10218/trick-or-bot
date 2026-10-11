@@ -164,17 +164,19 @@ function useGameSounds(s, remaining) {
   const gateOpen = s?.gate?.op != null;
   const lv = s?.session?.lv ?? 1;
 
+  // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
   useEffect(() => {
     const p = prev.current;
-    const first = p.game == null;  // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다
+    prev.current = { game, bs, candies, gateOpen, remaining };
+    if (p.game == null) return;  // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다
 
     // 시작·끝
-    if (!first && game !== p.game) {
+    if (game !== p.game) {
       if (game === 'run') playBgm('patrol_sneaky');  // 카운트다운 소리(countdown_start)는 서버에 카운트다운 단계가 생기면 연결
       if (game === 'clear') {
         playSfx('clear_fanfare');
+        playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
         setTimeout(() => playVoice('boo_ending'), 2000);
-        setTimeout(() => playBgm('clear_party'), 7000);  // 팡파레 끝부분과 겹치며 시작
       }
       if (game === 'over') {
         stopBgm();
@@ -184,7 +186,7 @@ function useGameSounds(s, remaining) {
       }
     }
 
-    if (game === 'run' && !first) {
+    if (game === 'run') {
       // 부우 상태가 바뀔 때
       if (bs !== p.bs) {
         if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 5);
@@ -212,8 +214,6 @@ function useGameSounds(s, remaining) {
         if (p.remaining > 14 && remaining <= 14) playSfx('clock_tick');
       }
     }
-
-    prev.current = { game, bs, candies, gateOpen, remaining };
   });
 }
 

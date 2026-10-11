@@ -115,7 +115,10 @@ export async function playVoice(group, minGapSec = 0) {
 
   const count = VOICE_COUNT[group];
   let n = 1 + Math.floor(Math.random() * count);
-  if (count > 1 && n === lastVoice[group]) n = (n % count) + 1;  // 방금 나온 번호면 다음 번호
+  if (count > 1 && n === lastVoice[group]) {
+    n = n + 1;  // 방금 나온 번호면 다음 번호 (끝 번호였으면 1번)
+    if (n > count) n = 1;
+  }
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
@@ -126,11 +129,11 @@ export async function playVoice(group, minGapSec = 0) {
 export async function playBgm(name) {
   if (bgm && bgm.name === name) return;
   stopBgm();
-  const mine = { name };
-  bgm = mine;
+  const request = { name };  // 이번에 틀려는 곡
+  bgm = request;
   if (!loops) loops = await (await fetch(SOUND_DIR + 'bgm/loops.json')).json();
   const buf = await load(`bgm/${name}.mp3`);
-  if (bgm !== mine) return;  // 불러오는 사이에 다른 곡으로 바뀌었으면 틀지 않는다
+  if (bgm !== request) return;  // 파일을 받는 사이에 다른 곡이 요청됐으면 이 곡은 틀지 않는다
 
   const c = getCtx();
   const lp = loops[name];
@@ -144,8 +147,8 @@ export async function playBgm(name) {
   gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.5);
   src.connect(gain).connect(master);
   src.start(0, lp.startAt ?? 0);
-  mine.src = src;
-  mine.gain = gain;
+  request.src = src;
+  request.gain = gain;
 }
 
 export function stopBgm() {
