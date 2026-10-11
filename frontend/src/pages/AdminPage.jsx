@@ -1,13 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import Panel from '../components/Panel.jsx';
 import RobotFeed from '../admin/RobotFeed.jsx';
 import AdminMinimap from '../admin/AdminMinimap.jsx';
 
 // 로봇 제어 화면 (/ws/admin): 상태 5 Hz 수신, 도킹·언도킹, 한 대씩 강제 회수, 두 로봇 비상 정지
 const ROBOTS = [
-  { id: 'boo', name: '부우', ns: '/robot1', role: '술래 · 자율 순찰' },
-  { id: 'pumpkin', name: '펌킨', ns: '/robot2', role: '도망자 · 플레이어 조작' },
+  { id: 'boo', name: '부우', ns: '/robot1', role: '술래 · Nav2 자율 순찰', cam: 'CAM 01 · 부우 OAK-D' },
+  { id: 'pumpkin', name: '펌킨', ns: '/robot2', role: '도망자 · 플레이어 웹 조작', cam: 'CAM 02 · 펌킨 OAK-D' },
 ];
+const GAME_TEXT = { ready: '대기 중', run: '진행 중', clear: '클리어', over: '게임 오버' };
 const KEY_BITS = { KeyW: 1, ArrowUp: 1, KeyA: 2, ArrowLeft: 2, KeyS: 4, ArrowDown: 4, KeyD: 8, ArrowRight: 8 };
 const PAD = [
   { bit: 1, label: '▲', area: 'up' },
@@ -29,13 +29,22 @@ function modeOf(id, st) {
 }
 
 function dockText(r) {
-  if (!r) return '—';
-  if (r.dock_busy) return r.dock_busy === 'undock' ? '언도킹 중…' : '도킹 중…';
-  if (r.docked == null) return '알 수 없음';
-  return r.docked ? '도킹됨' : '언도킹';
+  if (r?.dock_busy) return r.dock_busy === 'undock' ? '언도킹 중…' : '도킹 중…';
+  if (r?.docked == null) return '—';
+  return r.docked ? '도킹됨' : '해제';
 }
 
-export default function AdminPage({ token, onRelogin }) {
+const IconDock = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13.5h10" /></svg>
+);
+const IconUndock = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14V6M4.5 9.5 8 6l3.5 3.5M3 2.5h10" /></svg>
+);
+const IconWarn = () => (
+  <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.8 15 14H1L8 1.8ZM8 6.2v3.6M8 11.6v.4" /></svg>
+);
+
+export default function AdminPage({ token, onRelogin, onConnChange }) {
   const [conn, setConn] = useState('connecting');  // connecting | open | closed
   const [st, setSt] = useState(null);
   const [own, setOwn] = useState(false);
@@ -140,6 +149,9 @@ export default function AdminPage({ token, onRelogin }) {
     };
   }, [hasControl, updateMask, clearKeys, send]);
 
+  useEffect(() => { onConnChange?.(conn); }, [conn, onConnChange]);
+  useEffect(() => () => onConnChange?.(null), [onConnChange]);
+
   useEffect(() => {
     if (!toast) return undefined;
     const t = setTimeout(() => setToast(null), 4000);
@@ -170,15 +182,14 @@ export default function AdminPage({ token, onRelogin }) {
     <main className="page rc-page">
       <header className="rc-head">
         <div>
-          <span className="operator-kicker">TRICK OR BOT · CONTROL ROOM</span>
+          <span className="rc-kicker">TRICK OR BOT · CONTROL ROOM</span>
           <h1>로봇 제어</h1>
+          <p>도킹·언도킹과 강제 회수를 한 화면에서 합니다. 강제 회수는 한 번에 한 대만 할 수 있습니다.</p>
         </div>
         <div className="rc-head-right">
-          <span className={`rc-conn rc-conn-${conn}`}>
-            <i />{open ? '서버 연결됨' : conn === 'connecting' ? '연결 중…' : '연결 끊김 · 재시도 중'}
-          </span>
+          <span className="rc-pill">회차 상태 · {GAME_TEXT[st?.game] ?? (open ? '—' : '연결 전')}</span>
           <button className={`rc-estop ${estop ? 'on' : ''}`} disabled={!open} onClick={() => send({ t: 'estop', on: !estop })}>
-            {estop ? '비상 정지 해제' : '⚠ 두 로봇 비상 정지'}
+            <IconWarn />{estop ? '비상 정지 해제' : '두 로봇 비상 정지'}
           </button>
         </div>
       </header>
@@ -190,8 +201,7 @@ export default function AdminPage({ token, onRelogin }) {
       )}
       {toast && <div key={toast.n} className={`rc-toast ${toast.ok ? 'ok' : 'err'}`}>{toast.text}</div>}
 
-      <div className="rc-layout">
-        <div className="rc-cards">
+      <div className="rc-cards">
           {ROBOTS.map((robot) => {
             const r = st?.robots?.[robot.id];
             const mode = modeOf(robot.id, st);
@@ -204,30 +214,32 @@ export default function AdminPage({ token, onRelogin }) {
               <section key={robot.id} className={`panel rc-card ${isManual ? 'rc-card-manual' : ''}`}>
                 <div className="rc-card-head">
                   <div>
-                    <h2>{robot.name} <small>{robot.ns}</small></h2>
+                    <h2>{robot.name} 로봇 <small>{robot.ns}</small></h2>
                     <p>{robot.role}</p>
                   </div>
                   <span className={`rc-badge rc-badge-${mode.tone}`}>{mode.text}</span>
                 </div>
 
-                <RobotFeed robot={robot.id} />
+                <RobotFeed robot={robot.id} label={robot.cam} />
 
                 <dl className="rc-info">
-                  <div><dt>배터리</dt><dd>{r?.battery == null ? '—' : `${Math.round(r.battery * 100)}%`}</dd></div>
+                  <div><dt>배터리</dt><dd>{r?.battery == null ? '—' : Math.round(r.battery * 100)}%</dd></div>
                   <div><dt>도킹</dt><dd>{dockText(r)}</dd></div>
                   <div>
-                    <dt>위치</dt>
-                    <dd>{r?.pose ? `${r.pose[0].toFixed(2)}, ${r.pose[1].toFixed(2)} · ${Math.round((r.pose[2] * 180) / Math.PI)}°` : '—'}</dd>
+                    <dt>위치추정</dt>
+                    <dd title={r?.pose ? `yaw ${Math.round((r.pose[2] * 180) / Math.PI)}°` : undefined}>
+                      {r?.pose ? `${r.pose[0].toFixed(2)}, ${r.pose[1].toFixed(2)}` : '—'}
+                    </dd>
                   </div>
                   <div>
                     <dt>통신</dt>
-                    <dd>{!open ? '서버 끊김' : r?.pose || r?.battery != null ? '수신 중' : '수신 없음'}</dd>
+                    <dd>{!open ? '—' : r?.pose || r?.battery != null ? '수신 중' : '수신 없음'}</dd>
                   </div>
                 </dl>
 
                 <div className="rc-actions">
-                  <button disabled={dockLocked || r?.docked === true} onClick={() => send({ t: 'dock', robot: robot.id })}>도킹</button>
-                  <button disabled={dockLocked || r?.docked === false} onClick={() => send({ t: 'undock', robot: robot.id })}>언도킹</button>
+                  <button disabled={dockLocked || r?.docked === true} onClick={() => send({ t: 'dock', robot: robot.id })}><IconDock />도킹</button>
+                  <button disabled={dockLocked || r?.docked === false} onClick={() => send({ t: 'undock', robot: robot.id })}><IconUndock />언도킹</button>
                   {mine ? (
                     <button className="rc-take on" onClick={() => send({ t: 'release' })}>회수 해제</button>
                   ) : (
@@ -263,14 +275,11 @@ export default function AdminPage({ token, onRelogin }) {
               </section>
             );
           })}
-        </div>
-
-        <aside className="rc-aside">
-          <Panel title="아레나 지도">
-            <AdminMinimap robots={st?.robots} manual={st?.manual} />
-          </Panel>
-        </aside>
       </div>
+
+      <section className="panel rc-map-panel">
+        <AdminMinimap robots={st?.robots} manual={st?.manual} />
+      </section>
     </main>
   );
 }

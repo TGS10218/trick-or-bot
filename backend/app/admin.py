@@ -65,8 +65,9 @@ async def _notify(ws: WebSocket, text: str) -> None:
 
 
 class AdminControl:
-    def __init__(self, bridge: Bridge, player: Teleop):
+    def __init__(self, bridge: Bridge, player: Teleop, game=None):
         self.bridge = bridge
+        self.game = game  # 회차 상태 표시용 (ready·run·clear·over)
         self.player = player  # 플레이어의 펌킨 Teleop (잠금 대상)
         # 관리자 펌킨 조작은 cmd_vel에 직접 발행한다 (게임이 끝난 뒤에도 움직일 수 있어야 한다)
         self.teleops = {"pumpkin": Teleop(bridge.send_pumpkin_admin_cmd, ROBOT["pumpkin"], "관리자-펌킨"),
@@ -83,7 +84,8 @@ class AdminControl:
         for r in ROBOTS:
             pose = self.bridge.pumpkin_pose() if r == "pumpkin" else self.bridge.boo_pose()
             robots[r] = {"pose": [round(v, 3) for v in pose] if pose else None, **self.bridge.robot_status(r)}
-        return json.dumps({"t": "st", "manual": self.manual, "estop": self.estop, "robots": robots},
+        return json.dumps({"t": "st", "manual": self.manual, "estop": self.estop,
+                           "game": self.game.state if self.game else None, "robots": robots},
                           separators=(",", ":"))
 
     def _apply_locks(self) -> None:

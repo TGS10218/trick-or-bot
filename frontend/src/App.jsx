@@ -21,6 +21,7 @@ export default function App() {
   const [page, setPage] = useState('intro');
   const [selectedLevel, setSelectedLevel] = useState(1);
   const [adminToken, setAdminToken] = useState(null);  // 게임 서버가 준 관리자 토큰 (새로고침하면 다시 로그인)
+  const [adminConn, setAdminConn] = useState(null);    // 로봇 제어 화면의 /ws/admin 연결 상태 (상단바 표시)
   const [lastRecord, setLastRecord] = useState(null);  // 클리어 후 저장한 기록 {lv, id}
 
   useEffect(() => {
@@ -55,8 +56,8 @@ export default function App() {
   return (
     <div className="app-shell">
       {adminToken && ADMIN_PAGES.has(page) && (
-        <header className="admin-topbar">
-          <div className="admin-topbar-brand">🎃 TRICK OR BOT | ADMIN</div>
+        <header className="admin-topbar rc-topbar">
+          <div className="rc-topbar-brand">TRICK OR BOT <small>관리자</small></div>
 
           <nav>
             {ADMIN_MENU.map((m) => (
@@ -64,8 +65,15 @@ export default function App() {
                 {m.label}
               </button>
             ))}
-            <button onClick={logout}>로그아웃</button>
           </nav>
+          <div className="rc-topbar-right">
+            {page === 'admin' && adminConn && (
+              <span className={`rc-conn rc-conn-${adminConn}`}>
+                <i />{adminConn === 'open' ? '게임 서버 연결' : adminConn === 'connecting' ? '연결 중…' : '연결 끊김'}
+              </span>
+            )}
+            <button className="rc-logout" onClick={logout}>로그아웃</button>
+          </div>
         </header>
       )}
 
@@ -120,7 +128,7 @@ export default function App() {
         <LeaderboardPage lv={lastRecord?.lv ?? selectedLevel} highlightId={lastRecord?.id} onHome={() => setPage('home')} />
       )}
       {page === 'admin' && (adminToken
-        ? <AdminPage token={adminToken} onRelogin={logout} />
+        ? <AdminPage token={adminToken} onRelogin={logout} onConnChange={setAdminConn} />
         : <main className="page rc-relogin"><p>관리자 로그인이 필요합니다.</p><button className="primary-button" onClick={() => setPage('title')}>로그인 화면으로</button></main>)}
       {page === 'monitor' && <MonitorPage />}
     </div>

@@ -5,7 +5,7 @@ const HEADER = 44;
 const wsUrl = (path) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;
 
 // 로봇 카메라 영상. 디코딩 중에 온 프레임은 최신 1장만 남기고, canvas에 비율 유지(contain)로 그린다
-export default function RobotFeed({ robot }) {
+export default function RobotFeed({ robot, label }) {
   const canvasRef = useRef(null);
   const [stats, setStats] = useState({ fps: 0, kbps: 0, live: false });
 
@@ -37,6 +37,7 @@ export default function RobotFeed({ robot }) {
           if (!stopped) draw(bmp);
           bmp.close();
           frames++;
+          if (!lastFrameAt) setStats((v) => ({ ...v, live: true }));  // 첫 프레임은 1초 측정을 기다리지 않고 바로 표시
           lastFrameAt = performance.now();
         } catch (err) {
           console.warn(`${robot} JPEG 디코딩 실패`, err);
@@ -74,8 +75,15 @@ export default function RobotFeed({ robot }) {
   return (
     <div className="rc-feed">
       <canvas ref={canvasRef} />
-      {!stats.live && <div className="rc-feed-empty">영상 수신 대기 중</div>}
-      <span className="rc-feed-stats">{stats.fps} fps · {stats.kbps} kbps</span>
+      {!stats.live && (
+        <div className="rc-feed-empty">
+          <svg viewBox="0 0 32 24" aria-hidden="true"><rect x="1.5" y="3.5" width="21" height="17" rx="3" /><path d="m22.5 10 8-5v14l-8-5" /></svg>
+          <strong>영상 연결 전</strong>
+          <span>1인칭 카메라 스트림이 이 자리에 표시됩니다</span>
+        </div>
+      )}
+      <span className="rc-feed-label"><i />{label}</span>
+      <span className="rc-feed-stats">{stats.live ? `${stats.fps} fps · ${stats.kbps} kbps` : '— fps · — kbps'}</span>
     </div>
   );
 }

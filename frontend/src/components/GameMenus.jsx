@@ -85,7 +85,7 @@ export default function GameMenus({ onAdminLogin }) {
         </button>
       </aside>
 
-      {menu && (
+      {menu && menu !== 'admin' && (
         <div className="game-menu-overlay">
           <section className="game-menu-panel">
             <button
@@ -154,33 +154,42 @@ export default function GameMenus({ onAdminLogin }) {
               </>
             )}
 
-            {menu === 'admin' && (
-              <div className="admin-login">
-                <h2>관리자 로그인</h2>
-
-                <form onSubmit={submitLogin}>
-                  <input
-                    type="text"
-                    placeholder="관리자 아이디"
-                    value={adminId}
-                    onChange={(e) => setAdminId(e.target.value)}
-                    required
-                  />
-
-                  <input
-                    type="password"
-                    placeholder="비밀번호"
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                    required
-                  />
-
-                  {loginError && <p className="rc-login-error" role="alert">{loginError}</p>}
-                  <button type="submit" disabled={loggingIn}>{loggingIn ? '확인 중…' : '로그인'}</button>
-                </form>
-              </div>
-            )}
           </section>
+        </div>
+      )}
+
+      {menu === 'admin' && (
+        <div className="rc-login-screen">
+          <form className="rc-login-card" onSubmit={submitLogin}>
+            <span className="rc-kicker">TRICK OR BOT · CONTROL ROOM</span>
+            <h2>관리자 로그인</h2>
+            <p className="rc-login-sub">운영자만 로봇 제어 화면에 들어갈 수 있습니다.</p>
+            <label>
+              아이디
+              <input
+                type="text"
+                placeholder="운영자 아이디"
+                autoComplete="username"
+                value={adminId}
+                onChange={(e) => setAdminId(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              비밀번호
+              <input
+                type="password"
+                placeholder="비밀번호"
+                autoComplete="current-password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                required
+              />
+            </label>
+            {loginError && <p className="rc-login-error" role="alert">{loginError}</p>}
+            <button type="submit" className="rc-login-submit" disabled={loggingIn}>{loggingIn ? '확인 중…' : '로그인'}</button>
+            <button type="button" className="rc-login-back" onClick={() => setMenu(null)}>게임 화면으로 돌아가기</button>
+          </form>
         </div>
       )}
     </>
