@@ -11,24 +11,46 @@ sudo apt install ros-jazzy-turtlebot4-simulator ros-jazzy-turtlebot4-navigation
 ## 실행
 
 ```bash
-# 터미널 1: 시뮬레이터 (Gazebo + 로봇 2대 + 각자 AMCL). 다 뜨는 데 약 40초
+# 실행 터미널마다 동일하게 지정한다 (루트 README의 빌드·설치 후).
+export TOB_REPO=/home/may/trick_or_bot/Trick_or_Bot
+export TOB_LEVEL_PATH="$TOB_REPO/ros2_ws/src/tob_game/config/levels/level1.yaml"
 source /opt/ros/jazzy/setup.bash
-ros2 launch ~/cobot4_ws/simulation/launch/pumpkin_run_sim.launch.py      # 창 없이: headless:=true
+source "$TOB_REPO/ros2_ws/install/setup.bash"
 
-# 터미널 2~4: game_manager, pumpkin_controller, velocity_gate (README.md의 ros2 run 명령에 아래 인자 추가)
-#   모두: -p use_sim_time:=true      velocity_gate만: -p output_stamped:=true
+# 최초 실행 또는 지도·사탕·탈출 배치 변경 후 월드 재생성
+"$TOB_REPO/backend/.venv/bin/python" "$TOB_REPO/simulation/tools/map_to_world.py" \
+  --level "$TOB_REPO/backend/config/level1.yaml" --level-path "$TOB_LEVEL_PATH" \
+  --out "$TOB_REPO/simulation/worlds/holloween.sdf"
+
+# 터미널 1: 시뮬레이터 (Gazebo + 로봇 2대 + 각자 AMCL). 다 뜨는 데 약 40초
+ros2 launch "$TOB_REPO/simulation/launch/pumpkin_run_sim.launch.py" \
+  backend_config:="$TOB_REPO/backend/config/level1.yaml" level_path:="$TOB_LEVEL_PATH"
+# 창 없이: headless:=true
+
+# 터미널 2: game_manager (이 launch는 게임 관리자만 시작)
+ros2 launch tob_game game_manager.launch.py level_path:="$TOB_LEVEL_PATH" use_sim_time:=true
+
+# 터미널 3~4: pumpkin_controller, velocity_gate (루트 README의 ros2 run 명령에 아래 인자 추가)
+#   둘 다: -p use_sim_time:=true      velocity_gate만: -p output_stamped:=true
 
 # 터미널 5: 게임 서버 (시뮬레이터용 설정)
-source /opt/ros/jazzy/setup.bash
-cd ~/cobot4_ws/backend
+cd "$TOB_REPO/backend"
 ROBOT_CONFIG=robot_sim.yaml .venv/bin/python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 ```
 
 브라우저: `http://localhost:8000` (frontend를 `npm run build` 해 둔 경우) 또는 `npm run dev` 후 `http://localhost:5173`.
 
-- 시작 위치는 `backend/config/level1.yaml`의 `pumpkin_start`, `boo_start`
-- 맵·좌표를 바꾸면 월드를 다시 만든다: `backend/.venv/bin/python simulation/tools/map_to_world.py`
-- 월드 바닥의 초록 원 = 사탕 자리, 보라 원 = 탈출문·문 앞 구역 (AR이 맞는지 보는 용도, 충돌 없음)
+- 시작 위치는 공통 `ros2_ws/src/tob_game/config/levels/level1.yaml`의 `layout.start_poses`이다.
+  `pumpkin` → `/robot2`, `boo` → `/robot1` 매핑과 `yaw_rad`를 스폰·AMCL 초기 위치에 함께 적용한다.
+- 지도는 표시 설정 `backend/config/level1.yaml`의 `map_yaml`을 그 파일의 부모 기준으로 읽는다.
+  공통 레벨에는 지도 경로가 없다. 기존처럼 시뮬레이션 양쪽 AMCL에 같은 선택 지도를 전달하며,
+  실물의 Boo/Pumpkin 지도 파일·origin·resolution·좌표 정렬은 바꾸지 않는다.
+- 선택 경로는 launch와 월드 생성 로그에서 확인한다. 명시한 `level_path`/`--level-path`가 우선이며,
+  없으면 `TOB_LEVEL_PATH`, 그 다음 표시 설정의 `level_config_path`를 쓴다.
+- 맵·배치는 회차 종료 후 수정하고 위 명령으로 월드를 다시 만든 뒤 시뮬레이터·게임 서버를 재시작한다.
+  시작 pose는 launch 시 고정되고 월드 표식도 생성 당시 값이다. 실행 중 파일 수정은 반영하지 않는다.
+- 월드 바닥의 초록 원 = 사탕 자리, 보라 원 = 공통 탈출존 위치·반경 (AR 확인용, 충돌 없음).
+  사탕을 모두 모으고 탈출존 안에 있으면 즉시 성공하며 문 앞 대기는 없다.
 - 종료는 터미널 1에서 Ctrl+C (Gazebo 창을 닫아도 전체가 같이 꺼짐)
 
 ## 실물과 다른 점 (`backend/config/robot_sim.yaml`, cmd_vel 형식은 velocity_gate의 `output_stamped:=true`)

@@ -1,10 +1,12 @@
 import asyncio
+from copy import deepcopy
 import json
 import logging
 import math
 import time
 
 from .bridge import Bridge
+from .levels import ensure_level_unchanged, LevelConfigError
 
 log = logging.getLogger("game")
 
@@ -18,10 +20,10 @@ REASON_TO_WEB = {"하트 소진": "caught", "제한시간 초과": "timeout"}
 
 
 class Game:
-    """회차 상태. 사탕 획득·탈출문·시간 초과는 서버만 판정하고, 결과를 모든 화면에 이벤트로 보낸다.
+    """ROS 판정 상태를 화면에 전달한다. mock 모드에서만 자체 판정한다.
 
     상태: ready(시작 전) → run(진행 중) → clear(탈출 성공) | over(시간 초과)
-    탈출문: 잠김 → (사탕을 다 모은 뒤 문 앞 구역에서 dwell_s 머무름) → 열림 → (문 지점 도착) → clear
+    사탕을 모두 모으면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
 
     bridge.remote_game(ROS)이면 판정은 game_manager가 하고, 여기서는 GameState를 같은 화면 메시지로 옮긴다.
     이때 탈출문은 사탕을 다 모으면 바로 열린다 (game_manager에는 문 앞 대기 규칙이 없다).
@@ -29,19 +31,15 @@ class Game:
 
     def __init__(self, level: dict, bridge: Bridge):
         self.bridge = bridge
+        self.level = deepcopy(level)
         self.lv = int(level["lv"])
         self.duration = float(level["time_limit_s"])
         self.radius = float(level["pick_radius_m"])
         self.candies = {c["id"]: (float(c["x"]), float(c["y"])) for c in level["candies"]}
         g = level["gate"]
         self.gate = (float(g["x"]), float(g["y"]))
-        yaw = float(g.get("yaw", 0.0))
-        front = float(level["gate_front_m"])
-        self.gate_front = (self.gate[0] + front * math.cos(yaw), self.gate[1] + front * math.sin(yaw))
-        self.zone_r = float(level["gate_zone_r"])
-        self.dwell_s = float(level["gate_dwell_s"])
         self.enter_r = float(level["gate_enter_r"])
-        self.max_hearts = int(level.get("hearts", 3))
+        self.max_hearts = int(level["hearts"])
 
         self.clients: set = set()              # /ws/game 연결들
         self.on_end = None                     # clear·over 때 호출 (로봇 정지)
@@ -56,7 +54,6 @@ class Game:
         self.collected: dict[str, float] = {}  # id → 판정 시각 (서버 time.time())
         self.t0: float | None = None           # 시작 시각
         self.t_end: float | None = None        # clear·over 시각
-        self.dwell_from: float | None = None   # 문 앞 구역에 들어온 시각 (머무는 중일 때만)
         self.opened_at: float | None = None    # 문이 열린 시각
         # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 판단 로직이 set_hud()/hit()로 채운다 (지금은 mock 미리보기만)
         self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0}
@@ -107,9 +104,9 @@ class Game:
             await self._set_state("over", "caught")
 
     def gate_msg(self) -> str:
-        # 문 상태가 바뀔 때만 보낸다. dw = 문 앞 구역에 들어온 시각 (머무는 진행률은 브라우저가 계산)
+        # 메시지 형식은 유지한다. 대기 필드는 호환용이며 판정에 쓰지 않는다.
         return json.dumps({"t": "gt", "op": round(self.opened_at, 3) if self.opened_at else None,
-                           "dw": round(self.dwell_from, 3) if self.dwell_from else None, "need": self.dwell_s})
+                           "dw": None, "need": 0.0})
 
     # ---- 상태 변경 ----
     async def _set_state(self, state: str, reason: str | None = None) -> None:
@@ -127,6 +124,11 @@ class Game:
         """회차 시작. game_manager가 START를 거절하면 시작하지 않고 사유를 돌려준다."""
         if self.state == "run" or self._starting:
             return None
+        try:
+            ensure_level_unchanged(self.level)
+        except LevelConfigError as exc:
+            log.warning("시작 거절: %s", exc)
+            return str(exc)
         self._starting = True
         try:
             accepted, message = await self.bridge.request_start(self.lv)
@@ -235,19 +237,11 @@ class Game:
                     {"t": "cd", "id": cid, "n": len(self.collected), "ts": round(now, 4)}))
 
     async def _check_gate(self, x: float, y: float, now: float) -> None:
+        if len(self.collected) != len(self.candies):
+            return
         if self.opened_at is None:
-            inside = math.hypot(x - self.gate_front[0], y - self.gate_front[1]) <= self.zone_r
-            if inside and self.dwell_from is None:
-                self.dwell_from = now
-                log.info("탈출문 앞 구역 진입")
-                await self.broadcast(self.gate_msg())
-            elif not inside and self.dwell_from is not None:
-                self.dwell_from = None  # 구역을 벗어나면 처음부터 다시
-                log.info("탈출문 앞 구역 이탈 (머무름 초기화)")
-                await self.broadcast(self.gate_msg())
-            elif inside and now - self.dwell_from >= self.dwell_s:
-                self.opened_at, self.dwell_from = now, None
-                log.info("탈출문 열림")
-                await self.broadcast(self.gate_msg())
-        elif math.hypot(x - self.gate[0], y - self.gate[1]) <= self.enter_r:
+            self.opened_at = now
+            log.info("모든 사탕 획득: 탈출 가능")
+            await self.broadcast(self.gate_msg())
+        if math.hypot(x - self.gate[0], y - self.gate[1]) <= self.enter_r:
             await self._set_state("clear")

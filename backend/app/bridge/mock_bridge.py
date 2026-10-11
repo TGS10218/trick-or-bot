@@ -71,7 +71,8 @@ class MockBridge(Bridge):
         self._lock = threading.Lock()
         self.reset_pumpkin()
         self._candies = [(c["x"], c["y"]) for c in level["candies"]]
-        self._patrol = [(p["x"], p["y"]) for p in level.get("boo_patrol") or []]
+        # 웹 표시 설정의 mock 전용 순찰선이다. 실물 Boo 제어 설정과 별개이다.
+        self._patrol = [(p["x"], p["y"]) for p in level["boo_patrol"]]
         self._boo_speed = float(ROBOT["boo"]["mock_speed"])
         self._t_start = time.monotonic()
         m = level["map"]

@@ -15,7 +15,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const miniRef = useRef(null);
   const engineRef = useRef(null);
   const [snap, setSnap] = useState(null);
-  const [, setTick] = useState(0);  // 타이머·머무름 진행률 갱신용
+  const [, setTick] = useState(0);  // 타이머·화면 갱신용
   const [muted, setMutedState] = useState(isMuted());
 
   useEffect(() => {
@@ -77,7 +77,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           <span className="pr-candy-n">{collected.size}/{total}</span>
         </div>
       </div>
-      {game.s === 'run' && allCollected && <GateHint engine={engine} gate={s.gate} />}
+      {game.s === 'run' && allCollected && <GateHint gate={s.gate} />}
 
       {/* 우측 상단: 미니맵 */}
       <canvas ref={miniRef} className="pr-minimap" />
@@ -171,13 +171,10 @@ function CandyIcon({ on }) {
   return <canvas ref={ref} width={68} height={68} className={on ? 'on' : ''} />;
 }
 
-// 사탕을 다 모은 뒤 할 일: 문 앞 구역에서 기다리기 → 문으로 들어가기
-function GateHint({ engine, gate }) {
-  const opened = gate.op != null;
-  const p = opened ? 1 : engine.dwellProgress();
-  const text = opened ? '🚪 문이 열렸다! 안으로 들어가자'
-    : gate.dw == null ? `탈출문 앞 보라색 원 안에서 ${gate.need}초 기다리기`
-      : `문 여는 중… ${(p * gate.need).toFixed(1)} / ${gate.need}초 (원 밖으로 나가면 처음부터)`;
+// 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.
+function GateHint({ gate }) {
+  const p = gate.op != null ? 1 : 0;
+  const text = '🚪 사탕을 모두 모았다! 탈출존으로 이동하자';
   return (
     <div className="pr-gatehint">
       {text}

@@ -2,7 +2,7 @@
 """맵 이미지 위를 클릭해 사탕·펌킨 시작 위치·탈출문을 찍고 레벨 yaml에 저장한다.
 
   python3 tools/pick_candies.py                       # config/level1.yaml
-  python3 tools/pick_candies.py config/level2.yaml -n 3
+  python3 tools/pick_candies.py config/level1.yaml -n 3  # 표시 설정 경로는 backend/ 기준
   python3 tools/pick_candies.py --start               # 시작 위치 모드로 열기
   python3 tools/pick_candies.py --gate                # 탈출문 모드로 열기
 
@@ -10,19 +10,87 @@
   Tab        = 사탕 → 시작 위치 → 탈출문 모드 순서로 전환
   사탕 모드   왼쪽 클릭 = 추가, 오른쪽 클릭 = 마지막 점 삭제, R = 모두 지우기
   시작 모드   왼쪽 버튼을 누른 곳 = 위치, 누른 채 끌면 = 바라보는 방향 (끌지 않으면 방향 유지)
-  탈출문 모드 왼쪽 버튼을 누른 곳 = 문 위치, 누른 채 끌면 = 문이 바라보는 방향(문 앞 구역 쪽)
-  S = 저장 (candies 블록, pumpkin_start 줄, gate 줄만 바뀐다), Q/Esc = 종료
+  탈출문 모드 왼쪽 버튼을 누른 곳 = 문 위치, 누른 채 끌면 = 문 그림이 바라보는 방향
+  S = 공통 layout 저장 (문 그림 방향만 표시 설정에 저장), Q/Esc = 종료
 """
 import argparse
+from copy import deepcopy
 import math
-import re
 import sys
-import tkinter as tk
+import tempfile
 from pathlib import Path
 
 import yaml
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
+# 파일 실행과 모듈 실행 모두 저장소의 같은 로더를 사용한다.
+sys.path.insert(0, str(BACKEND_DIR.parent))
+from backend.app.levels import (LevelConfigError, load_level_config,
+                                validate_common_level)
+
+
+def candy_ids(candies, count):
+    """기존 ID를 순서대로 보존하고 추가 슬롯에만 새 ID를 만든다."""
+    if type(count) is not int or count <= 0:
+        raise ValueError('사탕 개수는 양의 정수여야 합니다')
+    ids = [c['id'] for c in candies]
+    suffix = 1
+    while len(ids) < count:
+        candidate = f'c{suffix}'
+        if candidate not in ids:
+            ids.append(candidate)
+        suffix += 1
+    return ids[:count]
+
+
+def save_layout(display_path, *, level_path=None, points=None, start=None, gate=None,
+                expected_level_text=None, expected_display_text=None):
+    """변경한 항목만 갱신하고 검증한 뒤 파일별로 원자 교체한다. GUI 없이 시험 가능하다."""
+    cfg = load_level_config(display_path, level_path)
+    common_path, display_path = Path(cfg['_level_path']), Path(cfg['_display_path'])
+    for path, expected in ((common_path, expected_level_text), (display_path, expected_display_text)):
+        if expected is not None and path.read_text(encoding='utf-8') != expected:
+            raise LevelConfigError(f'{path}: 편집 중 파일이 변경되었습니다. 다시 열어 주세요')
+    common = deepcopy(cfg['_common_level'])
+    layout = common['layout']
+    if points is not None:
+        ids = candy_ids(layout['candies'], len(points))
+        existing = {c['id']: c for c in layout['candies']}
+        layout['candies'] = [{**existing.get(cid, {}), 'id': cid,
+                              'position': {**existing.get(cid, {}).get('position', {}),
+                                           'x': round(x, 2), 'y': round(y, 2)}}
+                             for cid, (x, y) in zip(ids, points, strict=True)]
+    if start is not None:
+        x, y, yaw = start
+        layout['start_poses']['pumpkin'].update(x=round(x, 2), y=round(y, 2), yaw_rad=round(yaw, 2))
+    updates = {}
+    if gate is not None:
+        x, y, yaw = gate
+        if not math.isfinite(yaw):
+            raise LevelConfigError(f'{display_path}: gate_yaw_rad: 유한한 방향이 필요합니다')
+        layout['exit_zone']['position'].update(x=round(x, 2), y=round(y, 2))
+        display = yaml.safe_load(display_path.read_text(encoding='utf-8'))
+        display['gate_yaw_rad'] = round(yaw, 2)
+        updates[display_path] = display
+    validate_common_level(common, common_path)
+    if points is not None or start is not None or gate is not None:
+        updates[common_path] = common
+    staged = []
+    try:
+        for path, data in updates.items():
+            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                             prefix=f'.{path.name}.', delete=False) as stream:
+                staged.append((Path(stream.name), path))
+                yaml.safe_dump(data, stream, allow_unicode=True, sort_keys=False)
+            staged[-1][0].chmod(path.stat().st_mode & 0o777)
+        for temporary, path in staged:
+            temporary.replace(path)
+    finally:
+        for temporary, _ in staged:
+            temporary.unlink(missing_ok=True)
+    return common_path
+
+
 MAX_W, MAX_H = 900, 700
 DRAG_MIN_PX = 6  # 이보다 짧게 끌면 방향은 바꾸지 않는다
 MODES = ("candy", "start", "gate")
@@ -42,35 +110,41 @@ def read_pgm(path: Path) -> tuple[int, int, int, bytes]:
 
 
 class Picker:
-    def __init__(self, level_path: Path, count: int, mode: str = "candy"):
-        self.level_path = level_path
-        self.count = count
+    def __init__(self, display_path: Path, count: int | None, mode: str = "candy", level_path=None):
+        import tkinter as tk
+        level = load_level_config(display_path, level_path)
+        self.level_path = Path(level['_level_path'])
+        self.display_path = Path(level['_display_path'])
+        self.count = count if count is not None else len(level['candies'])
+        self.ids = candy_ids(level['candies'], self.count)
         self.mode = mode
-        level = yaml.safe_load(level_path.read_text(encoding="utf-8"))
-        map_yaml = (level_path.parent / level["map_yaml"]).resolve()
+        self._level_text = self.level_path.read_text(encoding='utf-8')
+        self._display_text = self.display_path.read_text(encoding='utf-8')
+        map_yaml = Path(level['_map_path'])
+        print(f'공통 레벨: {self.level_path} / 지도: {map_yaml}')
         meta = yaml.safe_load(map_yaml.read_text(encoding="utf-8"))
         self.res = float(meta["resolution"])
         self.ox, self.oy = float(meta["origin"][0]), float(meta["origin"][1])
         self.negate = int(meta.get("negate", 0))
         self.occ_th = float(meta.get("occupied_thresh", 0.65))
         self.free_th = float(meta.get("free_thresh", 0.196))
-        self.pick_r = float(level.get("pick_radius_m", 0.3))
+        self.pick_r = float(level["pick_radius_m"])
         pgm = map_yaml.parent / meta["image"]
         self.w, self.h, self.maxval, self.pixels = read_pgm(pgm)
         self.zoom = max(1, min(MAX_W // self.w, MAX_H // self.h))
         # 기존 값을 불러와 보여준다 (자리표시 값일 수 있음)
-        self.points = [(float(c["x"]), float(c["y"])) for c in level.get("candies") or []][:count]
+        original_points = [(float(c["x"]), float(c["y"])) for c in level["candies"]]
+        self.points = original_points[:self.count]
         s = level.get("pumpkin_start")
         self.start = (float(s["x"]), float(s["y"]), float(s.get("yaw", 0.0))) if s else None
         g = level.get("gate")
         self.gate = (float(g["x"]), float(g["y"]), float(g.get("yaw", 0.0))) if g else None
-        self.gate_front = float(level.get("gate_front_m", 0.4))
-        self.gate_zone_r = float(level.get("gate_zone_r", 0.3))
-        self.gate_enter_r = float(level.get("gate_enter_r", 0.15))
+        self.gate_enter_r = float(level["gate_enter_r"])
+        self._original = (original_points, self.start, self.gate)
         self.drag_from = None  # 시작·탈출문 모드에서 누른 캔버스 좌표
 
         self.root = tk.Tk()
-        self.root.title(f"위치 찍기 — {level_path.name} / {map_yaml.name}")
+        self.root.title(f"위치 찍기 — {self.level_path.name} / {map_yaml.name}")
         self.img = tk.PhotoImage(file=str(pgm)).zoom(self.zoom)
         self.canvas = tk.Canvas(self.root, width=self.w * self.zoom, height=self.h * self.zoom,
                                 highlightthickness=0, cursor="crosshair")
@@ -183,7 +257,7 @@ class Picker:
             self.mode_label.config(fg="#07a", text="[시작 위치 모드]  누른 곳 = 위치, 누른 채 끌기 = 방향   "
                                                      "Tab: 다음 모드   S: 저장   Q: 종료")
         else:
-            self.mode_label.config(fg="#a0a", text="[탈출문 모드]  누른 곳 = 문 위치, 누른 채 끌기 = 문 앞 방향   "
+            self.mode_label.config(fg="#a0a", text="[탈출문 모드]  누른 곳 = 문 위치, 누른 채 끌기 = 그림 방향   "
                                                      "Tab: 다음 모드   S: 저장   Q: 종료")
         # 맵 원점 (0,0)
         ox, oy = self.map_to_canvas(0.0, 0.0)
@@ -196,9 +270,9 @@ class Picker:
             cx, cy = self.map_to_canvas(x, y)
             self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#f80", dash=(3, 2), tags="pt")
             self.canvas.create_oval(cx - 4, cy - 4, cx + 4, cy + 4, fill="#f80", outline="", tags="pt")
-            self.canvas.create_text(cx + 8, cy - 8, text=f"c{i}", fill="#f40",
+            self.canvas.create_text(cx + 8, cy - 8, text=self.ids[i - 1], fill="#f40",
                                     font=("sans", 11, "bold"), anchor="sw", tags="pt")
-            lines.append(f"c{i}: x={x:+.2f}  y={y:+.2f}{self._warn(x, y)}")
+            lines.append(f"{self.ids[i - 1]}: x={x:+.2f}  y={y:+.2f}{self._warn(x, y)}")
         lines.append(f"사탕 [{len(self.points)}/{self.count}]  점선 원 = 획득 반경 {self.pick_r} m")
 
         if self.start:
@@ -219,19 +293,16 @@ class Picker:
             x, y, yaw = self.gate
             cx, cy = self.map_to_canvas(x, y)
             px = self.zoom / self.res  # m → 캔버스 px
-            # 문 앞 구역 (사탕을 다 모은 뒤 여기서 머무르면 문이 열림)
-            fx, fy = x + self.gate_front * math.cos(yaw), y + self.gate_front * math.sin(yaw)
+            # 탈출 반경과 표시용 문 방향만 그린다. 문 앞 대기 구역은 없다.
+            fx, fy = x + self.gate_enter_r * math.cos(yaw), y + self.gate_enter_r * math.sin(yaw)
             fcx, fcy = self.map_to_canvas(fx, fy)
-            zr = self.gate_zone_r * px
-            self.canvas.create_oval(fcx - zr, fcy - zr, fcx + zr, fcy + zr, outline="#a0a", dash=(4, 2), tags="pt")
-            # 문 지점 (열린 뒤 여기 닿으면 클리어)
             er = self.gate_enter_r * px
             self.canvas.create_oval(cx - er, cy - er, cx + er, cy + er, fill="#c6c", outline="#a0a", width=2, tags="pt")
             self.canvas.create_line(cx, cy, fcx, fcy, fill="#a0a", width=3, arrow="last", tags="pt")
             self.canvas.create_text(cx - er - 4, cy - er, text="gate", fill="#a0a",
                                     font=("sans", 10, "bold"), anchor="se", tags="pt")
             lines.append(f"탈출문: x={x:+.2f}  y={y:+.2f}  yaw={yaw:+.2f} rad ({math.degrees(yaw):+.0f}°){self._warn(x, y)}"
-                         f"   문 앞 구역 중심 ({fx:+.2f}, {fy:+.2f}){self._warn(fx, fy)}")
+                         f"   탈출 반경 {self.gate_enter_r} m")
         else:
             lines.append("탈출문: 없음")
         lines.append("초록 + = map 원점 (0,0), 파란 원 = 로봇 크기(반지름 0.17 m)")
@@ -243,40 +314,28 @@ class Picker:
 
     # ---- 저장 ----
     def on_save(self, e=None):
-        text = self.level_path.read_text(encoding="utf-8")
-        saved = []
-        if len(self.points) == self.count:
-            block = ["candies:"] + [f"  - {{id: c{i}, x: {x:.2f}, y: {y:.2f}}}"
-                                    for i, (x, y) in enumerate(self.points, 1)]
-            # candies: 줄부터 들여쓰기된 줄이 끝날 때까지를 교체 (다른 키와 주석은 그대로 둔다)
-            pattern = re.compile(r"^candies:.*\n(?:[ \t]+.*\n?|\n)*", re.M)
-            if not pattern.search(text):
-                sys.exit(f"{self.level_path}에 candies: 블록이 없다")
-            text = pattern.sub(lambda m: "\n".join(block) + "\n\n", text, count=1)
-            saved.append("사탕")
-            print("\n".join(block))
-        elif self.points:
-            self.status.config(text=f"사탕은 {self.count}개를 모두 찍어야 저장된다 (현재 {len(self.points)}개)")
+        changed = (self.points != self._original[0], self.start != self._original[1],
+                   self.gate != self._original[2])
+        if changed[0] and len(self.points) != self.count:
+            self.status.config(text=f'사탕 {self.count}개를 모두 지정해야 저장됩니다')
             return
-        if self.start:
-            x, y, yaw = self.start
-            line = f"pumpkin_start: {{x: {x:.2f}, y: {y:.2f}, yaw: {yaw:.2f}}}"
-            pattern = re.compile(r"^pumpkin_start:.*$", re.M)
-            if pattern.search(text):
-                text = pattern.sub(lambda m: line, text, count=1)
-            else:
-                text = text.replace("\ncandies:", f"\n{line}\n\ncandies:", 1)
-            saved.append("시작 위치")
-            print(line)
-        if self.gate:
-            x, y, yaw = self.gate
-            line = f"gate: {{x: {x:.2f}, y: {y:.2f}, yaw: {yaw:.2f}}}"
-            pattern = re.compile(r"^gate:.*$", re.M)
-            text = pattern.sub(lambda m: line, text, count=1) if pattern.search(text) else text.rstrip("\n") + f"\n\n{line}\n"
-            saved.append("탈출문")
-            print(line)
-        self.level_path.write_text(text.rstrip("\n") + "\n", encoding="utf-8")
-        self.status.config(text=f"저장함 ({', '.join(saved)}) → {self.level_path}")
+        if not any(changed):
+            self.status.config(text='변경한 좌표가 없습니다')
+            return
+        try:
+            save_layout(self.display_path, level_path=self.level_path,
+                        points=self.points if changed[0] else None,
+                        start=self.start if changed[1] else None,
+                        gate=self.gate if changed[2] else None,
+                        expected_level_text=self._level_text,
+                        expected_display_text=self._display_text)
+        except (OSError, ValueError) as exc:
+            self.status.config(text=f'저장 실패: {exc}')
+            return
+        self._original = (list(self.points), self.start, self.gate)
+        self._level_text = self.level_path.read_text(encoding='utf-8')
+        self._display_text = self.display_path.read_text(encoding='utf-8')
+        self.status.config(text=f'공통 레벨 저장: {self.level_path} / 게임 서버·관련 노드를 재시작하세요')
 
     def run(self):
         self.root.mainloop()
@@ -285,12 +344,13 @@ class Picker:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("level", nargs="?", default=str(BACKEND_DIR / "config/level1.yaml"))
-    ap.add_argument("-n", "--count", type=int, default=3, help="사탕 개수 (기본 3)")
+    ap.add_argument("-n", "--count", type=int, help="사탕 개수 (기본: 공통 레벨의 개수)")
+    ap.add_argument("--level-path", help="공통 레벨 절대 경로 (기본: 표시 설정 또는 TOB_LEVEL_PATH)")
     ap.add_argument("--start", action="store_true", help="시작 위치 모드로 연다")
     ap.add_argument("--gate", action="store_true", help="탈출문 모드로 연다")
     args = ap.parse_args()
     mode = "gate" if args.gate else "start" if args.start else "candy"
-    Picker(Path(args.level).resolve(), args.count, mode).run()
+    Picker(Path(args.level), args.count, mode, args.level_path).run()
 
 
 if __name__ == "__main__":
