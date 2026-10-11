@@ -64,7 +64,12 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
     <div className={`pr-screen ${s?.debug ? '' : 'pr-nodebug'} ${shake ? 'pr-shake' : ''}`}>
       <HudDefs />
       {/* ★ 맨 아래 층: 3D 쿼터뷰. 지도·위치는 GameEngine이 받은 값을 그대로 넘긴다 */}
-      {session && <QuarterView session={session} pose={s?.pose} boo={s?.boo} />}
+      {session && (
+        <QuarterView
+          session={session} pose={s?.pose} boo={s?.boo}
+          collected={s?.collected} gate={s?.gate} gateProgress={engine?.gateProgress()}
+        />
+      )}
       {/* ★ 기존 1인칭 영상 canvas: GameEngine이 필요로 해서 남겨두고 화면에서만 숨김 */}
       <canvas ref={videoRef} className="pr-video" style={{ display: 'none' }} />
       <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
