@@ -7,7 +7,7 @@ import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
-import { playBgm, playSfx, stopBgm, unlockAudio } from './game/audio.js';
+import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
 
 // 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
 const ADMIN_MENU = [
@@ -55,7 +55,7 @@ export default function App() {
   useEffect(() => {
     const onDown = (e) => {
       unlockAudio();
-      if (e.target.closest('button')) playSfx('ui_click');
+      if (e.target.closest('button')) playClick();
     };
     addEventListener('pointerdown', onDown);
     return () => removeEventListener('pointerdown', onDown);

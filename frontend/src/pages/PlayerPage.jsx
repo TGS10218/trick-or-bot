@@ -3,7 +3,7 @@ import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
 import {
-  isMuted, playBgm, playHeartbeat, playSfx, playTick, playVoice, setMuted, stopBgm, stopTick, unlockAudio,
+  isMuted, playBgm, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds, unlockAudio,
 } from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import '../game/game.css';
@@ -166,9 +166,18 @@ function useGameSounds(s, remaining) {
   const gateOpen = s?.gate?.op != null;
   const lv = s?.session?.lv ?? 1;
 
-  // 게임 중에 화면을 나가도 째깍 소리를 끈다
+  // 조금 뒤에 낼 소리 예약 (게임이 끝나거나 화면을 나가면 취소)
+  const timers = useRef([]);
+  const later = (ms, play) => timers.current.push(setTimeout(play, ms));
+  const stopAll = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    stopGameSounds();
+  };
+
+  // 게임 중에 화면을 나가면 효과음·목소리·예약을 모두 끈다
   useEffect(() => {
-    return () => stopTick();
+    return () => stopAll();
   }, []);
 
   // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
@@ -179,18 +188,18 @@ function useGameSounds(s, remaining) {
 
     // 시작·끝
     if (game !== p.game) {
-      if (game !== 'run') stopTick();  // 게임이 끝나면 째깍 소리도 끈다
+      if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
       if (game === 'run') playBgm('patrol_sneaky');  // 카운트다운 소리(countdown_start)는 서버에 카운트다운 단계가 생기면 연결
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
-        setTimeout(() => playVoice('boo_ending'), 2000);
+        later(2000, () => playVoice('boo_ending'));
       }
       if (game === 'over') {
         stopBgm();
         if (reason === 'timeout') playSfx('midnight_gong');
         if (reason === 'caught') playVoice('boo_no_candy');
-        setTimeout(() => playSfx('game_over'), 1500);
+        later(1500, () => playSfx('game_over'));
       }
     }
 
@@ -200,7 +209,7 @@ function useGameSounds(s, remaining) {
         if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 5);
         if (bs === 'chase') {
           playSfx('chase_alert');
-          setTimeout(() => playVoice('boo_angry'), 300);
+          later(300, () => playVoice('boo_angry'));
           playBgm(chaseBgm(lv));
         }
         if (bs === 'search') playVoice('boo_hmm', 5);
@@ -214,12 +223,12 @@ function useGameSounds(s, remaining) {
       // 사탕을 다 모아 문이 열림
       if (gateOpen && !p.gateOpen) {
         playSfx('gate_open');
-        setTimeout(() => playVoice('boo_gate'), 1500);
+        later(1500, () => playVoice('boo_gate'));
       }
-      // 남은 시간 30초, 14초에 째깍 (파일이 16초라 두 번이면 끝까지 이어진다)
+      // 남은 시간 30초, 13초에 째깍 (파일이 16초라 두 번이면 끝까지 이어진다)
       if (remaining != null && p.remaining != null) {
-        if (p.remaining > 30 && remaining <= 30) playTick();
-        if (p.remaining > 14 && remaining <= 14) playTick();
+        if (p.remaining > 30 && remaining <= 30) playSfx('clock_tick');
+        if (p.remaining > 13 && remaining <= 13) playSfx('clock_tick');
       }
     }
   });

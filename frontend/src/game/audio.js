@@ -103,20 +103,26 @@ function playBuffer(buf) {
   return src;
 }
 
-export async function playSfx(name) {
-  playBuffer(await load(`sfx/${name}.mp3`));
+// 게임 중에 나는 효과음·목소리. 게임이 끝나거나 화면을 나가면 stopGameSounds()로 한 번에 끈다
+const gameSounds = new Set();
+function playGameSound(buf) {
+  const src = playBuffer(buf);
+  gameSounds.add(src);
+  src.onended = () => gameSounds.delete(src);
+  return src;
+}
+export function stopGameSounds() {
+  for (const src of gameSounds) src.stop();
+  gameSounds.clear();
 }
 
-// 남은 시간 째깍 소리: 게임이 끝나면 stopTick()으로 바로 끈다
-let tickSrc = null;
-export async function playTick() {
-  const buf = await load('sfx/clock_tick.mp3');
-  stopTick();
-  tickSrc = playBuffer(buf);
+export async function playSfx(name) {
+  playGameSound(await load(`sfx/${name}.mp3`));
 }
-export function stopTick() {
-  if (tickSrc) tickSrc.stop();
-  tickSrc = null;
+
+// 버튼 클릭음: 화면이 바뀌어도 끊기지 않게 따로 낸다
+export async function playClick() {
+  playBuffer(await load('sfx/ui_click.mp3'));
 }
 
 // minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: "뿌우?!"가 계속 반복되지 않게)
@@ -134,7 +140,7 @@ export async function playVoice(group, minGapSec = 0) {
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
-  voiceSrc = playBuffer(buf);
+  voiceSrc = playGameSound(buf);
 }
 
 // 배경음 바꾸기: 지금 곡은 0.5초 동안 줄이고, 새 곡은 0.5초 동안 키운다
