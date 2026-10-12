@@ -55,6 +55,10 @@ class Bridge(ABC):
         """map 프레임 부우 위치 (x, y, yaw). 아직 모르면 None."""
         return None
 
+    def boo_detection(self) -> list[float] | None:
+        """부우 카메라에서 펌킨을 감지한 상자 [cx, cy, w, h] (원본 영상 기준 0~1). 감지 없으면 None."""
+        return None
+
     def boo_state(self, active: bool) -> dict | None:
         """부우 상태와 의심 게이지: {"bs": patrol|suspect|chase|search, "sg": 0~1, "round": 회차 ID 또는 None}.
 

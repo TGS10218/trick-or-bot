@@ -107,7 +107,7 @@
 @keyframes pr-shake { 10%, 50%, 90% { transform: translate(-8px, 4px); } 30%, 70% { transform: translate(8px, -4px); } }
 
 /* mock 미리보기 버튼 */
-.pr-preview { position: absolute; right: 14px; bottom: 90px; display: flex; flex-direction: column; gap: 4px; padding: 8px;
+.pr-preview { position: absolute; left: 10px; top: 110px; display: flex; flex-direction: column; gap: 4px; padding: 8px;
               background: rgba(10,6,20,.8); border: 1px dashed #6b4a7a; border-radius: 8px; font-size: 11px; }
 .pr-preview b { color: #c4a7d8; font-size: 11px; margin-bottom: 2px; }
 .pr-preview button { padding: 4px 8px; border: 1px solid #5b4366; border-radius: 5px; background: #2a1a33; color: #eee; font-size: 11px; text-align: left; }
@@ -161,3 +161,15 @@
 /* 카운트 다운 */
 .pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
                 text-shadow: 0 0 30px rgba(255,140,0,.7); }
+
+/* 부우의 눈: 의심받는 동안 오른쪽 아래(WASD 표시 위)에 부우 카메라 원본 영상 */
+.pr-boocam { position: absolute; right: 14px; bottom: 92px; width: 260px; padding: 6px; border-radius: 10px;
+             background: rgba(20, 8, 24, .88); border: 2px solid rgba(255, 59, 78, .8);
+             box-shadow: 0 0 22px rgba(255, 59, 78, .35); opacity: 0; pointer-events: none;
+             transform: translateX(30px); transition: opacity .2s, transform .2s; }
+.pr-boocam.on { opacity: 1; transform: none; }
+.pr-boocam canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
+.pr-boocam-head { display: flex; align-items: center; gap: 6px; margin: 0 2px 5px; color: #ffd6da; font-weight: 800; font-size: 13px; }
+.pr-boocam-head i { width: 9px; height: 9px; border-radius: 50%; background: #ff3b4e; animation: pr-rec 1s steps(2) infinite; }
+@keyframes pr-rec { 50% { opacity: .2; } }
+.pr-boocam-empty { position: absolute; inset: 30px 6px 6px; display: grid; place-items: center; color: #c9b6d2; font-size: 13px; }

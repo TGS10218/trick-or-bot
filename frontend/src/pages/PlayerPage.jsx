@@ -7,6 +7,7 @@ import {
   unlockAudio,
 } from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
+import { useVideoFeed } from '../game/useVideoFeed.js';
 import '../game/game.css';
 
 // 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
@@ -97,6 +98,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {/* 왼쪽 하단 상태 바, 중앙 하단 의심 게이지 */}
       {session && <StatusBar hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc} />}
       {game.s === 'run' && <SuspicionGauge sg={hud.sg} chase={chase} />}
+      <BooCam running={game.s === 'run'} bs={hud.bs} det={s?.det} />
 
       {watching ? <div className="pr-watch">👀 관전 중 · 조작할 수 없어요</div> : (
         <>
@@ -297,6 +299,46 @@ function GateHint({ gate }) {
 function Keys({ mask }) {
   const key = (bit, label) => <span className={mask & bit ? 'on' : ''}>{label}</span>;
   return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
+}
+
+// 부우의 눈: 의심 게이지가 차는 동안(suspect) 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
+// 추격(chase)이 되면 바로 숨기고, 순찰·수색으로 풀리면 잠깐 뒤에 숨긴다.
+// 들킨 순간 첫 프레임을 기다리지 않게 게임 중에는 영상을 계속 받고 창만 보였다 숨긴다.
+function BooCam({ running, bs, det }) {
+  const canvasRef = useRef(null);
+  const detRef = useRef(det);
+  detRef.current = det;
+  const want = running && bs === 'suspect';
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (want) { setShown(true); return undefined; }
+    if (bs === 'chase' || !running) { setShown(false); return undefined; }
+    const t = setTimeout(() => setShown(false), 700);
+    return () => clearTimeout(t);
+  }, [want, bs, running]);
+
+  const stats = useVideoFeed('boo', (bmp) => {
+    const c = canvasRef.current;
+    if (!c) return;
+    if (c.width !== bmp.width || c.height !== bmp.height) { c.width = bmp.width; c.height = bmp.height; }  // 원본 비율 그대로
+    const g = c.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const b = detRef.current;
+    if (b) {
+      const [cx, cy, w, h] = [b[0] * c.width, b[1] * c.height, b[2] * c.width, b[3] * c.height];
+      g.strokeStyle = '#ff3b4e';
+      g.lineWidth = Math.max(3, c.width / 160);
+      g.strokeRect(cx - w / 2, cy - h / 2, w, h);
+    }
+  }, running);
+
+  return (
+    <div className={`pr-boocam ${shown ? 'on' : ''}`} aria-hidden={!shown}>
+      <div className="pr-boocam-head"><i />REC · 부우의 눈</div>
+      <canvas ref={canvasRef} />
+      {!stats.live && <div className="pr-boocam-empty">부우 카메라 연결 중…</div>}
+    </div>
+  );
 }
 
 // 벽 안내: 막힌 동안 계속 보이고, 풀리면 잠깐 뒤에 사라진다 (막혔다 풀렸다 할 때 깜빡이지 않게)

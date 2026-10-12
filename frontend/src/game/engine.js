@@ -44,6 +44,7 @@ export class GameEngine {
     this.hud = { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };  // 하트·부우 상태·의심 게이지·CCTV 감지
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
     this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
+    this.det = null;                   // 부우 카메라의 펌킨 감지 상자 [cx, cy, w, h] (0~1), 없으면 null
 
     this.ws = null; this.wsVideo = null;
     this.seq = 0; this.mask = 0; this.heartbeat = null;
@@ -114,7 +115,7 @@ export class GameEngine {
       collected: [...this.collected], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
-      pose: this.pose, boo: this.boo, wall: this.wall,
+      pose: this.pose, boo: this.boo, wall: this.wall, det: this.det,
     };
   }
 
@@ -141,7 +142,7 @@ export class GameEngine {
       this.emit();
     };
     ws.onclose = () => {
-      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false;
+      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false; this.det = null;
       this.emit();
       if (!this.stopped) setTimeout(() => this.connectGame(), 1000);
     };
@@ -192,6 +193,7 @@ export class GameEngine {
       case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
       case 'wall': this.wall = !!m.on; break;
+      case 'det': this.det = m.b; break;
       case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;
       case 'own': this.busy = false; break;

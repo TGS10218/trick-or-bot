@@ -28,11 +28,16 @@ async def _send_pose(ws: WebSocket, bridge) -> None:
     """두 로봇 위치를 한 메시지로 5 Hz. a = 펌킨, b = 부우 (모르면 키 생략).
 
     벽 때문에 전진이 막히는지(Collision Monitor)는 바뀔 때만 {"t":"wall","on":bool}로,
-    이 화면의 역할(플레이·관전)은 바뀔 때만 {"t":"role","r":"play"|"watch"}로 보낸다.
+    이 화면의 역할(플레이·관전)은 바뀔 때만 {"t":"role","r":"play"|"watch"}로,
+    부우 카메라의 펌킨 감지 상자는 바뀔 때만 {"t":"det","b":[cx,cy,w,h]|null}로 보낸다.
     """
     blocked = False
     role = None
+    det = None
     while True:
+        if (d := bridge.boo_detection()) != det:
+            det = d
+            await ws.send_text(json.dumps({"t": "det", "b": det}, separators=(",", ":")))
         if (r := _role(ws)) != role:
             role = r
             await ws.send_text(json.dumps({"t": "role", "r": role}))

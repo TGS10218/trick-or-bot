@@ -16,7 +16,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, CameraInfo, CompressedImage
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, ExtrapolationException, TransformException, TransformListener
-from tob_interfaces.msg import BooState, GameState
+from tob_interfaces.msg import BooState, GameState, TargetObservation
 from tob_interfaces.srv import GameCommand
 
 from ..protocol import Pose7
@@ -49,6 +49,7 @@ ROBOTS = ("pumpkin", "boo")
 # BooState.behavior → 화면 부우 상태. IDLE(게임 진행 전·후)은 순찰로 보인다
 BEHAVIOR_TO_WEB = {BooState.IDLE: "patrol", BooState.PATROL: "patrol", BooState.SUSPECT: "suspect",
                    BooState.CHASE: "chase", BooState.SEARCH: "search"}
+DETECTION_TIMEOUT_S = 0.5  # 이보다 오래된 감지 상자는 버린다 (화면에 지난 상자가 남지 않게)
 BOO_STATE_TIMEOUT_S = 1.0  # boo_controller는 10 Hz로 보낸다. 이만큼 끊기면 모르는 것으로 본다
 # 플레이어가 마지막으로 전진 명령을 보낸 뒤 이 시간 안에만 벽 안내를 띄운다.
 # Collision Monitor 상태는 바뀔 때만 오므로, 노드가 꺼져 마지막 값이 남아도 안내가 계속 뜨지 않게 하기 위함
@@ -82,6 +83,10 @@ class RosBridge(Bridge):
         # 부우 행동·의심 게이지: boo_controller가 탐지 결과로 계산한 값을 화면에 그대로 옮긴다
         self._boo_state: tuple[dict, float] | None = None  # (값, 받은 시각 monotonic)
         self._node.create_subscription(BooState, ROBOT["boo"]["state_topic"], self._on_boo_state, STATE_QOS)
+        # 부우 카메라 화면의 펌킨 감지 상자 (boo_detector_node 출력)
+        self._boo_det: tuple[list[float], float] | None = None  # (상자, 받은 시각 monotonic)
+        self._node.create_subscription(TargetObservation, ROBOT["boo"]["detection_topic"],
+                                       self._on_boo_detection, STATE_QOS)
         self._node.create_subscription(GameState, "/tob/game/state", self._on_game_state, STATE_QOS)
         self._node.create_subscription(CompressedImage, cfg["image_topic"], self._on_image, IMAGE_QOS)
         # 카메라 내부 파라미터: camera_info가 오면 그 값, 아직 없으면 자리표시 값
@@ -290,6 +295,19 @@ class RosBridge(Bridge):
         state = {"bs": BEHAVIOR_TO_WEB.get(msg.behavior, "patrol"),
                  "sg": round(min(1.0, max(0.0, float(msg.suspicion))), 3), "round": msg.round_id}
         self._boo_state = (state, time.monotonic())
+
+    def _on_boo_detection(self, msg: TargetObservation) -> None:
+        if not msg.detected:
+            self._boo_det = None
+            return
+        box = [msg.bbox_center_x, msg.bbox_center_y, msg.bbox_width, msg.bbox_height]
+        self._boo_det = ([round(min(1.0, max(0.0, float(v))), 3) for v in box], time.monotonic())
+
+    def boo_detection(self) -> list[float] | None:
+        if self._boo_det is None:
+            return None
+        box, rx = self._boo_det
+        return box if time.monotonic() - rx < DETECTION_TIMEOUT_S else None
 
     def boo_state(self, active: bool) -> dict | None:
         if self._boo_state is None:

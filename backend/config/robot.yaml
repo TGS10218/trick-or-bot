@@ -35,6 +35,8 @@ boo:
   mock_speed: 0.2                    # mock 부우 순찰 속도 (m/s)
   # 화면 의심 게이지·부우 상태: boo_controller가 탐지 결과로 계산해 10 Hz로 보낸다 (tob_interfaces/BooState)
   state_topic: /tob/boo/state
+  # 플레이어 화면 "부우의 눈" 감지 상자: boo_detector_node 출력 (tob_interfaces/TargetObservation, bbox 0~1)
+  detection_topic: /tob/perception/pumpkin_detection   # [확인 필요] perception.yaml detection_topic과 같게
   # mock 부우의 손전등(화면 QuarterView FLASH_ANGLE과 맞춘다): 이 부채꼴 안에 펌킨이 있고 벽에 가리지 않으면 "보인다"
   mock_light_half_angle_deg: 30      # 손전등 중심각 60°의 절반
   mock_light_range_m: 3.0            # 손전등이 펌킨을 알아보는 거리 (화면 빛은 멀수록 흐려진다) [체감 보고 조정]
