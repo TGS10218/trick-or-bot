@@ -209,7 +209,7 @@ ros2 run tob_perception boo_detector_node --debug --ros-args \
 
 | 파라미터 | YAML 기본값 |
 |---|---|
-| `model_path` | `models/yolo11n_boo.pt` |
+| `model_path` | `models/boo.pt` |
 | `device` | 0 |
 | `target_class_id` | 0, Pumpkin |
 | `confidence_threshold` | 0.5 |

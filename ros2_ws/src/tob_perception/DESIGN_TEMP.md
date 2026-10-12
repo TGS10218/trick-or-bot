@@ -61,7 +61,7 @@ Boo robot_pose_node                    │
 
 - 입력: /robot1/oakd/rgb/image_raw/compressed.
 - 현재 PC의 GPU 0번 사용. GPU 사용 불가 시 경고 후 종료하고 CPU로 자동 전환하지 않는다.
-- 모델은 model_path 파라미터로 지정한다. 배포 YAML 기본 모델은 models/yolo11n_boo.pt이다.
+- 모델은 model_path 파라미터로 지정한다. 배포 YAML 기본 모델은 models/boo.pt이다.
 - 확인된 Pumpkin 클래스 ID는 0이다.
 - confidence_threshold 기본값은 0.5이며 파라미터로 조정한다.
 - 유효 후보 중 최고 신뢰도 대상 하나를 선택한다.
@@ -127,7 +127,7 @@ Detector는 ROS와 독립적인 추론 모듈로 유지한다. 모델은 시작 
 
 | 항목 | 값 또는 결정 상태 |
 |---|---|
-| model_path | 필수 설정. YAML 기본 models/yolo11n_boo.pt; 상대 경로는 패키지 share 기준, 절대 경로 허용 |
+| model_path | 필수 설정. YAML 기본 models/boo.pt; 상대 경로는 패키지 share 기준, 절대 경로 허용 |
 | device | 0 |
 | target_class_id | 0 |
 | confidence_threshold | 0.5 |
