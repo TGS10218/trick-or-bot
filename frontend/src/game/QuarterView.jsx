@@ -8,6 +8,7 @@ import { createExteriorEnvironment } from './createExteriorEnvironment.js';
 import { createInteractionEnvironment } from './createInteractionEnvironment.js';
 import { createCharacterModels } from './characterModels.js';
 import { BOO_URL } from './booModel.js';
+import { PUMPKIN_URL } from './pumpkinModel.js';
 import { createExitModel } from './exitModel.js';
 import { createCandyEffectsFactory } from './candyEffects.js';
 import { disposeScene } from './sceneResources.js';
@@ -35,6 +36,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     const canvas = canvasRef.current;
     canvas.dataset.candyAsset = 'loading';
     canvas.dataset.booAsset = 'loading';
+    canvas.dataset.pumpkinAsset = 'loading';
     const theme = getLevelTheme(themeLevel ?? session.lv);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(theme.background);
@@ -92,8 +94,22 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     }, undefined, () => { if (!disposed) canvas.dataset.candyAsset = 'fallback'; });
 
     const exit = createExitModel(session.gate, theme); scene.add(exit.group);
-    const { pumpkin, boo: booModel, replaceBooAsset } = createCharacterModels();
+    const { pumpkin, boo: booModel, replacePumpkinAsset, replaceBooAsset } = createCharacterModels();
     pumpkin.visible = booModel.visible = false; scene.add(pumpkin, booModel);
+    new GLTFLoader().load(PUMPKIN_URL, (gltf) => {
+      if (disposed) { disposeScene(gltf.scene); return; }
+      try {
+        replacePumpkinAsset(gltf.scene);
+        canvas.dataset.pumpkinAsset = 'loaded';
+      } catch (error) {
+        disposeScene(gltf.scene);
+        canvas.dataset.pumpkinAsset = 'fallback';
+        console.warn('Pumpkin model could not be prepared:', error);
+      }
+      dirtyRef.current = true;
+    }, undefined, () => {
+      if (!disposed) { canvas.dataset.pumpkinAsset = 'fallback'; dirtyRef.current = true; }
+    });
     const ice = new THREE.Mesh(new THREE.IcosahedronGeometry(.34, 1), new THREE.MeshPhysicalMaterial({
       color: 0x9ae5ff, transparent: true, opacity: .24, roughness: .18, metalness: .12, depthWrite: false }));
     ice.name = 'boo-freeze-shell'; ice.position.y = .28; ice.scale.set(1, 1.18, 1);
