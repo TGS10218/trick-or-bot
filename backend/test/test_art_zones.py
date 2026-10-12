@@ -26,14 +26,18 @@ def test_level2_visual_areas_are_unique_and_do_not_change_game_rules():
     assert common['layout']['art_zones']['treat'][0]['position']['x'] != 99
 
 
-def test_merged_art_and_voice_zones_preserve_both_sources():
+def test_art_and_voice_zones_share_the_users_local_position_and_radius():
     config = levels.load_level(2)
     session = levels.public_session(config)
     assert session['artZones']['treat'][0]['position'] == {'x': -1.29, 'y': -1.539}
     assert session['artZones']['webcam'][0]['fov_rad'] == pytest.approx(0.4363323129985824)
     assert session['treatZones'] == [
-        {'id': 't1', 'x': -1.25, 'y': -1.44, 'r': 0.3, 'hold': 4.0},
+        {'id': 't1', 'x': -1.29, 'y': -1.539, 'r': 0.3, 'hold': 4.0},
     ]
+    art = session['artZones']['treat'][0]
+    voice = session['treatZones'][0]
+    assert art['position'] == {'x': voice['x'], 'y': voice['y']}
+    assert art['radius_m'] == voice['r']
     assert session['gate']['x'] == -4.6 and session['gate']['zoneR'] == 0.25
 
 

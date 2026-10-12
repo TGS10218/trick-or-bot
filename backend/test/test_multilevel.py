@@ -54,7 +54,7 @@ def test_repository_levels_share_map_and_rules_with_explicit_level_two_placement
         if lv == 2:
             expected_layout['candies'][0]['position'] = {'x': -3.39, 'y': 0.9}
             expected_layout['treat_zones'] = [
-                {'id': 't1', 'position': {'x': -1.25, 'y': -1.44},
+                {'id': 't1', 'position': {'x': -1.29, 'y': -1.539},
                  'radius_m': 0.3, 'hold_s': 4.0},
             ]
         assert gameplay_layout == expected_layout

@@ -97,8 +97,9 @@ layout:
 
   treat_zones:
     - id: t1
-      position: {x: -1.25, y: -1.44}
-      radius_m: 0.3
+      # 사용자 로컬 브랜치의 확정 좌표. 아래 아트 발판도 같은 값을 참조한다.
+      position: &level2_treat_position {x: -1.290, y: -1.539}
+      radius_m: &level2_treat_radius 0.30
       hold_s: 4.0
 
   # 기존 gate 위치를 원형 탈출존 중심으로 사용한다.
@@ -119,8 +120,8 @@ layout:
     # 건물은 이 중심과 별개이며 테마의 외형 오프셋으로 발판 오른쪽에 배치한다.
     treat:
       - id: treat-2-1
-        position: {x: -1.290, y: -1.539}
-        radius_m: 0.30
+        position: *level2_treat_position
+        radius_m: *level2_treat_radius
 
     # 왼쪽 외벽 턱 바깥(row=47,col=17), 위의 좁은 구역과 아래의 넓은 구역이 만나는 곳.
     # 부채꼴은 중앙 통로로 향하는 표시이며 실측 웹캠 보정값이나 인식 결과가 아니다.

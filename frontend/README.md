@@ -107,6 +107,8 @@ npm run art:dev
 
 좌표 원본은 `backend/config/level2.yaml`의 `level_config_path`가 가리키는 `ros2_ws/src/tob_game/config/levels/level2.yaml`입니다. `layout.art_zones` → 공통 로더 검증 → `backend/app/levels.py` → `/api/session.artZones` → `QuarterView` 순서로 전달합니다. 지도 참조 `map_yaml`과 레벨 참조는 표시 설정 파일의 부모 디렉터리 기준입니다. 새 정적 설정을 실제 세션에 반영하려면 백엔드를 재시작하세요.
 
+트릿 대사·HUD 기능 병합 후에는 사용자 로컬 브랜치의 발판 중심 (-1.290,-1.539)과 반경 0.30m를 공통 기준으로 사용합니다. `layout.treat_zones[0]`에서 `level2_treat_position`·`level2_treat_radius` YAML 앵커를 정의하고, `layout.art_zones.treat[0]`는 이 값을 참조합니다. 상대 브랜치의 (-1.25,-1.44)는 사용하지 않습니다. 기존 대사 시간 4초는 유지합니다.
+
 | 원본 키 | 지도 기준 값 | 의미 |
 | --- | --- | --- |
 | `layout.art_zones.treat[0].position` | x=-1.290, y=-1.539 | 실제 PGM 자유 셀 [104,74]의 파란 발판 중심 |
