@@ -133,7 +133,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {watching ? <div className="pr-watch">👀 관전 중 · 조작할 수 없어요</div> : (
         <>
           <WallHint on={!!s?.wall} />
-          <Keys mask={s?.mask ?? 0} />
+          <Keys mask={s?.mask ?? 0} pad={s?.pad} />
         </>
       )}
       <Toast toast={s?.toast} />
@@ -412,9 +412,13 @@ function GateHint() {
   );
 }
 
-function Keys({ mask }) {
+function Keys({ mask, pad }) {
   const key = (bit, label) => <span className={mask & bit ? 'on' : ''}>{label}</span>;
-  return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
+  return (
+    <div className="pr-keys" title={pad ? `${pad} 연결됨` : undefined}>
+      {pad ? <b>🎮</b> : <i />}{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}
+    </div>
+  );
 }
 
 // 부우의 눈: 의심 게이지가 차는 동안(suspect)과 추격(chase) 중에 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
@@ -518,7 +522,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
         <div>
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개를 모아 부우를 피해 탈출하라!</p>
-          <p className="pr-small">W/S 전진·후진 · A/D 회전 · 부우에게 3번 잡히면 끝</p>
+          <p className="pr-small">W/S 전진·후진 · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
           <div className="pr-countdown">
             {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
           </div>
