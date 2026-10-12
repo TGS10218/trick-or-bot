@@ -24,9 +24,13 @@ WORLD = cv2.perspectiveTransform(PIXELS.reshape(-1, 1, 2), KNOWN_H).reshape(-1, 
 def point_data(suffix='01'):
     """Make measured synthetic pixel/metre pairs using the user's YAML schema."""
     data = {'frame_id': 'map', 'units': 'm', 'image_width': 640, 'image_height': 480}
-    for key, points in (('map_points_', WORLD), ('cam_points_', PIXELS)):
+    groups = (
+        ('map_points_', WORLD, ('x', 'y')),
+        ('cam_points_', PIXELS, ('u', 'v')),
+    )
+    for key, points, axes in groups:
         data[key + suffix] = [
-            {'id': f'p{i + 1}', 'x': float(x), 'y': float(y), 'role': 'calibration'}
+            {'id': f'p{i + 1}', axes[0]: float(x), axes[1]: float(y), 'role': 'calibration'}
             for i, (x, y) in enumerate(points)
         ]
     return data
@@ -57,25 +61,26 @@ def test_six_point_fit_matches_ids_instead_of_list_order(camera, suffix, tmp_pat
 @pytest.mark.parametrize('failure', [
     'null', 'negative_pixel', 'missing_id', 'duplicate_id', 'duplicate_pixel',
     'nonfinite', 'bool', 'wrong_units', 'role_mismatch', 'collinear', 'bounds',
+    'missing_u', 'missing_v', 'legacy_xy',
 ])
 def test_invalid_coordinate_files_are_rejected(failure, tmp_path):
     """Reject placeholders and coordinates that cannot safely define H."""
     data = point_data()
     camera, world = data['cam_points_01'], data['map_points_01']
     if failure == 'null':
-        camera[0]['x'] = None
+        camera[0]['u'] = None
     elif failure == 'negative_pixel':
-        camera[0]['x'] = -1.089
+        camera[0]['u'] = -1.089
     elif failure == 'missing_id':
         camera.pop()
     elif failure == 'duplicate_id':
         camera[1]['id'] = camera[0]['id']
     elif failure == 'duplicate_pixel':
-        camera[1].update(x=camera[0]['x'], y=camera[0]['y'])
+        camera[1].update(u=camera[0]['u'], v=camera[0]['v'])
     elif failure == 'nonfinite':
         world[0]['x'] = float('nan')
     elif failure == 'bool':
-        camera[0]['x'] = True
+        camera[0]['u'] = True
     elif failure == 'wrong_units':
         data['units'] = 'px'
     elif failure == 'role_mismatch':
@@ -83,8 +88,13 @@ def test_invalid_coordinate_files_are_rejected(failure, tmp_path):
     elif failure == 'collinear':
         for i, point in enumerate(world):
             point.update(x=i, y=i)
+    elif failure == 'bounds':
+        camera[0]['u'] = 640
+    elif failure in ('missing_u', 'missing_v'):
+        camera[0].pop(failure.split('_')[1])
     else:
-        camera[0]['x'] = 640
+        camera[0]['x'] = camera[0].pop('u')
+        camera[0]['y'] = camera[0].pop('v')
     with pytest.raises(ValueError):
         calibration.calculate_homography(write_points(tmp_path, data))
 
@@ -127,7 +137,7 @@ def test_cli_prints_and_optionally_saves_without_replacing_other_camera(tmp_path
 def test_invalid_input_never_creates_output(tmp_path):
     """Leave calibration files untouched while camera measurements are absent."""
     data = point_data()
-    data['cam_points_01'][0]['x'] = None
+    data['cam_points_01'][0]['u'] = None
     path = write_points(tmp_path, data)
     output = tmp_path / 'mapping.yaml'
     assert calibration.main(['--points', str(path), '--output', str(output)]) == 1

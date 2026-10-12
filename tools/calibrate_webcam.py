@@ -48,19 +48,19 @@ import yaml
 DEFAULT_POINTS = Path(__file__).with_name('webcam_map_points.yaml')
 
 
-def read_points(entries, label):
-    """Parse unique point IDs and finite x/y values; null means unmeasured."""
+def read_points(entries, label, axes=('x', 'y')):
+    """Parse unique IDs and finite coordinates using the requested axis names."""
     if not isinstance(entries, list) or not entries:
         raise ValueError(f'{label} must be a nonempty list')
     points = {}
     for entry in entries:
         if not isinstance(entry, dict):
-            raise ValueError(f'{label}: each point must contain id, x and y')
+            raise ValueError(f'{label}: each point must contain id, {axes[0]} and {axes[1]}')
         point_id = entry.get('id')
         if not isinstance(point_id, str) or not point_id.strip() or point_id in points:
             raise ValueError(f'{label}: point IDs must be unique nonempty strings')
         xy = []
-        for axis in ('x', 'y'):
+        for axis in axes:
             value = entry.get(axis)
             if (
                 isinstance(value, bool) or not isinstance(value, (int, float))
@@ -91,7 +91,8 @@ def load_correspondences(path, camera):
         raise ValueError('image_width and image_height must be positive integers')
     suffix = {'webcam1': '01', 'webcam2': '02'}[camera]
     world = read_points(data.get('map_points_' + suffix), 'map_points_' + suffix)
-    pixels = read_points(data.get('cam_points_' + suffix), 'cam_points_' + suffix)
+    pixels = read_points(data.get('cam_points_' + suffix), 'cam_points_' + suffix,
+                         axes=('u', 'v'))
     if world.keys() != pixels.keys():
         raise ValueError('Camera and map point IDs must match exactly')
     ids = list(world)
@@ -102,7 +103,7 @@ def load_correspondences(path, camera):
     map_points = np.array([world[point_id]['xy'] for point_id in ids], dtype=np.float64)
     if np.any(image_points < 0) or np.any(image_points >= [width, height]):
         raise ValueError(
-            f'Camera x/y must be original-image pixels: 0<=x<{width}, 0<=y<{height}; '
+            f'Camera u/v must be original-image pixels: 0<=u<{width}, 0<=v<{height}; '
             'do not copy metre-valued map coordinates into cam_points'
         )
     fitting = np.array([world[point_id]['role'] == 'calibration' for point_id in ids])
