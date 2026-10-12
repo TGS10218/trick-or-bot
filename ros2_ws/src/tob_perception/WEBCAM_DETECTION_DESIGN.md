@@ -2,10 +2,10 @@
 
 - 작성일: 2026-10-12
 - 입력 설계 변경일: 2026-10-12
-- 상태: 설계 초안. 실행 코드 구현·실장비 검증 완료를 의미하지 않는다.
+- 상태: USB 탐지·디버그 구현·자동 검증 및 USB+Detector 성능 실측 완료. 실제 ROS/JPEG 포함 통합 성능은 미검증.
 - 사용자 확정 사항: AMR과 같은 탐지/위치 계산 분리, 웹캠 2대의 namespace 지원, USB 웹캠을 OpenCV로 직접 읽기.
 - 현재 범위: 장치 열기 → 이미지 프레임 획득 → 탐지 → 탐지 메시지·디버그 영상 발행.
-- 수정 범위: 이 설계 문서. 사용자가 작성 중인 webcam_detector_node.py는 수정하지 않는다.
+- 구현 범위: webcam_detector_node.py, detectors.yaml, 메시지 의존성 및 테스트. 공유 Detector에 비정상 confidence·bbox 거부 검사 추가.
 
 ## 1. 목적과 기준
 
@@ -19,7 +19,7 @@ AMR과 동일하게 detector.py를 재사용하고 탐지 노드와 후속 위�
 |---|---|
 | [interfaces.md](../../../docs/interfaces.md) | 탐지/위치 계산 책임, 시각·무효 관측·QoS 규칙. 기존 Level 1의 외부 웹캠 제외 범위는 이번 확장과 구분 |
 | [TargetObservation.msg](../tob_interfaces/msg/TargetObservation.msg) | 실제 필드·타입. 이번 단계에서 메시지 변경 없음 |
-| [webcam_detector_node.py](tob_perception/webcam_detector_node.py) | 후속 구현 대상. 현재 부분 작성 상태이며 완성된 실행 구현으로 간주하지 않음 |
+| [webcam_detector_node.py](tob_perception/webcam_detector_node.py) | USB 캡처·탐지·디버그·장애 종료 구현. 실장비 검증은 별도 |
 | [detector.py](tob_perception/detector.py) | GPU 모델 로딩과 BGR 배열 추론 재사용 |
 | [boo_detector_node.py](tob_perception/boo_detector_node.py) | 후보 선택·bbox 정규화·선택적 JPEG 디버그 발행 기준 |
 | [detectors.yaml](config/detectors.yaml) | 후속 웹캠별 실행 설정 |
@@ -464,7 +464,7 @@ OpenCV·OS·장치의 캡처 버퍼는 ROS 출력 depth와 별개이다. CAP_PRO
 
 ## 9. 단계별 구현·통합 계획
 
-현재 작업은 설계 문서 변경이다. 아래 코드 작업은 후속 구현 계획이다.
+아래 단계의 코드·설정·자동 검증을 구현했다. USB 조건 실측과 실제 카메라 1대/2대 통합은 장비 설정 후 수행한다.
 
 | 단계 | 작업 | 독립 완료 기준 |
 |---|---|---|
@@ -496,4 +496,73 @@ OpenCV·OS·장치의 캡처 버퍼는 ROS 출력 depth와 별개이다. CAP_PRO
 
 TargetObservation에는 영상 크기나 시각 품질 필드가 없다. 노드가 실제 크기를 검사하고 후속 보정/localizer 구성에 같은 조건을 전달한다. 근사 획득 시각과 실제 노출 시각의 차이를 후속 위치 결합 설계에서 고려한다.
 
-본 문서 갱신 중 실행 코드를 수정하거나 USB 장치를 열거나 테스트를 실행하지 않는다.
+## 11. 구현 결과와 실행 절차
+
+### 11.1 구현·검증 결과
+
+- webcam_detector_node: USB VideoCapture, 첫 프레임 검증, 타이머 캡처, BGR 추론, 상대 탐지·디버그 토픽, 획득 header, 만료 검사, 장치 장애 실패 종료 및 release 구현.
+- detectors.yaml: /tob/webcam1/webcam_detector_node와 /tob/webcam2/webcam_detector_node의 설정 틀 추가. 기존 Boo 설정 유지.
+- 필수 장비값은 camera_device 빈 문자열, 크기·주기·만료 0, target_class_id=-1로 남겨 확인 없이 실행되지 않게 함. 실제 값을 YAML 또는 CLI로 지정해야 함.
+- package.xml: 직접 사용하는 std_msgs 메시지 의존성 명시. webcam 실행 진입점은 기존 setup.py 등록을 사용.
+- 공유 Detector: 신뢰도 0~1 및 양의 bbox 면적 검증 추가. 기존 회귀 테스트가 확인한 비정상 값 반환 문제를 수정.
+- [웹캠 테스트](test/test_webcam_detector_node.py) 32개 포함, Detector·AMR 노드·패키지 설치 테스트 총 87개 통과.
+- 새 웹캠 코드·테스트의 ament_flake8(99자 기준), ament_pep257 통과.
+
+검증에서 USB 캡처와 GPU 추론은 모킹하고 실제 NumPy/OpenCV·ROS 메시지 및 격리된 DDS 통신을 사용했다. colcon 빌드는 /tmp의 임시 설치 경로에서 실행해 YAML·모델 설치와 두 namespace의 설정 적용을 확인했다. 실물 카메라를 열거나 GPU 모델 추론을 실행한 결과는 아니다.
+
+### 11.2 실행 준비와 카메라 1대 실행
+
+운영 워크스페이스는 구현 변경 후 다시 빌드해야 한다.
+
+~~~bash
+export TOB_REPO=/home/hv-01/Trick_or_Bot
+source /opt/ros/jazzy/setup.bash
+cd "$TOB_REPO/ros2_ws"
+colcon build --packages-select tob_perception
+source install/setup.bash
+~~~
+
+WEBCAM_DEVICE, WEBCAM_WIDTH, WEBCAM_HEIGHT, WEBCAM_CLASS_ID, WEBCAM_RATE_HZ, WEBCAM_TIMEOUT_S는 실장비에서 확인한 값으로 먼저 설정한다. 아래 변수 이름은 예제 전달용이며 실제 값을 임의로 가정하지 않는다.
+
+~~~bash
+ros2 run tob_perception webcam_detector_node --debug --ros-args \
+  -r __ns:=/tob/webcam1 \
+  --params-file "$TOB_REPO/ros2_ws/src/tob_perception/config/detectors.yaml" \
+  -p camera_device:="$WEBCAM_DEVICE" \
+  -p image_width:="$WEBCAM_WIDTH" \
+  -p image_height:="$WEBCAM_HEIGHT" \
+  -p target_class_id:="$WEBCAM_CLASS_ID" \
+  -p capture_rate_hz:="$WEBCAM_RATE_HZ" \
+  -p image_timeout_s:="$WEBCAM_TIMEOUT_S"
+~~~
+
+--debug를 생략하면 탐지만 발행한다. 두 번째 카메라는 별도 터미널에서 namespace를 /tob/webcam2로 변경하고 해당 USB 장치·해상도·모델 설정을 전달한다. 같은 장치 경로를 공유하지 않는다. 다른 namespace를 사용하면 source/camera_frame_id/model_path 등 해당 노드의 필수 설정도 직접 전달하거나 YAML 노드 경로를 맞춘다.
+
+확인 토픽은 /tob/webcam1/perception/pumpkin_detection(TargetObservation), /tob/webcam1/debug/image/compressed(CompressedImage)이다. 탐지 확인·영상 확인 과정에서는 실제 출력 시각·갱신율·장치 장애·버퍼 지연을 함께 검증한다.
+
+## 12. 정량 기록 및 실제 YOLO 성능 평가
+
+[정량 기록 안내](test_reports/README.md)의 record_tests.py로 JUnit·로그·JSON·Markdown을 생성한다. --webcam 지정 시 실제 USB 캡처·CUDA 추론의 CSV와 성능 요약도 생성한다. 각 실행은 별도 UTC 디렉터리에 저장한다.
+
+[2026-10-12 캡처 분리 측정](test_reports/20261012T100627.797159Z/REPORT.md)의 결과:
+
+| 항목 | 결과 |
+|---|---:|
+| 기능·회귀·설치 검증 | 87/87 통과 |
+| 실제 USB/CUDA 성능 실험 | 1개 정상 실행; 최소 FPS 합격 기준은 아직 미설정 |
+| 캡처만 측정 | 153프레임, 15.25 FPS |
+| 같은 프레임 반복 추론 | 200회, 80.06 FPS |
+| USB+Detector | 461프레임/30.025초, 15.35 FPS |
+| 실시간 Detector 호출 p95 | 17.911 ms |
+| read+Detector 주기 p95 | 69.867 ms |
+| 목표 30 FPS 주기(33.333 ms) 초과 | 99.57% |
+
+조건은 /dev/video4, 640×480, 카메라 요청·보고 30 FPS, RTX 3060 Laptop GPU, web_cam.pt, FP32이다. 워밍업은 측정에서 제외한다. 최종 실시간 구간의 후보 감지 프레임은 0개이며 이는 해당 장면의 모델 출력이다. 독립 정답이 없어 미탐지 여부·정확도를 판정하지 않는다.
+
+카메라 캡처만 수행해도 약 15 FPS이므로 현재 측정에서는 입력 공급률이 주요 제한으로 보인다. 카메라 노출·드라이버·전송 중 구체적인 원인은 아직 확인하지 않았다. 명목 30 FPS 지원과 현재 실제 입력 공급률은 구분한다.
+
+성능 실험은 주기 제한 없이 Detector를 직접 호출하며 ROS 발행·JPEG 디버그·센서 버퍼 지연은 측정하지 않는다. 기능 testcase 통과나 성능 실험 정상 실행을 30 FPS 달성으로 해석하지 않는다. 원본 CSV·JUnit·JSON의 수치와 테스트 수를 교차 검증했다.
+
+webcam2도 --camera webcam2 옵션으로 동일 조건의 순차 측정을 완료했다. 캡처+Detector 750프레임/30.034초, 24.97 FPS, Detector p95 16.360 ms, 전체 주기 p95 42.652 ms였다. 카메라 FPS는 30을 요청했으나 25를 보고했다. 기능·회귀 87개 및 성능 실험 1개가 정상 실행됐으며 30 FPS 달성 판정과 구분한다.
+
+[webcam2 원본 보고서](test_reports/20261012T101837.870395Z-webcam2/REPORT.md), [카메라별 비교](test_reports/WEBCAM_COMPARISON.md), [실제 ROS/JPEG 포함 실물 테스트 방법](test_reports/WEBCAM_HARDWARE_TEST.md)에 기록했다. 설정 선택은 source·frame ID·config key와 함께 기록하며 같은 /dev/video4를 가리키는 현재 두 설정은 동시에 실행하지 않는다.
