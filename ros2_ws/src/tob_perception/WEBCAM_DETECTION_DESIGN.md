@@ -4,6 +4,7 @@
 - 입력 설계 변경일: 2026-10-12
 - 상태: USB 탐지·디버그 구현·자동 검증 및 USB+Detector 성능 실측 완료. 실제 ROS/JPEG 포함 통합 성능은 미검증.
 - 사용자 확정 사항: AMR과 같은 탐지/위치 계산 분리, 웹캠 2대의 namespace 지원, USB 웹캠을 OpenCV로 직접 읽기.
+- 배포 전제 확정(2026-10-13): 웹캠마다 같은 네트워크 대역의 서로 다른 PC에서 실행한다. 같은 PC의 두 카메라 동시 운용 검증은 요구하지 않으며, 탐지 단계는 현재 구조 검증을 기준으로 마무리한다. ROS/JPEG 통합 성능 미검증 상태를 실측 완료로 바꾸지는 않는다.
 - 현재 범위: 장치 열기 → 이미지 프레임 획득 → 탐지 → 탐지 메시지·디버그 영상 발행.
 - 구현 범위: webcam_detector_node.py, detectors.yaml, 메시지 의존성 및 테스트. 공유 Detector에 비정상 confidence·bbox 거부 검사 추가.
 
@@ -474,7 +475,7 @@ OpenCV·OS·장치의 캡처 버퍼는 ROS 출력 depth와 별개이다. CAP_PRO
 | 4. 추론/관측 | Detector 재사용·최고 후보·정규화·초기화 | 정상/미탐지/오류의 필드·발행 규칙 일치 |
 | 5. 디버그 | 동일 header·bbox·JPEG, --debug·실패 격리 | 원본 크기·미탐지 갱신·탐지 유지 |
 | 6. 단일 카메라 통합 | 코드 진입점·YAML·USB→두 ROS 출력 | 실제 토픽 수신, USB 분리·장치 점유·종료 확인 |
-| 7. 두 카메라 통합 | 각각 VideoCapture/Detector, namespace별 실행 | 교차 연결 없음, USB 처리량·GPU 메모리·지연 검증 |
+| 7. PC 간 두 카메라 통합 | 서로 다른 PC에서 각각 VideoCapture/Detector, namespace별 실행 | 출처·토픽 교차 연결 없음, DDS 통신·시계 동기화·각 PC 처리율 및 네트워크 지연 검증 |
 | 8. 후속 인계 | 해상도·채널·카메라 식별·시각 근사 및 지연 조건 | localizer/보정이 같은 영상 조건과 시각 의미 사용 |
 
 예상 코드 변경 파일은 webcam_detector_node.py, detectors.yaml, 필요 시 setup.py/package.xml 및 의미 있는 웹캠 노드 테스트이다. AMR 노드·공유 Detector 변경은 필요성이 확인될 때 범위를 별도로 검토한다.
@@ -489,10 +490,12 @@ OpenCV·OS·장치의 캡처 버퍼는 ROS 출력 depth와 별개이다. CAP_PRO
 - 디버그: JPEG 복호화·원본 크기·동일 header, 미탐지 갱신, debug off의 publisher/인코딩 없음, 실패 격리.
 - 장애/정리: USB 분리·다른 프로세스 점유·Ctrl+C, 장애 시 관측 재발행 없음, release 및 실패/정상 종료 구분.
 - 두 카메라: 장치/source/frame ID/namespace 대응, 독립 read와 출력 확인, 같은 장치 중복 설정 확인.
-- 실측: 카메라 1대/2대·debug on/off별 read Hz·탐지 Hz·read 시간·획득→발행 지연·GPU 메모리·USB 처리량·실제 움직임 영상 지연.
+- 실측: 각 PC의 카메라 1대·debug on/off별 read Hz·탐지 Hz·read 시간·획득→발행 지연·GPU 메모리·USB 처리량·실제 움직임 영상 지연. 두 PC 통합에서는 DDS 수신과 네트워크 지연을 확인한다.
 - 버퍼/응답성: 장시간 누적 지연과 USB 분리 시 read 반환·종료 응답 확인. mock 테스트만으로 하드웨어 동작을 보장하지 않음.
 
-남은 결정은 실제 장치 경로·해상도·FPS, camera_frame_id/source, 모델 클래스, capture_rate_hz·image_timeout_s, GPU 배치와 허용 영상 지연이다. USB 직접 캡처 방식 자체는 확정되었다.
+남은 결정은 실제 장치 경로·해상도·FPS, camera_frame_id/source, 모델 클래스, capture_rate_hz·image_timeout_s, 각 PC의 GPU 설정과 허용 영상 지연이다. USB 직접 캡처와 카메라별 별도 PC 실행 방식은 확정되었다.
+
+후속 위치 계산·보정 및 별도 웹캠 관측 토픽 계약은 [웹캠 위치 계산 설계](../tob_localization/WEBCAM_LOCALIZATION_DESIGN.md)를 따른다.
 
 TargetObservation에는 영상 크기나 시각 품질 필드가 없다. 노드가 실제 크기를 검사하고 후속 보정/localizer 구성에 같은 조건을 전달한다. 근사 획득 시각과 실제 노출 시각의 차이를 후속 위치 결합 설계에서 고려한다.
 

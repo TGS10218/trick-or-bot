@@ -1092,6 +1092,27 @@ Depth 10은 메시지 이력을 영구 저장한다는 뜻이 아니라 통신 �
 
 ---
 
+## 웹캠 좌표 제보 확장
+
+카메라별 다른 PC의 `webcam_localizer_node`가 정규화 bbox 하단 중심을 저장된 호모그래피로
+변환하여 `/tob/target/webcam_observation`에 `TargetObservation`을 발행한다.
+`source`는 `webcam1`/`webcam2`, 원본 `header`는 획득 stamp·카메라 frame을 유지한다.
+유효한 `target_position`은 같은 stamp와 `map` frame의 미터 좌표 `(x,y,0)`이다.
+
+이 토픽의 `map_valid`는 **지도 좌표 유효성만** 뜻한다. `distance_m=0`은 거리 미제공이며
+잡힘·거리 판단에 사용하지 않는다. `/tob/target/observation`의 기존 위치·거리 결합 계약은 유지한다.
+미탐지는 `detected=false/map_valid=false`, 정상 탐지의 변환 불가는 `detected=true/map_valid=false`다.
+잘못된 입력·만료·미래·중복·역순은 발행하지 않는다. 과거 좌표 재발행과 시각 갱신은 없다.
+
+controller/FSM 및 game manager의 수신 연동은 각 파트 담당자가 구현한다.
+이번 작업은 웹캠 좌표 발행까지이며 두 소비자 패키지는 변경하지 않는다.
+수신자는 원본·수신 최신성, source별 순서, map 좌표 유효성과 거리 미제공 계약을 확인해야 한다.
+카메라별 무효화·선택 및 행동·게임 판정 정책은 각 담당자가 결정한다.
+
+입출력 QoS는 RELIABLE / VOLATILE / KEEP_LAST / depth=1이다.
+보정 독립 검증·실물 bbox 대표점 오차·PC 시계 동기화·네트워크 지연은 운영 투입 전에 확인한다.
+자세한 설정과 검증은 [웹캠 위치 계산 설계](../ros2_ws/src/tob_localization/WEBCAM_LOCALIZATION_DESIGN.md)를 따른다.
+
 ## 16. 최종 설계 원칙
 
 **1. GameManager는 게임의 유일한 최종 판정자다.**
