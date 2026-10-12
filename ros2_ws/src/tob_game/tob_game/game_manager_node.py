@@ -1,4 +1,4 @@
-"""Level 1 게임의 명령, 입력 검사, ROS 시간과 최종 결과를 관리한다."""
+"""공통 레벨 게임의 명령, 입력 검사, ROS 시간과 최종 결과를 관리한다."""
 
 from dataclasses import dataclass
 import math
@@ -15,7 +15,7 @@ from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
-from tob_game.level_loader import config_path, LevelConfigError, load_level
+from tob_game.level_loader import config_path, LevelConfigError, load_requested_level
 from tob_game.round_logger import RoundLogger
 from tob_game.rules import break_capture, evaluate, Observation, RoundState
 from tob_interfaces.msg import GameEvent, GameState, SafetyState, TargetObservation
@@ -271,11 +271,12 @@ class GameManagerNode(Node):
                 error = 'START는 READY·CLEARED·FAILED에서만 허용됩니다'
             elif request.round_id:
                 error = 'START의 round_id는 새 회차 요청이므로 비워야 합니다'
-            elif request.level != 1:
-                error = f'지원하지 않는 레벨입니다: {request.level}'
             else:
                 try:
-                    candidate = load_level(self.settings['level_path'], self._config_file)
+                    # 설정 경로는 고정된 카탈로그 기준이다. 선택한 스냅샷은
+                    # 아래 준비 검사를 모두 통과한 START에서만 적용한다.
+                    _, candidate = load_requested_level(
+                        self.settings['level_path'], request.level, self._config_file)
                 except LevelConfigError as exc:
                     error = str(exc)
         elif request.round_id != self.round_id:

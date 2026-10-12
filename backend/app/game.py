@@ -13,8 +13,8 @@ log = logging.getLogger("game")
 CHECK_PERIOD = 0.1  # 10 Hz. 획득 판정 → 화면 사라짐 0.5 s 예산에서 판정 지연이 최대 0.1 s
 T0_TOLERANCE_S = 0.5  # GameState 경과시간으로 다시 계산한 시작 시각이 이만큼 어긋나면 화면에 다시 보낸다
 
-# tob_interfaces/msg/GameState.msg phase → 화면 상태. 웹에는 일시정지 화면이 없어 PAUSED는 run으로 보인다
-PHASE_TO_WEB = {0: "ready", 1: "run", 2: "run", 3: "clear", 4: "over"}
+# tob_interfaces/msg/GameState.msg phase → 화면 상태. PAUSED 시간은 서버 경과시간으로 고정한다.
+PHASE_TO_WEB = {0: "ready", 1: "run", 2: "paused", 3: "clear", 4: "over"}
 # game_manager(tob_game/rules.py) 실패 사유 → 화면이 구분하는 사유
 REASON_TO_WEB = {"하트 소진": "caught", "제한시간 초과": "timeout"}
 
@@ -22,24 +22,17 @@ REASON_TO_WEB = {"하트 소진": "caught", "제한시간 초과": "timeout"}
 class Game:
     """ROS 판정 상태를 화면에 전달한다. mock 모드에서만 자체 판정한다.
 
-    상태: ready(시작 전) → run(진행 중) → clear(탈출 성공) | over(시간 초과)
+    상태: ready(시작 전) → run(진행 중) ↔ paused(일시정지) → clear(탈출 성공) | over(실패)
     사탕을 모두 모으면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
 
     bridge.remote_game(ROS)이면 판정은 game_manager가 하고, 여기서는 GameState를 같은 화면 메시지로 옮긴다.
     이때 탈출문은 사탕을 다 모으면 바로 열린다 (game_manager에는 문 앞 대기 규칙이 없다).
     """
 
-    def __init__(self, level: dict, bridge: Bridge):
+    def __init__(self, level: dict, bridge: Bridge, level_configs=None):
         self.bridge = bridge
-        self.level = deepcopy(level)
-        self.lv = int(level["lv"])
-        self.duration = float(level["time_limit_s"])
-        self.radius = float(level["pick_radius_m"])
-        self.candies = {c["id"]: (float(c["x"]), float(c["y"])) for c in level["candies"]}
-        g = level["gate"]
-        self.gate = (float(g["x"]), float(g["y"]))
-        self.enter_r = float(level["gate_enter_r"])
-        self.max_hearts = int(level["hearts"])
+        self.level_configs = deepcopy(level_configs or {int(level['lv']): level})
+        self._configure(level)
 
         self.clients: set = set()              # /ws/game 연결들
         self.on_end = None                     # clear·over 때 호출 (로봇 정지)
@@ -51,16 +44,34 @@ class Game:
         self.last_clear: dict | None = None    # 마지막 클리어 {lv, time, saved}. 닉네임 저장에 쓴다
         self._boo_hud_hold = 0.0               # mock HUD 미리보기로 부우 값을 넣었으면 이 시각까지 자동 갱신을 멈춘다
 
+    def _configure(self, level):
+        """검증된 시작 스냅샷을 선택한다. 위치를 보내거나 로봇을 초기화하지 않는다."""
+        self.level = deepcopy(level)
+        self.lv = int(level["lv"])
+        self.duration = float(level["time_limit_s"])
+        self.radius = float(level["pick_radius_m"])
+        self.candies = {c["id"]: (float(c["x"]), float(c["y"])) for c in level["candies"]}
+        g = level["gate"]
+        self.gate = (float(g["x"]), float(g["y"]))
+        self.enter_r = float(level["gate_enter_r"])
+        self.max_hearts = int(level["hearts"])
+
     def _reset_round(self) -> None:
         self.collected: dict[str, float] = {}  # id → 판정 시각 (서버 time.time())
         self.t0: float | None = None           # 시작 시각
         self.t_end: float | None = None        # clear·over 시각
+        self.paused_elapsed: float | None = None  # ROS PAUSED 경과시간 (브라우저 시계로 계산하지 않음)
         self.opened_at: float | None = None    # 문이 열린 시각
         # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 상태·게이지는 run()이 bridge.boo_state()로 채운다
         self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0}
 
     # ---- 보내는 메시지 ----
     async def broadcast(self, msg: str) -> None:
+        # 모든 회차 메시지에 레벨을 표시한다. 서로 다른 레벨 화면이 같은
+        # 소켓 채널을 보더라도 다른 회차의 사탕·문·하트를 섞지 않는다.
+        payload = json.loads(msg)
+        payload['lv'] = self.lv
+        msg = json.dumps(payload)
         for ws in list(self.clients):
             try:
                 await ws.send_text(msg)
@@ -68,21 +79,23 @@ class Game:
                 self.clients.discard(ws)
 
     def collected_msg(self) -> str:
-        return json.dumps({"t": "cds", "ids": list(self.collected)})
+        return json.dumps({"t": "cds", "ids": list(self.collected), "lv": self.lv})
 
     def state_msg(self) -> str:
-        # 남은 시간은 보내지 않는다. 시작 시각과 길이만 주면 브라우저가 카운트다운한다
-        msg = {"t": "st", "s": self.state, "dur": self.duration}
+        # 진행 중에는 t0으로 보간한다. 일시정지·종료 시에는 el에서 시간을 멈춘다.
+        msg = {"t": "st", "s": self.state, "dur": self.duration, "lv": self.lv}
         if self.t0 is not None:
             msg["t0"] = round(self.t0, 3)
-        if self.t_end is not None:
+        if self.state == "paused" and self.paused_elapsed is not None:
+            msg["el"] = round(self.paused_elapsed, 2)
+        elif self.t_end is not None:
             msg["el"] = round(self.t_end - self.t0, 2)  # 걸린 시간 (클리어 기록)
         if self.reason:
             msg["r"] = self.reason
         return json.dumps(msg)
 
     def hud_msg(self) -> str:
-        return json.dumps({"t": "hud", **self.hud, "max": self.max_hearts}, separators=(",", ":"))
+        return json.dumps({"t": "hud", **self.hud, "max": self.max_hearts, "lv": self.lv}, separators=(",", ":"))
 
     async def set_hud(self, **changes) -> None:
         """바뀐 값이 있을 때만 보낸다. bs = patrol|suspect|chase|search|return, sg = 의심 0~1, cc = CCTV 감지 0/1"""
@@ -122,7 +135,7 @@ class Game:
     def gate_msg(self) -> str:
         # 메시지 형식은 유지한다. 대기 필드는 호환용이며 판정에 쓰지 않는다.
         return json.dumps({"t": "gt", "op": round(self.opened_at, 3) if self.opened_at else None,
-                           "dw": None, "need": 0.0})
+                           "dw": None, "need": 0.0, "lv": self.lv})
 
     # ---- 상태 변경 ----
     async def _set_state(self, state: str, reason: str | None = None) -> None:
@@ -136,18 +149,24 @@ class Game:
         log.info("상태 %s%s", state, f" ({reason})" if reason else "")
         await self.broadcast(self.state_msg())
 
-    async def start(self) -> str | None:
+    async def start(self, lv=None) -> str | None:
         """회차 시작. game_manager가 START를 거절하면 시작하지 않고 사유를 돌려준다."""
-        if self.state == "run" or self._starting:
-            return None
+        lv = self.lv if lv is None else lv
+        if type(lv) is not int or lv not in self.level_configs:
+            return f"레벨 {lv} 설정이 없습니다"
+        if self.state in ("run", "paused"):
+            return None if lv == self.lv else f"레벨 {self.lv} 회차가 진행 중입니다. 종료 후 레벨을 바꿔 주세요"
+        if self._starting:
+            return "회차 시작을 처리 중입니다"
+        candidate = self.level_configs[lv]
         try:
-            ensure_level_unchanged(self.level)
+            ensure_level_unchanged(candidate)
         except LevelConfigError as exc:
             log.warning("시작 거절: %s", exc)
             return str(exc)
         self._starting = True
         try:
-            accepted, message = await self.bridge.request_start(self.lv)
+            accepted, message = await self.bridge.request_start(lv)
         finally:
             self._starting = False
         if not accepted:
@@ -155,6 +174,9 @@ class Game:
             return message or "게임 관리자가 시작을 거절했습니다"
         if self.bridge.remote_game:
             return None  # 화면 상태는 다음 GameState로 바뀐다
+        if lv != self.lv:
+            self.bridge.configure_level(candidate)
+        self._configure(candidate)
         self.bridge.reset_pumpkin()
         self._reset_round()
         self.t0 = time.time()
@@ -206,6 +228,14 @@ class Game:
     async def _sync(self, gs: dict) -> None:
         """game_manager의 GameState를 기존 화면 메시지(st·cds·cd·gt·hud·hit)로 옮긴다. 바뀐 것만 보낸다."""
         now = time.time()
+        reported_lv = gs.get('level', self.lv)
+        if reported_lv and reported_lv != self.lv:
+            if reported_lv not in self.level_configs:
+                log.error('알 수 없는 ROS 레벨 %s: 웹 설정을 변경하지 않습니다', reported_lv)
+                return
+            # ROS의 수락 결과가 도착했을 때만 정적 스냅샷을 바꾼다.
+            # request_start 대기 중의 이전 회차 메시지는 이전 레벨로 유지된다.
+            self._configure(self.level_configs[reported_lv])
         if gs["round_id"] != self.round_id:
             # 새 회차 또는 초기화: 이전 회차의 사탕·하트·문 표시를 지운다
             self.round_id = gs["round_id"]
@@ -230,6 +260,9 @@ class Game:
             await self.broadcast(self.gate_msg())
 
         state = PHASE_TO_WEB.get(gs["phase"], "ready")
+        paused_elapsed = gs["elapsed_s"] if state == "paused" else None
+        pause_changed = paused_elapsed != self.paused_elapsed
+        self.paused_elapsed = paused_elapsed
         if gs["elapsed_s"] + gs["remaining_s"] > 0:
             self.duration = round(gs["elapsed_s"] + gs["remaining_s"], 2)
         # 브라우저는 시작 시각 t0으로 카운트다운한다. 경과시간에서 거꾸로 계산하고 어긋날 때만 다시 보낸다
@@ -240,6 +273,8 @@ class Game:
             await self._set_state(state, REASON_TO_WEB.get(gs["reason"], gs["reason"]) or None)
         elif state == "run" and t0_moved:
             self.t0 = t0
+            await self.broadcast(self.state_msg())
+        elif state == "paused" and pause_changed:
             await self.broadcast(self.state_msg())
 
     async def _check_candies(self, x: float, y: float, now: float) -> None:

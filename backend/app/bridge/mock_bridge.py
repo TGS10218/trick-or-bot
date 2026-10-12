@@ -233,6 +233,19 @@ class MockBridge(Bridge):
             self._pumpkin = _Body(self._start["x"], self._start["y"], self._start["yaw"])
             self._blocked = False
 
+    def configure_level(self, level: dict) -> None:
+        """수락된 다음 START에서만 mock 데이터를 바꾼다. 카메라 연결은 유지한다."""
+        m = level['map']
+        walls = _wall_segments(m)
+        with self._lock:
+            self._start = dict(level['pumpkin_start'])
+            self._candies = [(c['x'], c['y']) for c in level['candies']]
+            self._patrol = [(p['x'], p['y']) for p in level['boo_patrol']]
+            self._walls = walls
+            self._bounds = (m['ox'], m['oy'], m['ox'] + m['w'] * m['res'], m['oy'] + m['h'] * m['res'])
+            self._t_start = time.monotonic()
+            self._boo_brain.reset()
+
     def send_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
             self._blocked = lin > 0 and self._wall_ahead()

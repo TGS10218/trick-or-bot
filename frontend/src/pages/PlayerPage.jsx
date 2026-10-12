@@ -49,7 +49,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const game = s?.game ?? { s: 'ready' };
   const collected = new Set(s?.collected ?? []);
   const total = session?.candies.length ?? 3;
-  const allCollected = !!session && collected.size === total;
+  const exitEnabled = s?.gate?.op != null;
 
   // 두근두근: 부우와의 거리(5 Hz 위치)로 0~1. 반경 밖이면 0. 벽은 무시 (데바데 공포 반경처럼)
   const hud = s?.hud ?? { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };
@@ -71,7 +71,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo}
-          collected={s?.collected} gate={s?.gate} gateProgress={engine?.gateProgress()}
+          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused'}
         />
       )}
       {/* ★ 기존 1인칭 영상 canvas: GameEngine이 필요로 해서 남겨두고 화면에서만 숨김 */}
@@ -86,7 +86,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           <span className="pr-candy-n">{collected.size}/{total}</span>
         </div>
       </div>
-      {game.s === 'run' && allCollected && <GateHint gate={s.gate} />}
+      {game.s === 'run' && exitEnabled && <GateHint />}
 
       {/* 우측 상단: 미니맵 */}
       <canvas ref={miniRef} className="pr-minimap" />
@@ -196,7 +196,8 @@ function useGameSounds(s, remaining) {
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'run') playBgm('patrol_sneaky');
+      if (game === 'paused') { stopAll(); stopBgm(); }
+      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
@@ -276,13 +277,11 @@ function CandyIcon({ on }) {
 }
 
 // 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.
-function GateHint({ gate }) {
-  const p = gate.op != null ? 1 : 0;
+function GateHint() {
   const text = '🚪 사탕을 모두 모았다! 탈출존으로 이동하자';
   return (
     <div className="pr-gatehint">
       {text}
-      <div className="pr-gatebar"><i style={{ width: `${(p * 100).toFixed(0)}%` }} /></div>
     </div>
   );
 }
@@ -358,6 +357,10 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
         </div>
       </div>
     );
+  }
+
+  if (game.s === 'paused') {
+    return <div className="pr-overlay"><div><h1>일시정지</h1><p>게임이 재개되면 이어서 진행합니다.</p></div></div>;
   }
 
   if (game.s === 'over') {
