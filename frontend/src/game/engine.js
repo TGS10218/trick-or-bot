@@ -52,6 +52,7 @@ export class GameEngine {
     this.seq = 0; this.mask = 0; this.heartbeat = null;
     this.rtt = null; this.clockOffset = null; this.offsetSamples = [];
     this.pending = null; this.decoding = false; this.lastFrame = null;
+    this.videoOn = false;              // 카메라 보기일 때만 /ws/video를 연다 (setVideo)
     this.vs = { frames: 0, bytes: 0, dropped: 0, lat: [], noPose: 0 };
     this.gs = { bytes: 0, msgs: 0 };
     this.stats = '';
@@ -88,7 +89,7 @@ export class GameEngine {
     document.addEventListener('visibilitychange', this.onVisibility);
 
     this.connectGame();
-    this.connectVideo();
+    if (this.videoOn) this.connectVideo();
     this.timers.push(setInterval(() => this.send({ t: 'ping', s: ++this.seq, c: performance.now() }), 2000));
     this.timers.push(setInterval(() => this.updateStats(), 1000));
     this.emit();
@@ -277,8 +278,23 @@ export class GameEngine {
   }
 
   // ---- /ws/video ----
+  // 카메라 보기로 바꾸면 연결하고, 쿼터뷰로 돌아가면 끊는다 (쿼터뷰에서 영상 대역폭을 쓰지 않게)
+  setVideo(on) {
+    if (on === this.videoOn) return;
+    this.videoOn = on;
+    if (on) {
+      if (this.session) this.connectVideo();  // 세션을 받기 전이면 start()가 연결한다
+    } else {
+      clearTimeout(this.videoReconnect); this.videoReconnect = null;
+      const v = this.wsVideo;
+      this.wsVideo = null; this.pending = null; this.lastFrame = null;
+      v?.close();
+    }
+    this.emit();
+  }
+
   connectVideo() {
-    if (this.stopped || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
+    if (this.stopped || !this.videoOn || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
     clearTimeout(this.videoReconnect); this.videoReconnect = null;
     const v = new WebSocket(wsUrl('/ws/video'));
     v.binaryType = 'arraybuffer';
@@ -293,7 +309,7 @@ export class GameEngine {
     v.onclose = () => {
       if (this.wsVideo !== v) return;
       this.wsVideo = null;
-      if (!this.stopped) this.videoReconnect = setTimeout(() => {
+      if (!this.stopped && this.videoOn) this.videoReconnect = setTimeout(() => {
         this.videoReconnect = null; this.connectVideo();
       }, 1000);
     };
@@ -311,7 +327,7 @@ export class GameEngine {
       };
       try {
         const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, HEADER)], { type: 'image/jpeg' }));
-        if (this.stopped) { bmp.close(); break; }
+        if (this.stopped || !this.videoOn) { bmp.close(); break; }
         this.drawFrame(bmp, meta);
         bmp.close();
       } catch (err) { console.warn('JPEG 디코딩 실패', err); }

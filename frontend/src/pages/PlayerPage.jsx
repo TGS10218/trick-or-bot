@@ -10,8 +10,8 @@ import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import { useVideoFeed } from '../game/useVideoFeed.js';
 import '../game/game.css';
 
-// 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
-//   (기존 1인칭 영상+AR canvas는 지우지 않고 숨겨 둔다 — GameEngine이 아직 필요로 함)
+// 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 또는 펌킨 카메라(AMR) 영상 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
+//   V = 쿼터뷰 ↔ 카메라 전환 (화면마다 따로, 마지막 선택을 기억). 카메라 보기에서만 영상을 받고 쿼터뷰는 멈춘다
 //   ready → (Enter/시작) → run → clear: 닉네임 입력 → 리더보드
 //                              → over : 재시작 → 레벨 선택
 //   관전 모드(spectator): 다른 화면이 플레이 중인 판에 들어오면 서버가 watch로 알린다.
@@ -23,23 +23,32 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const [snap, setSnap] = useState(null);
   const [, setTick] = useState(0);  // 타이머·화면 갱신용
   const [muted, setMutedState] = useState(isMuted());
+  const [view, setView] = useState(loadView);  // 'quarter' | 'camera'
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const engine = new GameEngine({ lv: selectedLevel, video: videoRef.current, minimap: miniRef.current, onChange: setSnap });
     engineRef.current = engine;
+    engine.setVideo(viewRef.current === 'camera');
     engine.start();
     const timer = setInterval(() => setTick((n) => n + 1), 100);
     return () => { clearInterval(timer); engine.destroy(); };
   }, [selectedLevel]);
 
-  // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기
+  useEffect(() => {
+    engineRef.current?.setVideo(view === 'camera');
+    saveView(view);
+  }, [view]);
+
+  // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기, V = 쿼터뷰 ↔ 카메라
   useEffect(() => {
     const unlock = () => unlockAudio();
     const onKey = (e) => {
       unlock();
-      if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
-        setMuted(!isMuted()); setMutedState(isMuted());
-      }
+      if (e.repeat || e.target instanceof HTMLInputElement) return;  // 닉네임 입력 중
+      if (e.code === 'KeyM') { setMuted(!isMuted()); setMutedState(isMuted()); }
+      if (e.code === 'KeyV') setView((v) => (v === 'camera' ? 'quarter' : 'camera'));
     };
     addEventListener('pointerdown', unlock);
     addEventListener('keydown', onKey);
@@ -76,11 +85,12 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo}
-          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused'}
+          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused' || view === 'camera'}
         />
       )}
-      {/* ★ 기존 1인칭 영상 canvas: GameEngine이 필요로 해서 남겨두고 화면에서만 숨김 */}
-      <canvas ref={videoRef} className="pr-video" style={{ display: 'none' }} />
+      {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
+      <canvas ref={videoRef} className="pr-video" style={{ display: view === 'camera' ? 'block' : 'none' }} />
+      {view === 'camera' && !s?.hasVideo && <div className="pr-cam-wait">펌킨 카메라 연결 중…</div>}
       <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
 
       {/* 상단 중앙: 남은 시간 + 사탕 */}
@@ -90,6 +100,13 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           {(session?.candies ?? []).map((c) => <CandyIcon key={c.id} on={collected.has(c.id)} />)}
           <span className="pr-candy-n">{collected.size}/{total}</span>
         </div>
+        <button
+          type="button" className="pr-view"
+          onClick={(e) => { e.currentTarget.blur(); setView((v) => (v === 'camera' ? 'quarter' : 'camera')); }}
+          title="V 키로도 바꿀 수 있어요"
+        >
+          {view === 'camera' ? '🎥 카메라' : '🗺 쿼터뷰'} <kbd>V</kbd>
+        </button>
       </div>
       {game.s === 'run' && exitEnabled && <GateHint />}
 
@@ -129,6 +146,14 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       />
     </div>
   );
+}
+
+// 보기 선택은 화면(브라우저)마다 기억한다. 저장소를 못 쓰면 쿼터뷰로 시작
+function loadView() {
+  try { return localStorage.getItem('tob.view') === 'camera' ? 'camera' : 'quarter'; } catch { return 'quarter'; }
+}
+function saveView(view) {
+  try { localStorage.setItem('tob.view', view); } catch { /* 저장 안 됨 */ }
 }
 
 // 두근두근 소리: 가까울수록 빠르고 크게

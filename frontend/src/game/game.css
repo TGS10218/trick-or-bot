@@ -173,3 +173,10 @@
 .pr-boocam-head i { width: 9px; height: 9px; border-radius: 50%; background: #ff3b4e; animation: pr-rec 1s steps(2) infinite; }
 @keyframes pr-rec { 50% { opacity: .2; } }
 .pr-boocam-empty { position: absolute; inset: 30px 6px 6px; display: grid; place-items: center; color: #c9b6d2; font-size: 13px; }
+
+/* 보기 전환 (쿼터뷰 ↔ 펌킨 카메라) */
+.pr-view { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+           border: 1px solid rgba(255, 255, 255, .25); background: rgba(10, 6, 20, .6); color: #f1e6f7; font-size: 13px; font-weight: 700; }
+.pr-view:hover { border-color: #ffb36f; }
+.pr-view kbd { font: 700 11px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .15); }
+.pr-cam-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #c9b8d8; font-size: 18px; background: #000; }
