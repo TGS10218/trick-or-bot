@@ -120,6 +120,12 @@
     stage_offset_m: 0.0                    # 시작 자리에서 시작 방향으로 더 나와 서는 거리 [m]
     stage_reach_m: 0.35                    # 위치추정이 도크 앞 목표에서 이 거리[m] 안이고 방향도 맞으면 Nav2 이동 없이 바로 도킹한다(0이면 항상 이동)
     stage_reach_yaw_deg: 40.0              # 위 판단에서 허용하는 방향 차이 [도]
+    auto_initial_pose: true                # 위치추정(AMCL)이 위치를 못 가졌고 로봇이 도킹 상태가 아니면 레벨 YAML 시작 위치를 처음 위치로 자동으로 알린다
+                                           # (시작 위치 = 언도킹한 로봇이 서는 자리, 방향은 도크에서 멀어지는 쪽: Boo (-3.37, -1.61) +90°, Pumpkin (-0.70, 3.00) -90°).
+                                           # 이미 위치가 있으면 건드리지 않는다. 로봇이 시작 위치에 없을 때는 끄거나(false) RViz 2D Pose Estimate로 직접 찍을 것
+    initial_pose_wait_s: 5.0               # 시작 직후 이 시간[s] 동안 AMCL의 기존 위치를 기다린 뒤에도 없을 때만 알린다
+    initial_pose_retry_s: 1.0              # AMCL이 확인할 때까지 다시 알리는 간격 [s]
+    initial_pose_tol_m: 0.5                # AMCL 위치가 알린 위치와 이 거리 안이면 확인된 것으로 본다 [m]
     nav_tries: 3                           # 도크 앞 이동 실패 시 최대 시도 횟수
     dock_tries: 2                          # 도킹 실패 시 최대 시도 횟수
     retry_wait_s: 3.0                      # 실패 뒤 다시 시도하기까지 기다리는 시간 [s]
@@ -130,7 +136,9 @@
     robot_key: pumpkin
     safety_topic: /tob/pumpkin/safety
     require_safety: true
-    manage_nav2: true                      # Pumpkin은 평소 Nav2가 필요 없다: 복귀할 때만 이 로봇의 Nav2를 켜고, 도킹 단계에서 끈다
+    auto_initial_pose: true                # /robot1 블록 설명과 같다. 시작 위치는 레벨 YAML start_poses.pumpkin
+    manage_nav2: false                     # Pumpkin Nav2는 항상 켜 둔다(경량: ros2 launch tob_bringup pumpkin_nav2.launch.py, 보통 검출 담당 기기에서).
+                                           # true로 하면 복귀할 때만 이 노드가 Nav2를 켜고 도킹 단계에서 끈다(켜는 데 약 15초, 그동안 PC 부하가 오른다)
     nav2_ready_timeout_s: 90.0             # Nav2가 이 시간 안에 준비되지 않으면 이동 실패로 센다(준비 안 된 펌킨은 움직이지 않는다) [s]
     # nav2_params_file: ''                 # 비우면 tob_control/config/nav2.yaml. 위치추정(AMCL)은 따로 켜져 있어야 한다
 

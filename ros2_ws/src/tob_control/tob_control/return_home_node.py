@@ -33,6 +33,10 @@
 [왜 필요한가]
 다음 레벨이나 새 게임을 시작하려면 로봇이 도크에 돌아와 있어야 한다(초기화 자동화). 위 지침의
 "회차 종료 후 시작 위치 복귀"를 아래처럼 구현했다.
+[처음 위치(자동)]
+로봇이 도킹 상태가 아닌데 AMCL이 위치를 못 가졌으면(시작 후 initial_pose_wait_s 안에 amcl_pose가 안 옴) 레벨 YAML 시작 위치를
+<ns>/initialpose로 알리고, AMCL이 그 근처로 갱신될 때까지 다시 알린다. 이미 위치가 있으면 건드리지 않는다. 끄려면 auto_initial_pose:=false.
+
 [입력]
 - 복귀 요청: ① 게임이 끝남(/tob/game/state의 phase가 CLEARED·FAILED, auto_on_game_end가 참일 때)
   ② 명시적인 요청 서비스 <ns>/return_home(std_srvs/Trigger). 게임이 RUNNING·PAUSED이면 거절한다.
@@ -55,6 +59,9 @@ RESET(READY, round_id 빈 값)이나 새 round_id만으로는 취소하지 않�
 [실패 처리]
 이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(무한 재시도 없음). Nav2가 nav2_ready_timeout_s 안에 준비되지
 않으면 이동 실패로 세어, 준비되지 않은 로봇은 움직이지 않는다.
+복귀용 Nav2(켜 둔 것이든 manage_nav2로 켠 것이든)는 생명주기 관리자가 "모두 활성"이라고 답한 뒤에만 이동 목표를 보낸다(켜진 직후 보내면 거절되고 그 응답마저
+유실돼 노드가 영원히 기다린 적이 있다). 이동 목표의 수락·거절 응답이 goal_accept_timeout_s(10 s) 안에 안 오거나 이동이 nav_timeout_s를
+넘기면 목표를 버리고 실패로 세어 다시 시도한다.
 [주의]
 - Boo 컨트롤러를 require_game_state=false로 돌리는 시험 설정이면 게임이 끝나도 순찰을 계속하므로 이 노드와 충돌한다.
 - Nav2의 속도 명령은 velocity_gate를 거치지 않고 로봇으로 바로 나간다(Pumpkin의 복귀 때도 같다).
@@ -195,6 +202,13 @@ class DockSequence:
 
 
 
+def load_start_pose(path: str, robot_key: str) -> Tuple[float, float, float]:
+    """레벨 YAML의 시작 위치 (x, y, 방향[rad])를 읽는다. 언도킹한 로봇이 서는 자리이고 방향은 도크에서 멀어지는 쪽이다."""
+    with open(path, encoding='utf-8') as f:
+        pose = yaml.safe_load(f)['layout']['start_poses'][robot_key]
+    return float(pose['x']), float(pose['y']), float(pose['yaw_rad'])
+
+
 def load_stage_pose(path: str, robot_key: str, offset_m: float = 0.0) -> Tuple[float, float, float]:
     """레벨 YAML의 시작 위치에서 "도크 앞" 목표(x, y, 도크를 바라보는 방향[rad])를 계산한다.
 
@@ -240,6 +254,12 @@ class ReturnHomeNode(Node):
             'nav2_params_file': '',
             'nav2_launch_cmd': [''],     # 길이 2 이상이면 Nav2를 켜는 명령을 이 값으로 대신한다(시험용)
             'nav2_ready_timeout_s': 90.0,
+            'auto_initial_pose': True,       # 위치추정(AMCL)이 위치를 못 가진 채 로봇이 도킹 상태가 아니면 시작 위치를 처음 위치로 알린다
+            'initial_pose_xy_yaw': [0.0],    # 길이 3이면 레벨 YAML 시작 위치 대신 이 값을 쓴다
+            'initial_pose_wait_s': 5.0,      # 시작 직후 이 시간[s] 동안 AMCL의 기존 위치를 기다린 뒤에도 없을 때만 알린다
+            'initial_pose_retry_s': 1.0,     # AMCL이 확인할 때까지 다시 알리는 간격 [s]
+            'initial_pose_tol_m': 0.5,       # AMCL 위치가 알린 위치와 이 거리 안이면 확인된 것으로 본다 [m]
+            'goal_accept_timeout_s': 10.0,   # 이동 목표를 보낸 뒤 수락·거절 응답이 이 시간[s] 안에 안 오면 목표를 버리고 다시 보낸다(응답 유실 대비)
         }
         for name, value in defaults.items():
             self.declare_parameter(name, value)
@@ -253,6 +273,11 @@ class ReturnHomeNode(Node):
         self._need_safety = p('require_safety').value
         self._manage_nav2 = p('manage_nav2').value
         self._nav2_ready_timeout = p('nav2_ready_timeout_s').value
+        self._accept_timeout = p('goal_accept_timeout_s').value
+        self._auto_pose = bool(p('auto_initial_pose').value)
+        self._ip_wait = p('initial_pose_wait_s').value
+        self._ip_retry = p('initial_pose_retry_s').value
+        self._ip_tol = p('initial_pose_tol_m').value
         self._ns = self.get_namespace().strip('/')
 
         override = list(p('stage_xy_yaw').value)
@@ -267,6 +292,22 @@ class ReturnHomeNode(Node):
             except Exception as exc:   # 도크 앞 위치를 모르면 움직이지 않는다
                 problem = f'{level_path or "(경로 없음)"}: 시작 위치를 읽지 못했다 ({type(exc).__name__}: {exc})'
 
+        self._start_pose: Optional[Tuple[float, float, float]] = None   # 자동 처음 위치로 알릴 값
+        ov = list(p('initial_pose_xy_yaw').value)
+        if len(ov) >= 3:
+            self._start_pose = (ov[0], ov[1], ov[2])
+        else:
+            try:
+                self._start_pose = load_start_pose(p('level_path').value or os.environ.get('TOB_LEVEL_PATH', ''), p('robot_key').value)
+            except Exception:
+                self._start_pose = None    # 레벨 YAML을 못 읽으면 자동 처음 위치는 하지 않는다(도크 앞 위치 오류는 아래에서 따로 알린다)
+        self._ip_born = self.get_clock().now()   # 노드를 켠 시각(기존 위치를 기다리는 기준)
+        self._ip_first = None                    # 처음 위치를 처음 알린 시각
+        self._ip_last = None
+        self._ip_done = False                    # AMCL이 요청한 위치로 갱신을 확인했는가
+        self._ip_warn = None
+        self._amcl_stamp = None                  # 마지막으로 받은 amcl_pose의 시각
+        self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', LATCH_QOS)
         self._seq = DockSequence(int(p('nav_tries').value), int(p('dock_tries').value))
         self._nav = Nav2Client(self, p('nav2_action').value, p('frame_id').value, self._on_nav_result)
         self._dock_client = ActionClient(self, Dock, p('dock_action').value)
@@ -290,6 +331,9 @@ class ReturnHomeNode(Node):
         self._nav_sent = None
         self._nav_timed_out = False
         self._nav_wait_since = None                   # Nav2 서버가 준비되기를 기다리기 시작한 시각
+        self._active_client = self.create_client(Trigger, 'lifecycle_manager_navigation/is_active')
+        self._active_future = None                    # 켠 Nav2의 생명주기 관리자에게 보낸 "모두 활성인가" 질의
+        self._nav2_ok = False                         # 관리자가 "모두 활성"이라고 답했는가
         self._dock_handle = None
         self._dock_token = 0
         self._dock_sent = None
@@ -326,6 +370,7 @@ class ReturnHomeNode(Node):
 
     def _on_pose(self, msg: PoseWithCovarianceStamped) -> None:
         self._pose_seen = True
+        self._amcl_stamp = rclpy.time.Time.from_msg(msg.header.stamp)
         q = msg.pose.pose.orientation
         self._pose = (msg.pose.pose.position.x, msg.pose.pose.position.y, 2.0 * math.atan2(q.z, q.w))
 
@@ -380,6 +425,7 @@ class ReturnHomeNode(Node):
     def _tick(self) -> None:
         now = self.get_clock().now()
         self._poll_nav2_process(now)
+        self._auto_pose_tick(now)
         round_id = self._game.round_id if self._game is not None else None
         new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
         if round_id is not None:
@@ -422,6 +468,7 @@ class ReturnHomeNode(Node):
                     '이동하지 않고 바로 도킹한다')
                 self._seq.start(skip_nav=True)
             else:
+                self._nav2_ok, self._active_future = False, None   # 복귀마다 Nav2 활성 여부를 다시 확인한다(켜 둔 Nav2가 중간에 다시 켜졌을 수 있다)
                 self._seq.start()
                 self._start_nav2()
         if self._seq.phase != DockPhase.NAV and self._proc is not None and self._proc_stop_at is None:
@@ -440,7 +487,7 @@ class ReturnHomeNode(Node):
     def _do(self, now) -> None:
         """미뤄 둔 행동을 보낸다. 서버가 준비되지 않았으면 미룬다. Nav2가 너무 오래 안 켜지면 이동 실패로 센다."""
         if self._todo == DockAct.SEND_NAV:
-            if not self._nav.server_ready():
+            if not (self._nav2_active() and self._nav.server_ready()):
                 if self._nav_wait_since is None:
                     self._nav_wait_since = now
                 elif (now - self._nav_wait_since).nanoseconds / 1e9 > self._nav2_ready_timeout:
@@ -471,13 +518,100 @@ class ReturnHomeNode(Node):
             future.add_done_callback(lambda f, t=token: self._on_dock_response(t, f))
         self._todo = DockAct.NONE
 
+    def _auto_pose_tick(self, now) -> None:
+        """AMCL이 위치를 못 가진 채로 로봇이 도킹 상태가 아니면 시작 위치를 처음 위치로 알리고, AMCL이 그 근처로 갱신될 때까지
+        initial_pose_retry_s마다 다시 알린다(RViz의 2D Pose Estimate를 손으로 찍는 것과 같은 값·불확실도).
+
+        이미 위치가 있으면(시작 직후 initial_pose_wait_s 안에 amcl_pose가 오면) 아무것도 하지 않는다. 도킹 중이면 시작 위치가 아니라서 하지 않는다.
+        시작 위치는 레벨 YAML start_poses(언도킹한 로봇이 서는 자리, 방향은 도크에서 멀어지는 쪽)다. 로봇이 그 자리에 있을 때만 맞다.
+        """
+        if not self._auto_pose or self._ip_done or self._start_pose is None:
+            return
+        if self._ip_first is None:
+            if self._pose_seen:
+                self._ip_done = True          # 이미 위치가 있다(다른 곳에서 알렸거나 이전 위치가 남아 있다): 건드리지 않는다
+                return
+            if (now - self._ip_born).nanoseconds / 1e9 < self._ip_wait:
+                return
+            if self._docked is True:
+                return                        # 도크 위에서는 시작 위치가 아니다: 언도킹할 때까지 기다린다
+        else:
+            # 처음 위치를 알린 뒤: 그 뒤에 나온 AMCL 위치가 요청 근처이면 끝
+            if self._amcl_stamp is not None and self._amcl_stamp >= self._ip_first and self._pose is not None:
+                err = math.hypot(self._pose[0] - self._start_pose[0], self._pose[1] - self._start_pose[1])
+                if err <= self._ip_tol:
+                    self._ip_done = True
+                    self.get_logger().info(
+                        f'처음 위치 확인: AMCL ({self._pose[0]:.2f}, {self._pose[1]:.2f}), 요청과 {err:.2f} m 차이')
+                    return
+            if (now - self._ip_last).nanoseconds / 1e9 < self._ip_retry:
+                return
+            if self._ip_warn is None or (now - self._ip_warn).nanoseconds / 1e9 >= 30.0:
+                self._ip_warn = now
+                waited = (now - self._ip_first).nanoseconds / 1e9
+                if waited >= 30.0:
+                    self.get_logger().warn(
+                        f'처음 위치를 {waited:.0f} s째 알리고 있으나 AMCL이 아직 확인하지 않았다. 위치추정이 켜져 있는지, '
+                        '로봇이 시작 위치에 있는지 확인할 것(RViz 2D Pose Estimate로 직접 찍어도 된다)')
+        x, y, yaw = self._start_pose
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self._frame_id()
+        msg.header.stamp = now.to_msg()
+        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        msg.pose.covariance[0] = 0.25
+        msg.pose.covariance[7] = 0.25
+        msg.pose.covariance[35] = 0.0685
+        self._pose_pub.publish(msg)
+        if self._ip_first is None:
+            self._ip_first = now
+            self.get_logger().info(
+                f'AMCL에 위치가 없어 시작 위치를 처음 위치로 알린다: ({x:.2f}, {y:.2f}), 방향 {math.degrees(yaw):.0f}° '
+                '(로봇이 이 자리에 있어야 한다. 아니면 RViz 2D Pose Estimate로 직접 찍을 것)')
+        self._ip_last = now
+
+    def _frame_id(self) -> str:
+        return self.get_parameter('frame_id').value
+
+    def _nav2_active(self) -> bool:
+        """복귀용으로 켠 Nav2(manage_nav2)의 생명주기 관리자가 "모두 활성"이라고 답했는가. 켜진 직후(서버는 보이지만 아직 비활성)에
+        목표를 보내면 거절되고 그 응답마저 유실돼 노드가 영원히 기다린다(2026-10-12 실측). 관리하지 않는 Nav2는 항상 참."""
+        if self._nav2_ok:
+            return True
+        if not self._manage_nav2 and self._active_future is None and not self._active_client.service_is_ready():
+            return True     # 항상 켜 둔 Nav2에 생명주기 관리자 서비스가 안 보이면 확인하지 않고 서버 준비 여부만 본다
+        if self._active_future is not None:
+            if not self._active_future.done():
+                return False
+            try:
+                self._nav2_ok = bool(self._active_future.result().success)
+            except Exception:
+                self._nav2_ok = False
+            self._active_future = None
+            if self._nav2_ok:
+                self.get_logger().info('이 로봇의 Nav2가 모두 활성이다: 이동 목표를 보낸다')
+            return self._nav2_ok
+        if self._active_client.service_is_ready():
+            self._active_future = self._active_client.call_async(Trigger.Request())
+        return False
+
     def _check_timeouts(self, now) -> None:
-        """이동이나 도킹이 너무 오래 걸리면 취소해 실패로 센다."""
-        if self._seq.phase == DockPhase.NAV and self._nav.busy and self._nav_sent is not None \
-                and (now - self._nav_sent).nanoseconds / 1e9 > self._nav_timeout:
-            self.get_logger().warn(f'도크 앞 이동이 {self._nav_timeout:.0f} s 안에 안 끝나 취소한다')
-            self._nav_timed_out = True
-            self._nav.cancel()
+        """이동이나 도킹이 너무 오래 걸리면 목표를 버리고 실패로 센다(재시도는 DockSequence가 횟수를 센다)."""
+        if self._seq.phase == DockPhase.NAV and self._nav.busy and self._nav_sent is not None:
+            waited = (now - self._nav_sent).nanoseconds / 1e9
+            why = ''
+            if self._nav.state == Nav2State.PENDING and waited > self._accept_timeout:
+                why = (f'이동 목표의 수락·거절 응답이 {self._accept_timeout:.0f} s 안에 오지 않았다'
+                       '(Nav2가 막 켜졌거나 응답이 유실됐다). 목표를 버리고 다시 보낸다')
+            elif waited > self._nav_timeout:
+                why = f'도크 앞 이동이 {self._nav_timeout:.0f} s 안에 안 끝나 취소한다'
+            if why:
+                self.get_logger().warn(why)
+                self._nav.abandon()       # 취소 응답을 기다리지 않고 버린다(응답이 안 오면 같은 경고가 계속 반복되던 문제)
+                self._nav_sent = None
+                self._seq.on_nav_result(False)
+                self._not_before = now + Duration(seconds=self._retry_wait)
         if self._seq.phase == DockPhase.DOCK and self._dock_sent is not None \
                 and (now - self._dock_sent).nanoseconds / 1e9 > self._dock_timeout:
             self.get_logger().warn(f'도킹이 {self._dock_timeout:.0f} s 안에 안 끝나 취소한다')
@@ -554,6 +688,7 @@ class ReturnHomeNode(Node):
     def _start_nav2(self) -> None:
         if not self._manage_nav2 or self._proc is not None:
             return
+        self._nav2_ok, self._active_future = False, None
         params = self.get_parameter('nav2_params_file').value or os.path.join(
             get_package_share_directory('tob_control'), 'config', 'nav2.yaml')
         cmd = ['ros2', 'launch', 'turtlebot4_navigation', 'nav2.launch.py',
