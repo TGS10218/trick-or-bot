@@ -338,16 +338,24 @@ class MockBridge(Bridge):
         return self._patrol_pose()
 
     def _patrol_pose(self):
-        """mock 부우 순찰: 순찰선 두 점을 일정 속도로 왕복한다."""
-        if len(self._patrol) < 2:
+        """mock 부우 순찰. 점이 2개면 두 점을 왕복하고, 3개 이상이면 순서대로 돌다가 마지막 점에서 첫 점으로 돌아간다 (실물 Boo FSM 규칙과 같다)."""
+        pts = self._patrol
+        if len(pts) < 2:
             return None
-        (ax, ay), (bx, by) = self._patrol[:2]
-        length = math.hypot(bx - ax, by - ay)
-        s = (time.monotonic() - self._t_start) * self._boo_speed % (2 * length)
-        forward = s <= length
-        f = (s if forward else 2 * length - s) / length
-        yaw = math.atan2(by - ay, bx - ax) + (0.0 if forward else math.pi)
-        return ax + f * (bx - ax), ay + f * (by - ay), math.atan2(math.sin(yaw), math.cos(yaw))
+        legs = [(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]   # 2점이면 A→B, B→A 두 구간
+        lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in legs]
+        total = sum(lengths)
+        if total == 0:
+            return None
+        s = (time.monotonic() - self._t_start) * self._boo_speed % total
+        for ((ax, ay), (bx, by)), length in zip(legs, lengths):
+            if length == 0:
+                continue
+            if s <= length:
+                f = s / length
+                return ax + f * (bx - ax), ay + f * (by - ay), math.atan2(by - ay, bx - ax)
+            s -= length
+        return pts[0][0], pts[0][1], 0.0
 
     # ---- 가짜 카메라 ----
     def _camera_pose(self, x: float, y: float, yaw: float) -> Pose7:

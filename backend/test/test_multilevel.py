@@ -39,9 +39,14 @@ def test_repository_levels_share_one_layout_and_all_rules(monkeypatch):
     configs = levels.load_levels()
     assert set(configs) == {1, 2, 3, 4, 5}
     base = configs[1]
+
+    def rules_except_time(config):
+        return {k: v for k, v in config['_common_level']['rules'].items() if k != 'time_limit_s'}
+
     for lv, config in configs.items():
-        assert config['lv'] == lv and config['time_limit_s'] == 240
-        assert config['_common_level']['rules'] == base['_common_level']['rules']
+        # 레벨 2만 제한시간이 3분 30초다. 나머지 규칙은 모든 레벨이 같다.
+        assert config['lv'] == lv and config['time_limit_s'] == (210 if lv == 2 else 240)
+        assert rules_except_time(config) == rules_except_time(base)
         assert config['_common_level']['layout'] == base['_common_level']['layout']
         assert config['map'] == base['map']
     assert configs[2]['name'] == '둘레길'
