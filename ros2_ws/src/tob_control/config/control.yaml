@@ -82,6 +82,7 @@
       capture_creep_step_m: 0.01     # 접근 보정 한 번에 줄이는 정지 거리 [m]. 잡힘 구간(0.63~0.70 m)이 좁아 작게 둔다
       capture_report_s: 1.0          # 추격 중 [잡힘 감시] 로그를 남기는 간격 [s]
       capture_hit_grace_s: 1.5       # 조건을 채운 뒤 이 시간[s] 안에 HIT가 안 오면 [HIT 없음] 경고를 남긴다
+      round_confirm_msgs: 3          # 새 round_id를 이 횟수만큼 연속으로 받아야 라운드 변경으로 본다(발행자가 둘이라 값이 번갈아 와도 초기화가 반복되지 않게)
 
 # 펌킨 조작 연동 (tob_control/pumpkin_controller_node.py)
 # 실행: ros2 run tob_control pumpkin_controller --ros-args --params-file <이 파일>

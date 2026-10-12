@@ -81,6 +81,9 @@ class BooControllerNode(Node):
         self._creep_step = p('capture_creep_step_m').value
         self._report_s = p('capture_report_s').value
         self._hit_grace = p('capture_hit_grace_s').value
+        self._round_confirm = max(1, int(p('round_confirm_msgs').value))   # 새 round_id를 이 횟수만큼 연속으로 받아야 라운드 변경으로 인정
+        self._round_cand, self._round_cand_n = None, 0                     # 아직 확정하지 못한 새 round_id와 연속 수신 횟수
+        self._round_flap_warned = False                                    # 번갈아 들어오는 round_id 경고를 이미 했는가
 
         # 순찰 지점은 [x1, y1, x2, y2, ...] 한 줄로 받으므로 (x, y) 쌍으로 묶는다.
         xy = list(p('patrol_points_xy').value)
@@ -195,6 +198,7 @@ class BooControllerNode(Node):
             'capture_creep_step_m': 0.01,
             'capture_report_s': 1.0,
             'capture_hit_grace_s': 1.5,
+            'round_confirm_msgs': 3,
         }
         for name, value in defaults.items():
             self.declare_parameter(name, value)
@@ -206,7 +210,26 @@ class BooControllerNode(Node):
 
     def _on_game(self, msg: GameState) -> None:
         if self._round_id is not None and msg.round_id != self._round_id:
+            # 같은 새 round_id가 연속으로 와야 라운드 변경으로 본다. 게임 관리 노드와 손으로 낸 topic pub처럼
+            # 발행자가 둘이라 서로 다른 round_id가 번갈아 들어오면 연속이 끊겨 초기화하지 않는다
+            # (2026-10-11 실물 시험: 0.1초마다 528번 초기화되어 Boo가 삐걱거렸다).
+            if msg.round_id == self._round_cand:
+                self._round_cand_n += 1
+            else:
+                self._round_cand, self._round_cand_n = msg.round_id, 1
+            if self._round_cand_n < self._round_confirm:
+                self._game, self._game_rx = msg, self.get_clock().now()
+                return
+            self._round_cand, self._round_cand_n = None, 0
             self._reset_for_new_round(msg.round_id)
+        else:
+            if self._round_cand is not None and not self._round_flap_warned:
+                # 새 값이 확정되기 전에 현재 round_id가 다시 왔다 = 두 값이 번갈아 들어온다
+                self._round_flap_warned = True
+                self.get_logger().warn(
+                    '/tob/game/state에 서로 다른 round_id가 번갈아 들어온다: 발행자가 둘 이상이다'
+                    '(게임 관리 노드가 켜져 있는데 손으로 topic pub을 한 것은 아닌지 확인할 것). 확정되기 전에는 초기화하지 않는다')
+            self._round_cand, self._round_cand_n = None, 0
         self._round_id = msg.round_id
         self._game, self._game_rx = msg, self.get_clock().now()
 
