@@ -301,18 +301,18 @@ function Keys({ mask }) {
   return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
 }
 
-// 부우의 눈: 의심 게이지가 차는 동안(suspect) 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
-// 추격(chase)이 되면 바로 숨기고, 순찰·수색으로 풀리면 잠깐 뒤에 숨긴다.
+// 부우의 눈: 의심 게이지가 차는 동안(suspect)과 추격(chase) 중에 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
+// 수색·순찰로 풀리면 잠깐 뒤에 숨긴다.
 // 들킨 순간 첫 프레임을 기다리지 않게 게임 중에는 영상을 계속 받고 창만 보였다 숨긴다.
 function BooCam({ running, bs, det }) {
   const canvasRef = useRef(null);
   const detRef = useRef(det);
   detRef.current = det;
-  const want = running && bs === 'suspect';
+  const want = running && (bs === 'suspect' || bs === 'chase');
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (want) { setShown(true); return undefined; }
-    if (bs === 'chase' || !running) { setShown(false); return undefined; }
+    if (!running) { setShown(false); return undefined; }
     const t = setTimeout(() => setShown(false), 700);
     return () => clearTimeout(t);
   }, [want, bs, running]);

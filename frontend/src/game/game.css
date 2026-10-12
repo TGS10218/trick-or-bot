@@ -162,7 +162,7 @@
 .pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
                 text-shadow: 0 0 30px rgba(255,140,0,.7); }
 
-/* 부우의 눈: 의심받는 동안 오른쪽 아래(WASD 표시 위)에 부우 카메라 원본 영상 */
+/* 부우의 눈: 의심·추격 중에 오른쪽 아래(WASD 표시 위)에 부우 카메라 원본 영상 */
 .pr-boocam { position: absolute; right: 14px; bottom: 92px; width: 260px; padding: 6px; border-radius: 10px;
              background: rgba(20, 8, 24, .88); border: 2px solid rgba(255, 59, 78, .8);
              box-shadow: 0 0 22px rgba(255, 59, 78, .35); opacity: 0; pointer-events: none;
