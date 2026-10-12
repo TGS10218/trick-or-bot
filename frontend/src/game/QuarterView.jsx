@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { unpackOcc } from './geometry.js';
 import { toWorld, yawToRotY } from './quarterProjection.js';
 import './game.css';
@@ -18,9 +19,11 @@ const FLASH_ANGLE = 60;                               // 손전등 중심각 (�
 const FLASH_POWER = 30;                                // 손전등 밝기
 const FLASH_RANGE = 50;                                // 손전등 빛이 닿는 최대 거리 (m)
 
-// 사탕 크기·높이
-const CANDY_SCALE = 0.6;                              // 사탕 길이 약 0.32m → 0.19m
-const CANDY_Y = 0.08;                                 // 사탕이 떠 있는 높이 (m)
+// 사탕 = 봉제 사탕 3D 모델 파일 (frontend/public/assets/models/plush_candy.glb)
+//   모델 안에 사탕 본체(Candy), 별 장식(Magic_accents_optional), 바닥 금빛 고리·반짝임(GroundSparkleEffect)이 들어 있다
+const CANDY_URL = '/assets/models/plush_candy.glb';
+const CANDY_MODEL_SCALE = 0.05;                       // 모델 단위 → m. 사탕 길이 약 0.2m
+const CANDY_FLOAT_Y = 1.05;                           // 모델 안에서 사탕이 떠 있는 기본 높이 (모델 단위)
 
 // 서버가 알려준 상태(collected, gate)를 그대로 그림
 export default function QuarterView({ session, pose, boo, collected, gate, gateProgress }) {
@@ -71,21 +74,26 @@ export default function QuarterView({ session, pose, boo, collected, gate, gateP
     floor.receiveShadow = true;                           // 바닥에 빛과 그림자가 맺힘
     scene.add(floor);
 
-    // 사탕 = 줄무늬 사탕 3D 모델 + 바닥의 빛나는 링(사탕을 비추는 조명 포함). id별로 보관해서 먹은 사탕만 숨긴다
+    // 사탕: 자리마다 빈 그룹을 먼저 놓고, 모델 파일을 한 번 불러와 복제해 넣는다. id별로 보관해서 먹은 사탕만 숨긴다
     const candies = new Map();
-    const candyGlows = new Map();
     for (const cd of session.candies) {
-      const candy = createCandyModel();
-      candy.scale.setScalar(CANDY_SCALE);
-      candy.position.copy(toWorld(cd.x, cd.y, CANDY_Y));
-      scene.add(candy);
-      candies.set(cd.id, candy);
-
-      const glow = createCandyGlow();
-      glow.position.copy(toWorld(cd.x, cd.y, 0));
-      scene.add(glow);
-      candyGlows.set(cd.id, glow);
+      const holder = new THREE.Group();
+      holder.position.copy(toWorld(cd.x, cd.y, 0));    // 모델의 바닥 효과가 바닥(높이 0)에 맞게
+      holder.userData.float = [];                      // 둥실거릴 부분 (사탕 본체·별 장식)
+      scene.add(holder);
+      candies.set(cd.id, holder);
     }
+    let disposed = false;
+    new GLTFLoader().load(CANDY_URL, (gltf) => {
+      if (disposed) return;                            // 불러오는 사이 화면을 떠났으면 무시
+      for (const holder of candies.values()) {
+        const model = gltf.scene.clone(true);
+        model.scale.setScalar(CANDY_MODEL_SCALE);
+        holder.userData.float = ['Candy', 'Magic_accents_optional']
+          .map((name) => model.getObjectByName(name)).filter(Boolean);
+        holder.add(model);
+      }
+    }, undefined, (err) => console.error('사탕 모델을 불러오지 못했습니다', err));
 
     // 탈출문: 기둥 2개 + 위쪽 막대 + 경첩으로 열리는 문짝. yaw = 문이 바라보는 방향(문 앞 구역 쪽)
     const g = session.gate;
@@ -116,7 +124,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, gateP
     pumpkin.visible = false;
     booModel.visible = false;
     scene.add(pumpkin, booModel);
-    const models = { pumpkin, boo: booModel, candies, candyGlows, zone, zoneFill, doorOpen: 0, doorTarget: 0 };
+    const models = { pumpkin, boo: booModel, candies, zone, zoneFill, doorOpen: 0, doorTarget: 0 };
     modelsRef.current = models;
 
     // 3. 카메라: 호박 위치가 오기 전에는 지도 전체를 보여줌
@@ -164,9 +172,12 @@ export default function QuarterView({ session, pose, boo, collected, gate, gateP
       doorPivot.rotation.y = (Math.PI / 2) * models.doorOpen;
       door.material.emissive.setRGB(0.9 * models.doorOpen, 0.45 * models.doorOpen, 0);
 
-      // 사탕: 살짝 위아래로 둥실 (작아진 크기에 맞춰 폭도 줄임)
+      // 사탕: 본체와 별 장식만 살짝 위아래로 둥실 (바닥 고리는 그대로)
       let i = 0;
-      for (const c of candies.values()) c.position.y = CANDY_Y + 0.012 * Math.sin(now / 400 + i++ * 2);
+      for (const holder of candies.values()) {
+        const y = CANDY_FLOAT_Y + 0.25 * Math.sin(now / 400 + i++ * 2);   // 0.25 × 0.05 = 약 1.2cm
+        for (const node of holder.userData.float) node.position.y = y;
+      }
 
       renderer.render(scene, camera);
       id = requestAnimationFrame(loop);
@@ -175,6 +186,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, gateP
 
     // 화면을 떠날 때 정리
     return () => {
+      disposed = true;
       modelsRef.current = null;
       cancelAnimationFrame(id);
       window.removeEventListener('resize', resize);
@@ -195,8 +207,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, gateP
     place(md.boo, boo);
 
     const got = new Set(collected ?? []);                                      // 서버가 판정한 먹은 사탕
-    for (const [cid, mesh] of md.candies) mesh.visible = !got.has(cid);
-    for (const [cid, glow] of md.candyGlows) glow.visible = !got.has(cid);    // 사탕 먹으면 링도 사라짐
+    for (const [cid, holder] of md.candies) holder.visible = !got.has(cid);   // 바닥 효과까지 같이 사라짐
     const opened = gate?.op != null;                                           // 서버가 판정한 문 열림
     md.doorTarget = opened ? 1 : 0;
     const allCollected = md.candies.size > 0 && got.size >= md.candies.size;
@@ -485,136 +496,5 @@ function createBooModel() {
   glow.position.y = 0.22;                    // 몸통 가운데쯤
 
   g.add(ghost, hand, flashBody, lens, flash, flash.target, glow);   // 손전등 쥔 손은 손전등 위치 그대로
-  return g;
-}
-
-// 사탕: 주황·크림 줄무늬 타원 몸통 + 양쪽 보라색 포장지. 긴 쪽이 X축
-const CANDY_ORANGE = '#f27a1a', CANDY_CREAM = '#f9dc92';
-const WRAP_OUT = 0xc79be6, WRAP_IN = 0x7a2f93, KNOT = 0x6c2685;
-
-let stripeTex = null;
-function candyStripes() {
-  if (stripeTex) return stripeTex;
-  const c = document.createElement('canvas');
-  c.width = 256; c.height = 128;
-  const g = c.getContext('2d');
-  g.fillStyle = CANDY_CREAM;
-  g.fillRect(0, 0, 256, 128);
-  g.fillStyle = CANDY_ORANGE;
-  // 비스듬한 줄 4개: 둥근 몸통을 돌아가며 나선 무늬가 된다
-  for (let k = -1; k < 5; k++) {
-    const x = k * 64;
-    g.beginPath();
-    g.moveTo(x, 0); g.lineTo(x + 32, 0); g.lineTo(x + 32 + 64, 128); g.lineTo(x + 64, 128);
-    g.closePath(); g.fill();
-  }
-  // 줄무늬 경계를 따라 바느질 자국 + 펠트 잔털 무늬를 곱해서 천 느낌
-  g.strokeStyle = 'rgba(150, 70, 10, 0.8)';
-  g.lineWidth = 2;
-  g.setLineDash([5, 4]);
-  for (let k = -1; k < 5; k++) {
-    for (const off of [0, 32]) {
-      const x = k * 64 + off;
-      g.beginPath(); g.moveTo(x, 0); g.lineTo(x + 64, 128); g.stroke();
-    }
-  }
-  g.setLineDash([]);
-  g.globalCompositeOperation = 'multiply';
-  g.drawImage(FIBER.image, 0, 0, 256, 128);
-  g.globalCompositeOperation = 'source-over';
-  stripeTex = new THREE.CanvasTexture(c);
-  stripeTex.colorSpace = THREE.SRGBColorSpace;
-  return stripeTex;
-}
-
-// 포장지 한쪽: 꼭짓점이 몸통 쪽, 넓은 입구는 바깥쪽. 입구 가장자리를 물결 모양으로 주름 잡는다
-function candyWrapper(side) {
-  const h = 0.055, r = 0.08;
-  const geo = new THREE.ConeGeometry(r, h, 48, 6, true);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-    const t = (h / 2 - y) / h;                      // 0 = 꼭짓점, 1 = 입구
-    const a = Math.atan2(z, x);
-    const k = 1 + 0.16 * t * t * Math.sin(5 * a);   // 입구로 갈수록 크게 주름
-    pos.setXYZ(i, x * k, y + 0.01 * t * t * Math.cos(5 * a), z * k);
-  }
-  geo.computeVertexNormals();
-  const outer = new THREE.Mesh(geo, felt(WRAP_OUT, { side: THREE.FrontSide }));
-  const inner = new THREE.Mesh(geo, felt(WRAP_IN, { side: THREE.BackSide }));
-  const w = new THREE.Group();
-  w.add(outer, inner);
-  w.rotation.z = side > 0 ? Math.PI / 2 : -Math.PI / 2;   // 원뿔 꼭짓점(+Y)이 몸통 쪽을 보게
-  w.position.x = side * (0.088 + h / 2);
-  outer.castShadow = true;
-  return w;
-}
-
-function createCandyModel() {
-  const g = new THREE.Group();
-  const bodyGeo = new THREE.SphereGeometry(0.06, 96, 48);
-  // 줄무늬(바느질 자리)마다 볼록볼록: 바느질 선 = 오목, 줄 가운데 = 볼록 (호박과 같은 방식)
-  const bp = bodyGeo.attributes.position, buv = bodyGeo.attributes.uv;
-  for (let i = 0; i < bp.count; i++) {
-    const x = bp.getX(i), y = bp.getY(i), z = bp.getZ(i);
-    const s = (256 * buv.getX(i) - 64 * (1 - buv.getY(i))) / 32;   // 텍스처 줄무늬 좌표: 정수 = 바느질 선
-    const lobe = Math.pow(Math.abs(Math.sin(Math.PI * s)), 0.6);    // 바느질 선 = 0, 줄 가운데 = 1
-    const k = 0.86 + 0.14 * lobe + 0.14 * (1 - lobe) * (y / 0.06) ** 2;   // 양 끝(매듭 쪽)으로 갈수록 얕게
-    bp.setXYZ(i, x * k, y, z * k);
-  }
-  bodyGeo.computeVertexNormals();
-  bodyGeo.rotateZ(Math.PI / 2);                     // 극을 X축 양끝으로 → 줄무늬가 긴 축을 감고 돈다
-  const body = new THREE.Mesh(bodyGeo, felt(0xffffff, {
-    map: candyStripes(),                            // 줄무늬 + 바느질 + 잔털 (색은 텍스처가 정함)
-    sheenColor: new THREE.Color(0xffb070), sheenRoughness: 0.9,   // 흰 반사광이면 색이 바래 보여서 주황빛으로
-    emissive: 0xff8a2a, emissiveIntensity: 0.12,   // 어두운 맵에서도 보이게 살짝 발광
-  }));
-  body.scale.set(1.35, 1, 1);                       // 달걀처럼 길쭉하게
-  body.castShadow = true;
-
-  // 몸통 양끝을 묶은 매듭
-  const knotMat = felt(KNOT);
-  const knotGeo = new THREE.CylinderGeometry(0.018, 0.022, 0.03, 20);
-  knotGeo.rotateZ(Math.PI / 2);
-  const knotL = new THREE.Mesh(knotGeo, knotMat), knotR = new THREE.Mesh(knotGeo, knotMat);
-  knotL.position.x = -0.08; knotR.position.x = 0.08;
-
-  g.add(body, knotL, knotR, candyWrapper(1), candyWrapper(-1));
-  return g;
-}
-
-// 사탕 밑 바닥 빛 링: 안쪽은 비고 테두리만 밝게 빛나는 고리 (가장자리는 부드럽게 번짐)
-let ringTex = null;
-function candyRingTexture() {
-  if (ringTex) return ringTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 256;
-  const g = c.getContext('2d');
-  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
-  grad.addColorStop(0.00, 'rgba(255, 200, 60, 0.10)');   // 링 안쪽은 아주 옅게
-  grad.addColorStop(0.50, 'rgba(255, 200, 60, 0.12)');
-  grad.addColorStop(0.66, 'rgba(255, 215, 90, 0.75)');   // 링 안쪽 번짐
-  grad.addColorStop(0.74, 'rgba(255, 245, 190, 1.00)');  // 링 가장 밝은 선
-  grad.addColorStop(0.82, 'rgba(255, 200, 60, 0.55)');   // 링 바깥 번짐
-  grad.addColorStop(1.00, 'rgba(255, 170, 0, 0.00)');
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 256, 256);
-  ringTex = new THREE.CanvasTexture(c);
-  ringTex.colorSpace = THREE.SRGBColorSpace;
-  return ringTex;
-}
-
-// 바닥 링 + 사탕을 위에서 비추는 노란 조명. 한 그룹이라 visible 하나로 같이 숨겨진다
-function createCandyGlow() {
-  const g = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.3), new THREE.MeshBasicMaterial({
-    map: candyRingTexture(), transparent: true, depthWrite: false,
-    blending: THREE.AdditiveBlending,               // 바닥 위에 빛이 더해지는 느낌
-  }));
-  ring.rotation.x = -Math.PI / 2;                   // 바닥에 눕힘
-  ring.position.y = 0.005;                          // 바닥보다 살짝 위 (겹쳐 깜빡이지 않게)
-  const light = new THREE.PointLight(0xffc857, 0.12, 0.3, 1.5);   // 색, 밝기, 닿는 거리(m), 감쇠
-  light.position.y = 0.22;                          // 사탕(0.08m) 위에서 비춤
-  g.add(ring, light);
   return g;
 }
