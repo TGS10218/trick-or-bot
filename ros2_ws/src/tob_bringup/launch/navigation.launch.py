@@ -7,17 +7,32 @@ control_params(tob_control/config/control.yaml).
 - turtlebot4_navigation의 nav2.launch.py (플래너·컨트롤러·속도 평활기·충돌 감시)
 - boo_controller_node (FSM 결정을 Nav2 목표로 실행)
 - return_home_node (return_home:=true일 때만. 게임 종료 뒤 도크 앞 이동·도킹. 기본은 꺼짐)
+[통신 환경]
+이 launch가 켜는 모든 프로세스는 ROS_SUPER_CLIENT=False로 실행한다. 터미널이 /etc/turtlebot4_discovery/setup.bash의 기본값(True)을 그대로 쓰면
+Nav2 생명주기 전환의 응답이 유실돼 bt_navigator가 활성이 안 되고 목표가 "Action server is inactive"로 계속 거절된다
+(2026-10-12 실측, 지난 프로젝트 트러블슈팅과 같은 증상). 일반 노드는 False, 목록 확인·rosbag 터미널만 True가 팀 규칙(SR-006)이다.
 [범위]
 위치추정(AMCL, map_server)은 localization.launch.py가 맡으므로 여기서 실행하지 않는다.
 """
 
+import os
+
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.actions import (DeclareLaunchArgument, IncludeLaunchDescription, LogInfo, OpaqueFunction,
+                            SetEnvironmentVariable)
 from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+
+
+def _super_client_guard(context):
+    """터미널이 ROS_SUPER_CLIENT=True여도 이 launch의 프로세스는 False로 실행한다(위 [통신 환경] 참고)."""
+    msgs = []
+    if os.environ.get('ROS_SUPER_CLIENT', '').lower() == 'true':
+        msgs.append(LogInfo(msg='[tob] 터미널이 ROS_SUPER_CLIENT=True라서 이 launch의 노드는 False로 바꿔 실행한다 (Nav2가 활성이 안 되는 문제 예방)'))
+    return msgs
 
 
 def generate_launch_description():
@@ -55,6 +70,8 @@ def generate_launch_description():
         output='screen')
 
     return LaunchDescription([
+        OpaqueFunction(function=_super_client_guard),       # 값을 바꾸기 전에 원래 값을 보고 안내한다
+        SetEnvironmentVariable('ROS_SUPER_CLIENT', 'False'),
         DeclareLaunchArgument('namespace', default_value='robot1',
                               description='Boo 로봇 네임스페이스'),
         DeclareLaunchArgument('use_sim_time', default_value='false',
