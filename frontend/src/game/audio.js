@@ -81,6 +81,7 @@ let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M
 let bgmVolume = null;   // 배경음 전체 볼륨 (대사가 나오는 동안 줄인다)
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호 (1부터)
+const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
 let voiceSrc = null;    // 지금 나오는 목소리 (목소리는 한 번에 하나만)
 const gameSounds = new Set();  // 지금 나오는 게임 중 효과음·목소리
 
@@ -134,7 +135,12 @@ export async function playClick() {
   playBuffer(await load('sfx/ui_click.mp3'));
 }
 
-export async function playVoice(group) {
+// minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: 부우 인식이 깜빡여도 "뿌우?!"가 연달아 나오지 않게)
+export async function playVoice(group, minGapSec = 0) {
+  const now = performance.now() / 1000;
+  if (voiceTime[group] != null && now - voiceTime[group] < minGapSec) return;
+  voiceTime[group] = now;
+
   const n = pickVoice(group);
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
@@ -171,7 +177,8 @@ function quietBgmWhile(voice) {
 }
 
 // 배경음 바꾸기: 지금 곡은 0.5초 동안 줄이고, 새 곡은 0.5초 동안 키운다
-export async function playBgm(name) {
+//   speed: 재생 빠르기 (1 = 원래 빠르기). 빨라지면 음 높이도 같이 조금 올라간다
+export async function playBgm(name, speed = 1) {
   if (bgm && bgm.name === name) return;
   stopBgm();
   const request = { name };  // 이번에 틀려는 곡
@@ -188,6 +195,7 @@ export async function playBgm(name) {
   src.loop = true;
   src.loopStart = lp.loopStart;
   src.loopEnd = lp.loopEnd;
+  src.playbackRate.value = speed;
   gain.gain.setValueAtTime(0, c.currentTime);
   gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.5);
   src.connect(gain).connect(bgmVolume);

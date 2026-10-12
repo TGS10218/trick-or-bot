@@ -167,6 +167,11 @@ function chaseBgm(lv) {
   return 'chase_lv4';
 }
 
+// 레벨별 순찰 곡 빠르기: Lv1 ×1.00 → Lv5 ×1.20 (레벨이 오를수록 조금씩 빨라진다)
+function patrolSpeed(lv) {
+  return 1 + (lv - 1) * 0.05;
+}
+
 // 게임 상황이 바뀌는 순간에 배경음·효과음·목소리를 낸다 (음원: public/assets/sounds/, 설명: CREDITS.md)
 function useGameSounds(s, remaining) {
   const prev = useRef({});
@@ -176,6 +181,7 @@ function useGameSounds(s, remaining) {
   const candies = s?.collected?.length ?? 0;
   const gateOpen = s?.gate?.op != null;
   const cctv = s?.hud?.cc ?? 0;
+  const wall = s?.wall ?? false;
   const lv = s?.session?.lv ?? 1;
 
   // 조금 뒤에 낼 소리 예약 (게임이 끝나거나 화면을 나가면 취소)
@@ -195,17 +201,20 @@ function useGameSounds(s, remaining) {
   // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
   useEffect(() => {
     const p = prev.current;
-    prev.current = { game, bs, candies, gateOpen, cctv, remaining };
+    prev.current = { game, bs, candies, gateOpen, cctv, wall, remaining };
     if (p.game == null) {
       // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다. 진행 중인 판이면 배경음만 맞춘다
-      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
+      if (game === 'run') {
+        if (bs === 'chase') playBgm(chaseBgm(lv));
+        else playBgm('patrol_sneaky', patrolSpeed(lv));
+      }
       return;
     }
 
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'run') playBgm('patrol_sneaky');
+      if (game === 'run') playBgm('patrol_sneaky', patrolSpeed(lv));
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
@@ -213,16 +222,22 @@ function useGameSounds(s, remaining) {
       }
       if (game === 'over') {
         stopBgm();
-        if (reason === 'timeout') playSfx('midnight_gong');
-        if (reason === 'caught') playVoice('boo_no_candy');
-        later(1500, () => playSfx('game_over'));
+        if (reason === 'timeout') {
+          // 시간 초과: 자정 종소리만 (종이 이미 "끝"을 알려서 게임오버 효과음은 내지 않는다)
+          playSfx('midnight_gong');
+          later(6500, () => playBgm('over_oops'));  // 종소리가 잦아들 무렵 결과 화면 배경음
+        } else {
+          if (reason === 'caught') playVoice('boo_no_candy');
+          later(1500, () => playSfx('game_over'));
+          later(4000, () => playBgm('over_oops'));  // 게임오버 효과음이 끝난 뒤 결과 화면 배경음
+        }
       }
     }
 
     if (game === 'run') {
       // 부우 상태가 바뀔 때
       if (bs !== p.bs) {
-        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh');
+        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 3);  // 인식이 깜빡이면 순찰·의심을 오갈 수 있어 3초 쿨타임
         if (bs === 'chase') {
           playSfx('chase_alert');
           later(300, () => playVoice('boo_angry'));
@@ -232,11 +247,13 @@ function useGameSounds(s, remaining) {
         // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
         if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
           playVoice('pumpkin_phew');
-          playBgm('patrol_sneaky');
+          playBgm('patrol_sneaky', patrolSpeed(lv));
         }
       }
       // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)
       if (cctv && !p.cctv) playSfx('cctv_alert');
+      // 벽에 막힌 순간 "꽁! 뵤옹" (계속 밀고 있는 동안은 다시 울리지 않음)
+      if (wall && !p.wall) playSfx('wall_bump');
       // 사탕 획득
       if (candies > p.candies) playSfx('candy_get');
       // 사탕을 다 모아 문이 열림
