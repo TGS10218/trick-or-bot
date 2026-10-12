@@ -23,6 +23,8 @@ pumpkin:
   undock_action: /robot2/undock              # [확인 필요]
   dock_status_topic: /robot2/dock_status     # [확인 필요] irobot_create_msgs/DockStatus
   battery_topic: /robot2/battery_state       # [확인 필요]
+  # 플레이어 화면 벽 안내: nav2_msgs/CollisionMonitorState (ros2_ws tob_safety/config/collision_monitor.yaml). 비우면 끔
+  collision_state_topic: /robot2/collision_monitor_state   # [확인 필요]
 
 # 부우 로봇(/robot1): 게임 서버는 위치를 읽고, 관리자 회수 중에만 직접 조작한다 (순찰은 부우 쪽 노드 담당)
 boo:

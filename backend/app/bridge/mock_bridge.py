@@ -20,6 +20,9 @@ NEAR = 0.05              # 이보다 가까운 점은 잘라 낸다 (m)
 WALL_H = 0.6             # 판자벽 높이 (m), SR-015
 MOCK_BATTERY = {"pumpkin": 0.82, "boo": 0.67}  # 가짜 배터리 (0~1)
 MOCK_DOCK_S = 2.0        # 가짜 도킹·언도킹에 걸리는 시간 (s)
+# 가짜 Collision Monitor: ros2_ws tob_safety/config/collision_monitor.yaml의 전방 사각형(forward)과 맞춘다
+CM_FRONT = 0.275         # 로봇 중심에서 앞으로 이 거리까지 본다 (m)
+CM_HALF_W = 0.15         # 좌우 반폭 (m)
 
 
 def _wall_segments(m: dict) -> list[tuple[tuple[float, float], tuple[float, float]]]:
@@ -51,6 +54,26 @@ def _wall_segments(m: dict) -> list[tuple[tuple[float, float], tuple[float, floa
                 segs.append(((x, oy + (h - r) * res), (x, oy + (h - r0) * res)))
             r += 1
     return segs
+
+
+def _seg_hits_box(a, b, x1: float, y0: float, y1: float) -> bool:
+    """로봇 기준 좌표의 선분 ab가 사각형 [0, x1] × [y0, y1]을 지나는지 (Liang–Barsky)."""
+    (ax, ay), (bx, by) = a, b
+    dx, dy = bx - ax, by - ay
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-dx, ax), (dx, x1 - ax), (-dy, ay - y0), (dy, y1 - ay)):
+        if p == 0:
+            if q < 0:
+                return False
+            continue
+        t = q / p
+        if p < 0:
+            t0 = max(t0, t)
+        else:
+            t1 = min(t1, t)
+        if t0 > t1:
+            return False
+    return True
 
 
 def _quat_mul(a, b):
@@ -95,7 +118,10 @@ class _Body:
 
 
 class MockBridge(Bridge):
-    """가짜 펌킨: 마지막 cmd_vel을 시간에 대해 적분해 움직이고, 가짜 카메라 JPEG를 만든다. 벽 충돌은 없다.
+    """가짜 펌킨: 마지막 cmd_vel을 시간에 대해 적분해 움직이고, 가짜 카메라 JPEG를 만든다.
+
+    벽은 Collision Monitor를 흉내 낸다: 전진 명령일 때 로봇 앞 사각형 안에 벽이 있으면 정지한다
+    (전진+회전도 정지, 후진·제자리 회전은 통과).
 
     가짜 부우는 순찰선을 왕복하고, 관리자 회수(override) 중에는 펌킨처럼 속도 명령을 적분한다.
     도킹은 요청 MOCK_DOCK_S초 뒤 상태만 뒤집고, 배터리는 고정 값이다.
@@ -115,6 +141,7 @@ class MockBridge(Bridge):
         self._t_start = time.monotonic()
         m = level["map"]
         self._walls = _wall_segments(m)
+        self._blocked = False
         self._bounds = (m["ox"], m["oy"], m["ox"] + m["w"] * m["res"], m["oy"] + m["h"] * m["res"])
         self._boo_body: _Body | None = None  # 관리자 회수 중에만 있다
         self._docked = {"pumpkin": True, "boo": True}
@@ -144,10 +171,27 @@ class MockBridge(Bridge):
         """시작 위치·정지 상태로. 위치는 서버 메모리에만 있어 웹을 다시 열어도 남기 때문에 회차마다 되돌린다."""
         with self._lock:
             self._pumpkin = _Body(self._start["x"], self._start["y"], self._start["yaw"])
+            self._blocked = False
 
     def send_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
+            self._blocked = lin > 0 and self._wall_ahead()
+            if self._blocked:
+                lin = ang = 0.0
             self._pumpkin.set_cmd(lin, ang)
+
+    def _wall_ahead(self) -> bool:
+        x, y, yaw = self._pumpkin.pose()
+        c, s = math.cos(yaw), math.sin(yaw)
+
+        def local(p):  # map → 로봇 기준 (x 앞, y 왼쪽)
+            dx, dy = p[0] - x, p[1] - y
+            return dx * c + dy * s, -dx * s + dy * c
+
+        return any(_seg_hits_box(local(a), local(b), CM_FRONT, -CM_HALF_W, CM_HALF_W) for a, b in self._walls)
+
+    def pumpkin_blocked(self) -> bool:
+        return self._blocked
 
     def pumpkin_pose(self):
         with self._lock:

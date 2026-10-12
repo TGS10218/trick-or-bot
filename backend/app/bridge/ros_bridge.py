@@ -1,6 +1,7 @@
 import asyncio
 import math
 import threading
+import time
 
 import rclpy
 from geometry_msgs.msg import Twist, TwistStamped
@@ -28,6 +29,11 @@ try:  # TurtleBot4(Create 3) 메시지. 없으면 도킹 기능만 끈다
 except ImportError:
     Dock = Undock = DockStatus = None
 
+try:  # Nav2 Collision Monitor 상태. 없으면 벽 안내만 끈다
+    from nav2_msgs.msg import CollisionMonitorState
+except ImportError:
+    CollisionMonitorState = None
+
 COMMAND_TIMEOUT_S = 2.0  # game_manager 서비스 응답을 기다리는 최대 시간
 
 IMAGE_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1)
@@ -40,6 +46,9 @@ SENSOR_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=Histo
 LATCHED_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
                          history=HistoryPolicy.KEEP_LAST, depth=1)
 ROBOTS = ("pumpkin", "boo")
+# 플레이어가 마지막으로 전진 명령을 보낸 뒤 이 시간 안에만 벽 안내를 띄운다.
+# Collision Monitor 상태는 바뀔 때만 오므로, 노드가 꺼져 마지막 값이 남아도 안내가 계속 뜨지 않게 하기 위함
+BLOCKED_HOLD_S = 0.5
 
 
 class RosBridge(Bridge):
@@ -101,6 +110,13 @@ class RosBridge(Bridge):
                     DockStatus, c["dock_status_topic"], lambda m, r=r: self._on_dock_status(r, m), SENSOR_QOS)
                 self._dock_clients[r] = {"dock": ActionClient(self._node, Dock, c["dock_action"]),
                                          "undock": ActionClient(self._node, Undock, c["undock_action"])}
+
+        # 벽 안내: collision_monitor가 전방 영역 때문에 펌킨 명령을 막는 중인지
+        self._cm_wall = False
+        self._forward_at = 0.0  # 플레이어가 마지막으로 전진(lin > 0)을 요청한 시각 (monotonic)
+        if CollisionMonitorState is not None and cfg.get("collision_state_topic"):
+            self._node.create_subscription(CollisionMonitorState, cfg["collision_state_topic"],
+                                           self._on_collision_state, 10)
 
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
@@ -179,6 +195,16 @@ class RosBridge(Bridge):
         msg.twist.linear.x = lin
         msg.twist.angular.z = ang
         self._cmd_pub.publish(msg)
+        if lin > 0:
+            self._forward_at = time.monotonic()
+
+    def _on_collision_state(self, msg) -> None:
+        # 라이다가 끊기면 polygon_name이 "invalid source"로 온다. 그때는 벽이 아니므로 안내하지 않는다
+        self._cm_wall = (msg.action_type != CollisionMonitorState.DO_NOTHING
+                         and msg.polygon_name not in ("", "invalid source"))
+
+    def pumpkin_blocked(self) -> bool:
+        return self._cm_wall and time.monotonic() - self._forward_at < BLOCKED_HOLD_S
 
     # ---- 관리자 제어 ----
     def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:

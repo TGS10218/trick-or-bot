@@ -95,6 +95,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && <StatusBar hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc} />}
       {game.s === 'run' && <SuspicionGauge sg={hud.sg} chase={chase} />}
 
+      <WallHint on={!!s?.wall} />
       <Keys mask={s?.mask ?? 0} />
       <Toast toast={s?.toast} />
 
@@ -281,6 +282,17 @@ function GateHint({ gate }) {
 function Keys({ mask }) {
   const key = (bit, label) => <span className={mask & bit ? 'on' : ''}>{label}</span>;
   return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
+}
+
+// 벽 안내: 막힌 동안 계속 보이고, 풀리면 잠깐 뒤에 사라진다 (막혔다 풀렸다 할 때 깜빡이지 않게)
+function WallHint({ on }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (on) { setShown(true); return undefined; }
+    const t = setTimeout(() => setShown(false), 700);
+    return () => clearTimeout(t);
+  }, [on]);
+  return shown ? <div className="pr-wall">으앗, 벽이다! 다른 길로 도망가자 👻</div> : null;
 }
 
 function Toast({ toast }) {
