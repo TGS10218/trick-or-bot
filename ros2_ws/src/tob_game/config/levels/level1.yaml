@@ -109,9 +109,9 @@ layout:
   # 펌킨 위치와 중심 사이 평면 거리 <= radius_m이면 탈출존 안이다.
   exit_zone:
     position:
-      x: -4.5
+      x: -4.6
       y: -1.8
 
     # 사용자 지시로 백엔드 gate_enter_r=0.3을 복사했다.
     # 값이 다시 null이 되면 로더와 START는 설정 미완성으로 거절한다.
-    radius_m: 0.3
+    radius_m: 0.25
