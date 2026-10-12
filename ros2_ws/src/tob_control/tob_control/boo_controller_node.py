@@ -25,6 +25,10 @@
   (거리 capture.distance_m 이하 + 감지 유지 capture.hold_s → HIT, 이후 쿨다운). Boo는 그 조건을 채우는 자리에 서서
   펌킨이 계속 보이게 하고, 같은 규칙을 Boo 쪽에서도 세어(capture_monitor.py) 조건이 충족됐는데 HIT가 안 오면 로그로 알린다.
   정지한 자리가 잡힘 거리 밖이면 정지 거리를 조금씩 줄여(최소 chase_min_standoff_m) 한 번 더 접근한다.
+- 제자리 동작(팀 합의 2026-10-12, Nav2 spin 액션): ① 수색 지점에 도착하면 좌우로 두리번거린다(Lv1부터, look_angles_deg).
+  ② 피격(HIT 이벤트)이 오면 좌우로 살짝 몸을 흔든다(shake_angles_deg, 개발팀장 지시: 실물 피드백).
+  흔드는 동안에도 잡힘 쿨다운은 게임 관리 노드가 그대로 센다(Boo는 쿨다운에 손대지 않는다). 동작 중에는 주행 목표를 보내지 않고,
+  게임 중단·이동 금지가 되면 동작을 멈춘다. 두리번거림은 수색 상태를 벗어나면 멈춘다.
 [범위]
 게임 승패 판정, 경로 계획, 최종 안전 속도 처리는 하지 않는다.
 """
@@ -41,7 +45,7 @@ from tob_interfaces.msg import BooState, GameEvent, GameState, SafetyState, Targ
 
 from tob_control.boo_fsm import Behavior, BooFsm, CmdKind, FsmConfig, Point
 from tob_control.capture_monitor import CaptureMonitor, load_capture_rule
-from tob_control.nav2_client import Nav2Client, Nav2State
+from tob_control.nav2_client import GestureClient, Nav2Client, Nav2State
 
 STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
 # AMCL의 initialpose·amcl_pose와 맞추는 QoS: 늦게 켜진 쪽도 마지막 메시지를 받도록 transient_local을 쓴다.
@@ -94,11 +98,21 @@ class BooControllerNode(Node):
             lost_timeout_s=p('lost_timeout_s').value,
             search_hold_s=p('search_hold_s').value,
             search_timeout_s=p('search_timeout_s').value,
+            look_around=p('look_around').value and len(p('look_angles_deg').value) > 0,
+            look_timeout_s=p('look_timeout_s').value,
             max_goal_failures=p('max_goal_failures').value,
             failure_hold_s=p('failure_hold_s').value,
             suspect_hold=p('suspect_hold').value)
         self._fsm = BooFsm(cfg, points)
         self._nav = Nav2Client(self, p('nav2_action').value, self._frame, self._on_nav_result)
+        # 제자리 동작: 각도 목록은 도(°) 단위로 받아 라디안으로 바꿔 둔다
+        self._look_rad = [math.radians(a) for a in p('look_angles_deg').value]
+        self._shake_rad = [math.radians(a) for a in p('shake_angles_deg').value] if p('shake_on_hit').value else []
+        self._gesture = GestureClient(self, p('gesture_action').value, self._on_gesture_done,
+                                      p('gesture_step_timeout_s').value)
+        self._look_pending = False      # 두리번거림을 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
+        self._moving_enabled = False    # 직전 주기에서 이동이 허용됐는지
+        self._shake_pending = False     # 피격 흔들기를 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
 
         # --- 최근에 받은 메시지와 받은 시각(만료 판단용). 아직 못 받았으면 None ---
         self._obs: Optional[TargetObservation] = None
@@ -199,6 +213,13 @@ class BooControllerNode(Node):
             'capture_report_s': 1.0,
             'capture_hit_grace_s': 1.5,
             'round_confirm_msgs': 3,
+            'look_around': True,
+            'look_timeout_s': 10.0,
+            'look_angles_deg': [60.0, -120.0, 60.0],
+            'shake_on_hit': True,
+            'shake_angles_deg': [15.0, -30.0, 15.0],
+            'gesture_action': 'spin',
+            'gesture_step_timeout_s': 10.0,
         }
         for name, value in defaults.items():
             self.declare_parameter(name, value)
@@ -242,6 +263,8 @@ class BooControllerNode(Node):
         self.get_logger().info(
             f'라운드 변경 {self._round_id!r} → {new_round_id!r}: 이전 Nav2 목표와 FSM·관측·목표 기록을 초기화한다')
         self._nav.abandon()           # ① 이전 목표 취소 + ② 그 목표의 늦은 결과 무시
+        self._gesture.cancel()        # 두리번거림·흔들기도 중단
+        self._shake_pending = False
         self._fsm.reset()             # ③ 의심 게이지·마지막 관측·순찰 지점 번호 등
         self._obs, self._obs_rx = None, None            # 이전 라운드의 마지막 관측
         self._safety, self._safety_rx = None, None      # ④ 새 안전 상태를 받아야 이동한다
@@ -324,6 +347,12 @@ class BooControllerNode(Node):
             f'[피격 HIT 확인] 하트 {msg.hp}개 남음 ({msg.reason}). '
             + ('Boo 쪽 추정과 일치.' if expected else
                'Boo 쪽 추정은 아직 조건 전이었다(거리·감지 계산이 게임 관리 노드와 다르다. 관측의 distance_m과 두 로봇의 위치를 확인할 것).'))
+        if self._shake_rad and self._moving_enabled:
+            self._shake_pending = True    # 주행 중이면 정지 거리에서 멈춘 것으로 보고 목표를 취소한 뒤 _gesture_tick이 시작한다
+            if self._nav.busy:
+                if self._fsm.behavior == Behavior.CHASE and self._last_target is not None:
+                    self._hold = self._last_target
+                self._nav.cancel()
 
     # ---- 유효성 ----
     def _age_s(self, rx_time, header_stamp=None) -> float:
@@ -388,9 +417,14 @@ class BooControllerNode(Node):
         self._last_tick = now
         # 게임이 진행 중이고 이동이 허용될 때만 움직인다. 아니면 진행 중인 이동을 취소하고 FSM을 IDLE로 둔다.
         enabled = self._game_running() and self._motion_allowed() and self._pose_ready()
+        self._moving_enabled = enabled
         self._fsm.set_enabled(enabled)
         if not enabled:
             self._cancel_goal(reason='이동 금지')
+            self._shake_pending = False
+            if self._gesture.active:
+                self._gesture.cancel()
+                self.get_logger().info('제자리 동작 중단: 이동 금지 또는 게임 중단')
         seen = self._seen_point() if enabled else None
 
         cmd = self._fsm.step(dt, seen)
@@ -398,6 +432,9 @@ class BooControllerNode(Node):
             self._cancel_goal(reason=cmd.reason)
         elif cmd.kind == CmdKind.GOTO and cmd.target is not None:
             self._maybe_send(cmd.target)
+        elif cmd.kind == CmdKind.LOOK:
+            self._start_look()
+        self._gesture_tick()
         if self._fsm.behavior != Behavior.CHASE:
             self._standoff_now = self._standoff      # 추격이 아니면 정지 거리를 원래대로
             self._cap_out_s = 0.0
@@ -410,12 +447,53 @@ class BooControllerNode(Node):
             self._prev_behavior = self._fsm.behavior
         self._publish_state(seen is not None)
 
+    def _start_look(self) -> None:
+        """수색 지점에서 두리번거리기를 시작한다. 할 수 없으면(서버 없음 등) 바로 끝난 것으로 FSM에 알려 수색이 멈추지 않게 한다."""
+        if self._nav.busy:
+            self._look_pending = True    # 정지 거리에서 멈추려고 취소한 주행 목표가 아직 끝나지 않았다: 끝나면 시작한다
+            return
+        self._look_pending = False
+        if self._gesture.active or not self._gesture.start('look', self._look_rad):
+            self.get_logger().warn('두리번거림을 시작하지 못했다(다른 동작 중이거나 spin 서버가 없음) → 건너뛴다')
+            self._fsm.on_look_done()
+            return
+        self.get_logger().info('수색 지점에서 두리번거림 시작')
+
+    def _gesture_tick(self) -> None:
+        """제자리 동작의 시작 시점과 중단 조건을 주기마다 확인한다."""
+        if self._fsm.behavior != Behavior.SEARCH:
+            self._look_pending = False
+        if self._gesture.active and self._gesture.name == 'look' and self._fsm.behavior != Behavior.SEARCH:
+            self._look_pending = False
+            self._gesture.cancel()    # 수색을 벗어났다(펌킨을 다시 봤다 등): 두리번거림을 멈추고 주행을 이어간다
+            self.get_logger().info('두리번거림 중단: 수색 상태가 끝났다')
+        if self._look_pending and not self._nav.busy:
+            self._start_look()
+        if not self._shake_pending or self._nav.busy:
+            return
+        self._shake_pending = False
+        if self._gesture.active and self._gesture.name == 'look':
+            self._gesture.cancel()
+            self._fsm.on_look_done()
+        if self._gesture.active or not self._gesture.start('shake', self._shake_rad):
+            self.get_logger().warn('피격 흔들기를 시작하지 못했다(다른 동작 중이거나 spin 서버가 없음) → 건너뛴다')
+            return
+        self.get_logger().info('피격: 몸을 좌우로 흔든다(쿨다운은 게임 관리 노드 규칙대로 흐른다)')
+
+    def _on_gesture_done(self, name: str, ok: bool) -> None:
+        """제자리 동작이 끝났을 때 불린다. 두리번거림이면 FSM에 알려 수색을 마무리하게 한다."""
+        self.get_logger().info(f'제자리 동작 끝: {name} ({"성공" if ok else "중단됨(충돌 위험 등)"})')
+        if name == 'look':
+            self._fsm.on_look_done()
+
     def _maybe_send(self, target: Point) -> None:
         """목표를 Nav2에 보낼지 판단하고 보낸다. 같은 목표를 매 주기 보내지 않도록 거른다.
 
         보내지 않는 경우: ① 서버가 아직 준비 안 됨 ② 정지 거리 안에서 멈춘 목표와 거의 같음
         ③ 마지막 전송 후 goal_min_interval_s가 안 지남 ④ 목표가 goal_update_dist_m 이상 안 움직였고 재시도도 아님.
         """
+        if self._gesture.active or self._shake_pending:
+            return   # 제자리 동작과 주행은 같은 속도 명령을 쓰므로 동시에 하지 않는다
         if not self._nav.server_ready():
             return   # 서버가 준비되지 않은 상태를 이동 가능으로 취급하지 않는다(실패로도 세지 않는다)
         now = self.get_clock().now()

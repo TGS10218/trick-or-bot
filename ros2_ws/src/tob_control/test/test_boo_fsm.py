@@ -71,7 +71,7 @@ def test_chase_follows_latest_seen_position():
 
 
 def test_lost_goes_search_to_last_seen_then_patrol_lv1():
-    fsm = make(suspicion_fill_s=0.5, lost_timeout_s=1.0, search_hold_s=0.0)
+    fsm = make(suspicion_fill_s=0.5, lost_timeout_s=1.0, search_hold_s=0.0, look_around=False)
     run(fsm, 0.8, SEEN)
     cmd = run(fsm, 1.2, None)
     assert fsm.behavior == Behavior.SEARCH
@@ -83,7 +83,7 @@ def test_lost_goes_search_to_last_seen_then_patrol_lv1():
 
 
 def test_search_hold_waits_after_arrival():
-    fsm = make(suspicion_fill_s=0.5, lost_timeout_s=0.5, search_hold_s=1.0)
+    fsm = make(suspicion_fill_s=0.5, lost_timeout_s=0.5, search_hold_s=1.0, look_around=False)
     run(fsm, 0.8, SEEN)
     run(fsm, 0.8, None)
     assert fsm.behavior == Behavior.SEARCH
@@ -91,6 +91,63 @@ def test_search_hold_waits_after_arrival():
     run(fsm, 0.5, None)
     assert fsm.behavior == Behavior.SEARCH
     run(fsm, 0.7, None)
+    assert fsm.behavior == Behavior.PATROL
+
+
+def _to_search_arrived(**kw):
+    fsm = make(suspicion_fill_s=0.5, lost_timeout_s=0.5, **kw)
+    run(fsm, 0.8, SEEN)
+    run(fsm, 0.8, None)
+    assert fsm.behavior == Behavior.SEARCH
+    fsm.on_nav_result(success=True)
+    return fsm
+
+
+def test_search_looks_around_once_on_arrival_then_patrols_when_done():
+    fsm = _to_search_arrived(look_around=True, search_hold_s=0.5)
+    assert fsm.step(0.1, None).kind == CmdKind.LOOK
+    assert run(fsm, 2.0, None).kind == CmdKind.NONE   # 두리번거리는 동안 다시 명령하지 않고 수색을 유지한다
+    assert fsm.behavior == Behavior.SEARCH
+    fsm.on_look_done()
+    run(fsm, 0.3, None)
+    assert fsm.behavior == Behavior.SEARCH            # search_hold_s는 두리번거리기가 끝난 뒤부터 센다
+    run(fsm, 0.4, None)
+    assert fsm.behavior == Behavior.PATROL
+
+
+def test_search_look_timeout_ends_search_even_without_done():
+    fsm = _to_search_arrived(look_around=True, look_timeout_s=2.0)
+    assert fsm.step(0.1, None).kind == CmdKind.LOOK
+    run(fsm, 1.5, None)
+    assert fsm.behavior == Behavior.SEARCH
+    run(fsm, 0.8, None)
+    assert fsm.behavior == Behavior.PATROL
+
+
+def test_search_look_not_counted_in_search_timeout():
+    # 가는 데 쓴 시간 + 두리번거리는 시간이 search_timeout_s를 넘어도 두리번거리기는 끝까지 한다
+    fsm = make(suspicion_fill_s=0.5, lost_timeout_s=0.5, search_timeout_s=2.0, look_around=True, look_timeout_s=10.0)
+    run(fsm, 0.8, SEEN)
+    run(fsm, 0.8, None)
+    run(fsm, 1.0, None)
+    fsm.on_nav_result(success=True)
+    assert fsm.step(0.1, None).kind == CmdKind.LOOK
+    run(fsm, 3.0, None)
+    assert fsm.behavior == Behavior.SEARCH
+
+
+def test_search_look_stops_if_pumpkin_seen_again():
+    fsm = _to_search_arrived(look_around=True)
+    assert fsm.step(0.1, None).kind == CmdKind.LOOK
+    fsm.step(0.1, (5.0, 5.0))
+    assert fsm.behavior == Behavior.CHASE
+    fsm.on_look_done()   # 늦게 온 알림은 CHASE에서는 무시된다
+    assert fsm.step(0.1, (5.0, 5.0)).kind == CmdKind.GOTO
+
+
+def test_search_without_look_skips_directly():
+    fsm = _to_search_arrived(look_around=False)
+    fsm.step(0.1, None)
     assert fsm.behavior == Behavior.PATROL
 
 
