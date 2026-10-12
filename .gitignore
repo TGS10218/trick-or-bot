@@ -58,6 +58,7 @@ dist/
 frontend/.art-preview/
 # Local browser verification screenshots and reports.
 /artifacts/art-preview/
+/artifacts/level2-zones/
 npm-debug.log*
 .env.local
 .env.*.local

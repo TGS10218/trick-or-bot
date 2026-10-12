@@ -35,6 +35,11 @@
 | `ui_click.mp3` | Hard pop click | Mixkit | [Mixkit 2364](https://mixkit.co/free-sound-effects/funny/) | 버튼 클릭 |
 | `cctv_alert.mp3` | Police short whistle + Cartoon giggles (두 소리를 이어 붙임) | Mixkit | [Mixkit 615](https://mixkit.co/free-sound-effects/whistle/), [Mixkit 417](https://mixkit.co/free-sound-effects/cartoon/) | 망보는 친구(감시 호박등)가 펌킨을 발견: 호루라기 "삑!" → 만화 "킥킥" |
 | `wall_bump.mp3` | Cartoon Bonk SFX + jews_harp_boing (두 소리를 겹침) | mrstokes302, freesound_community | [Pixabay 424181](https://pixabay.com/sound-effects/musical-cartoon-bonk-sfx-mrstokes302-424181/), [Pixabay 7111](https://pixabay.com/sound-effects/musical-jews-harp-boing-7111/) | 펌킨이 벽에 막힌 순간: "꽁!" → "뵤옹" |
+| `item_get.mp3` | Melodic bonus collect | Mixkit | [Mixkit 1938](https://mixkit.co/free-sound-effects/bonus/) | 아이템 획득 (사탕 획득과 다른 소리). **아직 코드 연결 전** |
+| `hourglass_start.mp3` | Magic potion music and fx | Mixkit | [Mixkit 2831](https://mixkit.co/free-sound-effects/bubbles/) | 모래시계 사용: 5초간 부우와 남은 시간이 멈춤 (앞 3.5초만). **아직 코드 연결 전** |
+| `hourglass_end.mp3` | Fairy Dust Magical Chime | emand_edroff | [Pixabay 576279](https://pixabay.com/sound-effects/musical-fairy-dust-magical-chime-576279/) | 모래시계 효과 끝 (앞 3.5초만). **아직 코드 연결 전** |
+| `invisible_on.mp3` | Spellcaster fairy swoosh | Mixkit | [Mixkit 1463](https://mixkit.co/free-sound-effects/magic/) | 투명 켜짐: 5초간 부우가 펌킨을 못 봄. **아직 코드 연결 전** |
+| `invisible_off.mp3` | Pop! | dragon-studio | [Pixabay 402323](https://pixabay.com/sound-effects/film-special-effects-pop-402323/) | 투명 꺼짐: 다시 보임. **아직 코드 연결 전** |
 | `treat_light_1.mp3` | Arcade bonus alert | Mixkit | [Mixkit 767](https://mixkit.co/free-sound-effects/arcade/) | Lv2 트릿존: "트릭 올 트릿"을 한 번 끝까지 외치면 트릿하우스 불빛 1 (도). **아직 코드 연결 전** |
 | `treat_light_2.mp3` | Arcade bonus alert (피치를 올림) | Mixkit | [Mixkit 767](https://mixkit.co/free-sound-effects/arcade/) | 불빛 2 (미). **아직 코드 연결 전** |
 | `treat_light_3.mp3` | Arcade bonus alert (피치를 올림) | Mixkit | [Mixkit 767](https://mixkit.co/free-sound-effects/arcade/) | 불빛 3 (솔). **아직 코드 연결 전** |

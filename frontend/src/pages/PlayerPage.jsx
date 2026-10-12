@@ -6,12 +6,13 @@ import {
   isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
 } from '../game/audio.js';
+import { newTreatState, tickTreatZone } from '../game/treatZone.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import { useVideoFeed } from '../game/useVideoFeed.js';
 import '../game/game.css';
 
-// 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
-//   (기존 1인칭 영상+AR canvas는 지우지 않고 숨겨 둔다 — GameEngine이 아직 필요로 함)
+// 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 또는 펌킨 카메라(AMR) 영상 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
+//   V = 쿼터뷰 ↔ 카메라 전환 (화면마다 따로, 마지막 선택을 기억). 카메라 보기에서만 영상을 받고 쿼터뷰는 멈춘다
 //   ready → (Enter/시작) → run → clear: 닉네임 입력 → 리더보드
 //                              → over : 재시작 → 레벨 선택
 //   관전 모드(spectator): 다른 화면이 플레이 중인 판에 들어오면 서버가 watch로 알린다.
@@ -23,23 +24,32 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const [snap, setSnap] = useState(null);
   const [, setTick] = useState(0);  // 타이머·화면 갱신용
   const [muted, setMutedState] = useState(isMuted());
+  const [view, setView] = useState(loadView);  // 'quarter' | 'camera'
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const engine = new GameEngine({ lv: selectedLevel, video: videoRef.current, minimap: miniRef.current, onChange: setSnap });
     engineRef.current = engine;
+    engine.setVideo(viewRef.current === 'camera');
     engine.start();
     const timer = setInterval(() => setTick((n) => n + 1), 100);
     return () => { clearInterval(timer); engine.destroy(); };
   }, [selectedLevel]);
 
-  // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기
+  useEffect(() => {
+    engineRef.current?.setVideo(view === 'camera');
+    saveView(view);
+  }, [view]);
+
+  // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기, V = 쿼터뷰 ↔ 카메라
   useEffect(() => {
     const unlock = () => unlockAudio();
     const onKey = (e) => {
       unlock();
-      if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
-        setMuted(!isMuted()); setMutedState(isMuted());
-      }
+      if (e.repeat || e.target instanceof HTMLInputElement) return;  // 닉네임 입력 중
+      if (e.code === 'KeyM') { setMuted(!isMuted()); setMutedState(isMuted()); }
+      if (e.code === 'KeyV') setView((v) => (v === 'camera' ? 'quarter' : 'camera'));
     };
     addEventListener('pointerdown', unlock);
     addEventListener('keydown', onKey);
@@ -67,6 +77,10 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
 
   const remaining = engine && session ? Math.ceil(engine.remainingSec()) : null;
   useGameSounds(s, remaining);
+  const treatStages = useTreatZones(s);   // 트릿존 id → 켜진 지붕 램프 수 (0~3)
+  const treats = new Set(s?.treats ?? []);   // 이번 판에 완료한 트릿존 id (서버 판정)
+  const treatTotal = session?.treatZones?.length ?? 0;
+  const houseLamps = useHouseLamps(session, treatStages);
   const timerText = remaining == null ? '--:--' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
@@ -76,11 +90,13 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo}
-          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused'}
+          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused' || view === 'camera'}
+          artZonePreview={houseLamps}
         />
       )}
-      {/* ★ 기존 1인칭 영상 canvas: GameEngine이 필요로 해서 남겨두고 화면에서만 숨김 */}
-      <canvas ref={videoRef} className="pr-video" style={{ display: 'none' }} />
+      {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
+      <canvas ref={videoRef} className="pr-video" style={{ display: view === 'camera' ? 'block' : 'none' }} />
+      {view === 'camera' && !s?.hasVideo && <div className="pr-cam-wait">펌킨 카메라 연결 중…</div>}
       <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
 
       {/* 상단 중앙: 남은 시간 + 사탕 */}
@@ -90,6 +106,19 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           {(session?.candies ?? []).map((c) => <CandyIcon key={c.id} on={collected.has(c.id)} />)}
           <span className="pr-candy-n">{collected.size}/{total}</span>
         </div>
+        {treatTotal > 0 && (
+          <div className="pr-treats" title="다녀온 트릿존">
+            {session.treatZones.map((z) => <HouseIcon key={z.id} on={treats.has(z.id)} />)}
+            <span className="pr-candy-n">{treats.size}/{treatTotal}</span>
+          </div>
+        )}
+        <button
+          type="button" className="pr-view"
+          onClick={(e) => { e.currentTarget.blur(); setView((v) => (v === 'camera' ? 'quarter' : 'camera')); }}
+          title="V 키로도 바꿀 수 있어요"
+        >
+          {view === 'camera' ? '🎥 카메라' : '🗺 쿼터뷰'} <kbd>V</kbd>
+        </button>
       </div>
       {game.s === 'run' && exitEnabled && <GateHint />}
 
@@ -104,7 +133,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {watching ? <div className="pr-watch">👀 관전 중 · 조작할 수 없어요</div> : (
         <>
           <WallHint on={!!s?.wall} />
-          <Keys mask={s?.mask ?? 0} />
+          <Keys mask={s?.mask ?? 0} pad={s?.pad} />
         </>
       )}
       <Toast toast={s?.toast} />
@@ -131,6 +160,14 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   );
 }
 
+// 보기 선택은 화면(브라우저)마다 기억한다. 저장소를 못 쓰면 쿼터뷰로 시작
+function loadView() {
+  try { return localStorage.getItem('tob.view') === 'camera' ? 'camera' : 'quarter'; } catch { return 'quarter'; }
+}
+function saveView(view) {
+  try { localStorage.setItem('tob.view', view); } catch { /* 저장 안 됨 */ }
+}
+
 // 두근두근 소리: 가까울수록 빠르고 크게
 function useHeartbeatSound(k) {
   const kRef = useRef(k);
@@ -145,6 +182,58 @@ function useHeartbeatSound(k) {
     loop();
     return () => clearTimeout(timer);
   }, []);
+}
+
+// 트릿존: 펌킨이 원 안에 머문 시간이 누적되어, 정해진 시각(treatZone.js의 TREAT_STEPS)에 닿을 때마다
+// "트릭 올 트릿"을 외치고, 외칠 때마다 트릿하우스 지붕 램프가 하나씩 켜진다. 세 개가 켜지면 판이 끝날 때까지 유지된다.
+// 완료 여부(HUD·미니맵·탈출 조건)는 서버 판정(tz 메시지)만 따른다. 서버가 완료를 알리면 완료 빵빠레를 한 번 낸다.
+// 위치는 5 Hz로 오지만, 가만히 서 있어도 시간이 흐르도록 0.1초마다 따로 잰다. 일시정지 동안은 시간이 멈춘다
+// 반환값: 트릿존 id → 켜진 램프 수 (0~3)
+function useTreatZones(s) {
+  const [stages, setStages] = useState({});
+  useEffect(() => {
+    if (s?.treatHit) playSfx('treat_done');
+  }, [s?.treatHit?.n]);
+  const live = useRef(null);
+  live.current = { zones: s?.session?.treatZones ?? [], pose: s?.pose, game: s?.game?.s };
+  useEffect(() => {
+    const state = {};   // 존 id → { acc: 지금까지 머문 시간(ms), fired: 이번 판에 낸 소리 수 }
+    let last = performance.now();
+    const timer = setInterval(() => {
+      const { zones, pose, game } = live.current;
+      const now = performance.now();
+      const dt = now - last;   // 지난 확인 이후 흐른 시간
+      last = now;
+      for (const z of zones) {
+        const st = (state[z.id] ??= newTreatState());
+        const inside = !!pose && Math.hypot(pose[0] - z.x, pose[1] - z.y) <= z.r;
+        const before = st.fired;
+        const step = tickTreatZone(st, dt, inside, game);
+        // 외친 횟수 = 켜진 램프 수. 바뀔 때만 화면에 알린다 (새 판 시작 시 0으로 돌아가는 것도 포함)
+        if (st.fired !== before) setStages((prev) => ({ ...prev, [z.id]: st.fired }));
+        if (!step) continue;
+        playVoice('pumpkin_tot', 0, step.voice);   // 쿨타임 없음(0), 파일 번호는 step.voice
+      }
+    }, 100);
+    return () => clearInterval(timer);
+  }, []);
+  return stages;
+}
+
+// 지붕 램프 상태를 QuarterView의 artZonePreview 형식({ treat: [{ id, stage }] })으로 만든다.
+// 집 모델은 art_zones.treat(id: treat-2-1), 판정은 treat_zones(id: t1)라 id가 달라서 같은 좌표로 짝짓는다
+// (level2.yaml에서 두 좌표는 같은 앵커 &level2_treat_position을 쓴다)
+function useHouseLamps(session, stages) {
+  return React.useMemo(() => {
+    const zones = session?.treatZones ?? [];
+    const same = (a, b) => Math.abs(a - b) < 1e-6;
+    return {
+      treat: (session?.artZones?.treat ?? []).map((art) => {
+        const zone = zones.find((z) => same(z.x, art.position.x) && same(z.y, art.position.y));
+        return { id: art.id, stage: zone ? (stages[zone.id] ?? 0) : 0 };
+      }),
+    };
+  }, [session, stages]);
 }
 
 // 피격: "뽀잉" + 부우 "부!" + 화면 흔들림
@@ -215,7 +304,7 @@ function useGameSounds(s, remaining) {
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'run') playBgm('patrol_sneaky');
+      if (game === 'run') playBgm('patrol_sneaky', patrolSpeed(lv));
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
@@ -302,6 +391,17 @@ function CandyIcon({ on }) {
   return <canvas ref={ref} width={68} height={68} className={on ? 'on' : ''} />;
 }
 
+// 트릿존(집) 아이콘: 다녀오면 불이 켜진 노란 집, 아직이면 회색
+function HouseIcon({ on }) {
+  return (
+    <svg viewBox="0 0 24 24" className={on ? 'on' : ''} aria-hidden="true">
+      <path d="M3 11.5 12 4l9 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.5 10v9.5h13V10" fill="currentColor" />
+      <rect x="10" y="13.5" width="4" height="6" rx="1" fill="#2a1a10" />
+    </svg>
+  );
+}
+
 // 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.
 function GateHint() {
   const text = '🚪 사탕을 모두 모았다! 탈출존으로 이동하자';
@@ -312,9 +412,13 @@ function GateHint() {
   );
 }
 
-function Keys({ mask }) {
+function Keys({ mask, pad }) {
   const key = (bit, label) => <span className={mask & bit ? 'on' : ''}>{label}</span>;
-  return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
+  return (
+    <div className="pr-keys" title={pad ? `${pad} 연결됨` : undefined}>
+      {pad ? <b>🎮</b> : <i />}{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}
+    </div>
+  );
 }
 
 // 부우의 눈: 의심 게이지가 차는 동안(suspect)과 추격(chase) 중에 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
@@ -418,7 +522,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
         <div>
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개를 모아 부우를 피해 탈출하라!</p>
-          <p className="pr-small">W/S 전진·후진 · A/D 회전 · 부우에게 3번 잡히면 끝</p>
+          <p className="pr-small">W/S 전진·후진 · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
           <div className="pr-countdown">
             {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
           </div>

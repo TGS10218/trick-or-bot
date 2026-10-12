@@ -146,4 +146,30 @@ def validate_level(data, path):
             fail(f'{key}.id', f'중복된 사탕 ID입니다: {candy_id}')
         ids.add(candy_id)
         position(candy.get('position'), f'{key}.position')
+
+    # Optional visual-only placements share the actual map frame. They are never
+    # consumed by the rule engine or robot control, and introduce no game policy.
+    art_zones = data['layout'].get('art_zones', {})
+    if not isinstance(art_zones, dict):
+        fail('layout.art_zones', '딕셔너리가 필요합니다')
+    for kind in ('treat', 'webcam'):
+        zones = art_zones.get(kind, [])
+        if not isinstance(zones, list):
+            fail(f'layout.art_zones.{kind}', '목록이 필요합니다')
+        zone_ids = set()
+        for index, zone in enumerate(zones):
+            key = f'layout.art_zones.{kind}[{index}]'
+            if not isinstance(zone, dict):
+                fail(key, '구역 딕셔너리가 필요합니다')
+            zone_id = zone.get('id')
+            if not isinstance(zone_id, str) or not zone_id.strip() or zone_id in zone_ids:
+                fail(f'{key}.id', '중복되지 않는 문자열 ID가 필요합니다')
+            zone_ids.add(zone_id)
+            position(zone.get('position'), f'{key}.position')
+            if kind == 'treat':
+                number(zone.get('radius_m'), f'{key}.radius_m', positive=True)
+            else:
+                number(zone.get('yaw_rad'), f'{key}.yaw_rad')
+                number(zone.get('range_m'), f'{key}.range_m', positive=True)
+                number(zone.get('fov_rad'), f'{key}.fov_rad', positive=True, maximum=2 * math.pi)
     return data

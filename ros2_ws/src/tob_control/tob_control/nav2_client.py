@@ -24,6 +24,7 @@ from geometry_msgs.msg import PoseStamped
 from builtin_interfaces.msg import Duration
 from nav2_msgs.action import NavigateToPose, Spin
 from rclpy.action import ActionClient
+from rclpy.duration import Duration as RclDuration
 from rclpy.node import Node
 
 
@@ -49,7 +50,8 @@ class Nav2Client:
 
     def __init__(self, node: Node, action_name: str = 'navigate_to_pose',
                  frame_id: str = 'map',
-                 on_result: Optional[Callable[[int, Nav2State], None]] = None):
+                 on_result: Optional[Callable[[int, Nav2State], None]] = None,
+                 reject_backoff_s: float = 3.0):
         """node 네임스페이스 기준의 action_name으로 클라이언트를 만든다.
 
         on_result(token, state)는 목표가 끝났을 때(최종 상태) 한 번 불린다.
@@ -57,6 +59,8 @@ class Nav2Client:
         self._node = node
         self._frame_id = frame_id
         self._on_result = on_result
+        self._reject_backoff = RclDuration(seconds=reject_backoff_s)
+        self._reject_until = None
         self._client = ActionClient(node, NavigateToPose, action_name)
         self._token = 0                       # 목표 번호. 새 목표를 보낼 때마다 1씩 늘어난다
         self._state = Nav2State.IDLE
@@ -91,7 +95,13 @@ class Nav2Client:
         return self._current_pose
 
     def server_ready(self) -> bool:
-        """Nav2의 NavigateToPose 서버가 떠 있으면 True. 켜지기 전에는 목표를 보내지 않기 위해 호출자가 확인한다."""
+        """Nav2의 NavigateToPose 서버가 떠 있으면 True. 켜지기 전에는 목표를 보내지 않기 위해 호출자가 확인한다.
+
+        서버가 거절(REJECTED)한 직후 reject_backoff_s 동안은 False다. 서버는 보이지만 아직 활성이 아닌 Nav2에 목표를 0.5초마다
+        퍼붓지 않기 위해서다(2026-10-12 실측: bt_navigator가 활성이 안 된 채 목표 35개가 연달아 거절됐다).
+        """
+        if self._reject_until is not None and self._node.get_clock().now() < self._reject_until:
+            return False
         return self._client.server_is_ready()
 
     # ---- 목표 전송·취소 ----
@@ -201,6 +211,8 @@ class Nav2Client:
         self._state = state
         self._handle = None
         self._remaining_m = None
+        if state == Nav2State.REJECTED:
+            self._reject_until = self._node.get_clock().now() + self._reject_backoff
         if self._on_result is not None:
             self._on_result(token, state)
 

@@ -16,13 +16,16 @@ from backend.tools import export_art_preview
 REPO = Path(__file__).resolve().parents[2]
 
 
-def test_preview_catalog_contains_five_actual_levels_with_shared_layout(tmp_path, monkeypatch):
+def test_preview_catalog_contains_five_actual_levels_with_shared_map(tmp_path, monkeypatch):
     monkeypatch.delenv('TOB_LEVEL_PATH', raising=False)
     snapshot = export_art_preview.export_catalog(tmp_path / 'catalog.json')
     assert [item['session']['lv'] for item in snapshot['levels']] == [1, 2, 3, 4, 5]
     for item in snapshot['levels']:
         assert item['session']['map'] == snapshot['session']['map']
-        assert item['session']['candies'] == snapshot['session']['candies']
+        configured = public_session(load_level(item['session']['lv']), mock=True)
+        assert item['session']['candies'] == configured['candies']
+        assert item['session']['treatZones'] == configured['treatZones']
+        assert item['session']['artZones'] == configured['artZones']
         assert item['session']['gate'] == snapshot['session']['gate']
         assert item['session']['time'] == (210 if item['session']['lv'] == 2 else 240)
 

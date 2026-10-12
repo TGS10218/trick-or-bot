@@ -7,6 +7,10 @@ import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './s
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
 const HEARTBEAT_MS = 100;
+// 게임패드 (브라우저 Gamepad API, PS4 · Xbox 표준 배치): 왼쪽 스틱 또는 방향키 → W/A/S/D 비트
+const PAD_POLL_MS = 50;                // 게임패드는 이벤트가 없어 직접 읽는다 (20 Hz)
+const PAD_DEADZONE = 0.5;              // 스틱을 이만큼 이상 밀어야 누른 것으로 본다
+const PAD_UP = 12, PAD_DOWN = 13, PAD_LEFT = 14, PAD_RIGHT = 15;  // 표준 배치의 방향키 버튼 번호
 const HEADER = 44, FLAG_POSE = 1;
 const CANDY_R = 0.08;                  // 사탕 크기 기준 반지름 (m)
 const GATE_W = 0.5;                    // 탈출문 폭 (m)
@@ -31,6 +35,7 @@ export class GameEngine {
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
+    this.treatDone = new Set();        // 이번 판에 다녀온 트릿존 id (화면이 알려 준다, 미니맵 표시용)
     this.gate = { op: null, dw: null, need: 0 };
     this.gateOpenAt = null;            // 문이 열리기 시작한 시각 (performance.now)
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
@@ -50,8 +55,12 @@ export class GameEngine {
     this.ws = null; this.wsVideo = null;
     this.gameReconnect = null; this.videoReconnect = null;
     this.seq = 0; this.mask = 0; this.heartbeat = null;
+    this.keyMask = 0;                  // 키보드로 누른 비트
+    this.padMask = 0;                  // 게임패드로 누른 비트 (마지막으로 읽은 값)
+    this.pad = null;                   // 연결된 게임패드 이름, 없으면 null
     this.rtt = null; this.clockOffset = null; this.offsetSamples = [];
     this.pending = null; this.decoding = false; this.lastFrame = null;
+    this.videoOn = false;              // 카메라 보기일 때만 /ws/video를 연다 (setVideo)
     this.vs = { frames: 0, bytes: 0, dropped: 0, lat: [], noPose: 0 };
     this.gs = { bytes: 0, msgs: 0 };
     this.stats = '';
@@ -80,7 +89,7 @@ export class GameEngine {
 
     this.onKeyDown = this.onKeyDown.bind(this);
     this.onKeyUp = this.onKeyUp.bind(this);
-    this.onBlur = () => this.setMask(0);
+    this.onBlur = () => { this.keyMask = 0; this.setMask(this.padMask); };  // 창을 벗어나면 키보드 키는 뗀 것으로
     this.onVisibility = () => { if (document.hidden) this.setMask(0); };
     addEventListener('keydown', this.onKeyDown);
     addEventListener('keyup', this.onKeyUp);
@@ -88,9 +97,10 @@ export class GameEngine {
     document.addEventListener('visibilitychange', this.onVisibility);
 
     this.connectGame();
-    this.connectVideo();
+    if (this.videoOn) this.connectVideo();
     this.timers.push(setInterval(() => this.send({ t: 'ping', s: ++this.seq, c: performance.now() }), 2000));
     this.timers.push(setInterval(() => this.updateStats(), 1000));
+    if (navigator.getGamepads) this.timers.push(setInterval(() => this.pollPad(), PAD_POLL_MS));
     this.emit();
   }
 
@@ -117,7 +127,7 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
+      collected: [...this.collected], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
       pose: this.pose, boo: this.boo, wall: this.wall, det: this.det,
@@ -251,6 +261,7 @@ export class GameEngine {
 
   // ---- 키 입력: 상태가 바뀔 때만 보내고, 누르는 동안 100 ms heartbeat ----
   setMask(next) {
+    if (!next) this.keyMask = 0;       // 정지(창 숨김 · 일시정지 · 관전 등)되면 누르던 키도 뗀 것으로 본다
     if (next === this.mask) return;
     this.mask = next;
     this.send({ t: 'k', b: next, s: ++this.seq, c: performance.now() });
@@ -269,16 +280,55 @@ export class GameEngine {
     if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
     if (this.error || this.game.s === 'paused') return;
-    if (!e.repeat) this.setMask(this.mask | bit);
+    if (!e.repeat) { this.keyMask |= bit; this.setMask(this.keyMask | this.padMask); }
   }
   onKeyUp(e) {
     const bit = KEY_BITS[e.code];
-    if (bit) this.setMask(this.mask & ~bit);
+    if (bit) { this.keyMask &= ~bit; this.setMask(this.keyMask | this.padMask); }
+  }
+
+  // ---- 게임패드: 왼쪽 스틱 또는 방향키를 키보드와 같은 비트로 바꿔 합친다 ----
+  // 브라우저는 페이지를 연 뒤 게임패드 버튼을 한 번 눌러야 게임패드를 알려 준다
+  pollPad() {
+    const pad = [...navigator.getGamepads()].find((p) => p && p.connected) ?? null;
+    const name = pad ? pad.id.replace(/\s*\(.*$/, '') || '게임패드' : null;
+    if (name !== this.pad) {
+      this.pad = name;
+      this.showToast(name ? `🎮 ${name} 연결됨` : '🎮 게임패드 연결 끊김');
+      this.emit();
+    }
+    let bits = 0;
+    if (pad && !this.spectator && !this.error && this.game.s !== 'paused' && !document.hidden) {
+      const [x = 0, y = 0] = pad.axes;
+      const on = (i) => !!pad.buttons[i]?.pressed;
+      if (y < -PAD_DEADZONE || on(PAD_UP)) bits |= KEY_BITS.KeyW;
+      if (y > PAD_DEADZONE || on(PAD_DOWN)) bits |= KEY_BITS.KeyS;
+      if (x < -PAD_DEADZONE || on(PAD_LEFT)) bits |= KEY_BITS.KeyA;
+      if (x > PAD_DEADZONE || on(PAD_RIGHT)) bits |= KEY_BITS.KeyD;
+    }
+    if (bits === this.padMask) return;
+    this.padMask = bits;
+    this.setMask(this.keyMask | bits);
   }
 
   // ---- /ws/video ----
+  // 카메라 보기로 바꾸면 연결하고, 쿼터뷰로 돌아가면 끊는다 (쿼터뷰에서 영상 대역폭을 쓰지 않게)
+  setVideo(on) {
+    if (on === this.videoOn) return;
+    this.videoOn = on;
+    if (on) {
+      if (this.session) this.connectVideo();  // 세션을 받기 전이면 start()가 연결한다
+    } else {
+      clearTimeout(this.videoReconnect); this.videoReconnect = null;
+      const v = this.wsVideo;
+      this.wsVideo = null; this.pending = null; this.lastFrame = null;
+      v?.close();
+    }
+    this.emit();
+  }
+
   connectVideo() {
-    if (this.stopped || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
+    if (this.stopped || !this.videoOn || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
     clearTimeout(this.videoReconnect); this.videoReconnect = null;
     const v = new WebSocket(wsUrl('/ws/video'));
     v.binaryType = 'arraybuffer';
@@ -293,7 +343,7 @@ export class GameEngine {
     v.onclose = () => {
       if (this.wsVideo !== v) return;
       this.wsVideo = null;
-      if (!this.stopped) this.videoReconnect = setTimeout(() => {
+      if (!this.stopped && this.videoOn) this.videoReconnect = setTimeout(() => {
         this.videoReconnect = null; this.connectVideo();
       }, 1000);
     };
@@ -311,7 +361,7 @@ export class GameEngine {
       };
       try {
         const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, HEADER)], { type: 'image/jpeg' }));
-        if (this.stopped) { bmp.close(); break; }
+        if (this.stopped || !this.videoOn) { bmp.close(); break; }
         this.drawFrame(bmp, meta);
         bmp.close();
       } catch (err) { console.warn('JPEG 디코딩 실패', err); }
@@ -475,6 +525,11 @@ export class GameEngine {
     this.miniBase = base;
   }
 
+  setTreatDone(ids) {
+    this.treatDone = ids;
+    this.drawMinimap();
+  }
+
   drawMinimap() {
     if (!this.session || !this.miniBase) return;
     const c = this.minimap, g = c.getContext('2d'), m = this.session.map, dpr = devicePixelRatio || 1;
@@ -487,6 +542,19 @@ export class GameEngine {
       if (this.collected.has(cd.id)) continue;
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
+    }
+    for (const z of this.session.treatZones ?? []) {   // 트릿존: 반경 원 + 집. 다녀온 집은 노랗게 켜진다
+      const done = this.treatDone.has(z.id), [u, v] = toC(z.x, z.y), w = 18 * dpr;
+      g.fillStyle = done ? 'rgba(255, 210, 74, .22)' : 'rgba(255, 210, 74, .08)';
+      g.strokeStyle = done ? '#ffd24a' : 'rgba(255, 210, 74, .55)'; g.lineWidth = 1.5 * dpr;
+      g.beginPath(); g.arc(u, v, z.r * ppm, 0, 7); g.fill(); g.stroke();
+      g.save(); g.translate(u - w / 2, v - w / 2); g.scale(w / 24, w / 24);   // 집 모양은 HUD의 HouseIcon과 같은 24x24 도면
+      g.lineCap = g.lineJoin = 'round'; g.lineWidth = 2.2;
+      g.strokeStyle = g.fillStyle = done ? '#ffd24a' : '#9a8f78';
+      g.beginPath(); g.moveTo(3, 11.5); g.lineTo(12, 4); g.lineTo(21, 11.5); g.stroke();
+      g.fillRect(5.5, 10, 13, 9.5);
+      g.fillStyle = '#2a1a10'; g.fillRect(10, 13.5, 4, 6);
+      g.restore();
     }
     { // 실제 탈출 판정 중심·반경. 색상은 서버의 gt.op로 결정한다.
       const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR * ppm;
