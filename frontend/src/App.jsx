@@ -127,7 +127,10 @@ export default function App() {
             <GameMenus onAdminLogin={(token) => { setAdminToken(token); setPage('admin'); }} />
           <div className="title-content">
             <div className="title-pumpkin">🎃</div>
-            <h1 className="game-title">TRICK <span>OR</span> BOT: Candy Escape</h1> 
+            <h1 className="game-title game-title-logo">
+              <img src="/assets/logo/trick-or-bot.svg" alt="Trick or Bot" />
+              <span className="game-title-sub">Candy Escape</span>
+            </h1> 
             <p className="game-subtitle">부우 몰래 시작된 펌킨의 사탕 대탈출!</p> 
             <button
               className="game-start-button"
