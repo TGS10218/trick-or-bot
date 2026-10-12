@@ -81,7 +81,6 @@ let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M
 let bgmVolume = null;   // 배경음 전체 볼륨 (대사가 나오는 동안 줄인다)
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호 (1부터)
-const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
 let voiceSrc = null;    // 지금 나오는 목소리 (목소리는 한 번에 하나만)
 const gameSounds = new Set();  // 지금 나오는 게임 중 효과음·목소리
 
@@ -135,12 +134,7 @@ export async function playClick() {
   playBuffer(await load('sfx/ui_click.mp3'));
 }
 
-// minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: "뿌우?!"가 계속 반복되지 않게)
-export async function playVoice(group, minGapSec = 0) {
-  const now = performance.now() / 1000;
-  if (voiceTime[group] != null && now - voiceTime[group] < minGapSec) return;
-  voiceTime[group] = now;
-
+export async function playVoice(group) {
   const n = pickVoice(group);
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
