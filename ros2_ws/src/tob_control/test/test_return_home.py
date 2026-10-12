@@ -56,12 +56,20 @@ def test_reset과_엉뚱한_단계의_결과_무시():
     assert d.phase == DockPhase.NAV
 
 
+def test_이미_도크_앞이면_이동_없이_도킹():
+    d = DockSequence()
+    d.start(skip_nav=True)
+    assert d.phase == DockPhase.DOCK and d.take_action() == DockAct.SEND_DOCK
+    d.on_dock_result(True)
+    assert d.phase == DockPhase.DONE
+
+
 def test_도크_앞은_시작_자리에서_도크를_바라봄():
-    x, y, yaw = load_stage_pose(LEVEL, 'boo')        # 시작 (-3.5, -1.85) 방향 +1.57 → 도크 쪽은 반대
-    assert abs(x + 3.5) < 1e-9 and abs(y + 1.85) < 1e-9
+    x, y, yaw = load_stage_pose(LEVEL, 'boo')        # 시작 (-3.37, -1.61, 2026-10-12 변경) 방향 +1.57 → 도크 쪽은 반대
+    assert abs(x + 3.37) < 1e-9 and abs(y + 1.61) < 1e-9
     assert abs(abs(yaw) - (math.pi - 1.57)) < 0.01 or abs(yaw - (1.57 - math.pi)) < 0.01
     x2, y2, _ = load_stage_pose(LEVEL, 'boo', 0.3)   # 시작 방향(+y)으로 0.3 m 더 나와 선다
-    assert abs(y2 - (-1.85 + 0.3)) < 0.01
+    assert abs(y2 - (-1.61 + 0.3)) < 0.01
     p = load_stage_pose(LEVEL, 'pumpkin')
     assert abs(p[0] + 0.7) < 1e-9 and abs(p[1] - 3.0) < 1e-9
 
