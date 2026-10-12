@@ -94,15 +94,16 @@ async def ws_game(ws: WebSocket):
                 elif t == "h":
                     teleop.on_heartbeat()
             if t == "start":
-                # 시작한 탭이 조작권도 가져간다
-                if ws is not teleop.owner:
+                if (err := await game.start(msg.get('lv'))) is not None:
+                    await ws.send_text(json.dumps({"t": "err", "m": f"시작할 수 없음: {err}"}))
+                elif ws is not teleop.owner:
+                    # 수락된 시작만 조작권을 가져간다. 다른 레벨의 거절된
+                    # START가 진행 중인 회차의 조작권/속도를 바꾸지 않는다.
                     prev, teleop.owner = teleop.owner, ws
                     if prev is not None:
                         teleop.halt("다른 탭이 조작권을 가져감")
                         await _notify(prev, '{"t":"busy"}')
                     await ws.send_text('{"t":"own"}')
-                if (err := await game.start()) is not None:
-                    await ws.send_text(json.dumps({"t": "err", "m": f"시작할 수 없음: {err}"}))
             if t == "cdlog":
                 # 브라우저가 보고한 측정값 (서버 시계 기준으로 환산된 ms)
                 log.info("측정 %s: 판정→수신 %.0f ms, 판정→화면에서 사라짐 %.0f ms",
@@ -120,6 +121,6 @@ async def ws_game(ws: WebSocket):
         if ws is teleop.owner:
             teleop.owner = None
             teleop.halt("WebSocket 끊김")
-        if not game.clients and game.state != "run":
+        if not game.clients and game.state not in ("run", "paused"):
             # 화면이 모두 닫혔으면 mock 펌킨을 시작 위치로 (다시 열었을 때 이전 위치가 보이지 않게)
             ws.app.state.bridge.reset_pumpkin()

@@ -237,6 +237,19 @@ class MockBridge(Bridge):
             self._pumpkin = _Body(self._start["x"], self._start["y"], self._start["yaw"])
             self._blocked = False
 
+    def configure_level(self, level: dict) -> None:
+        """수락된 다음 START에서만 mock 데이터를 바꾼다. 카메라 연결은 유지한다."""
+        m = level['map']
+        walls = _wall_segments(m)
+        with self._lock:
+            self._start = dict(level['pumpkin_start'])
+            self._candies = [(c['x'], c['y']) for c in level['candies']]
+            self._patrol = [(p['x'], p['y']) for p in level['boo_patrol']]
+            self._walls = walls
+            self._bounds = (m['ox'], m['oy'], m['ox'] + m['w'] * m['res'], m['oy'] + m['h'] * m['res'])
+            self._t_start = time.monotonic()
+            self._boo_brain.reset()
+
     def send_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
             self._blocked = lin > 0 and self._wall_ahead()
@@ -336,16 +349,24 @@ class MockBridge(Bridge):
         return self._patrol_pose()
 
     def _patrol_pose(self):
-        """mock 부우 순찰: 순찰선 두 점을 일정 속도로 왕복한다."""
-        if len(self._patrol) < 2:
+        """mock 부우 순찰. 점이 2개면 두 점을 왕복하고, 3개 이상이면 순서대로 돌다가 마지막 점에서 첫 점으로 돌아간다 (실물 Boo FSM 규칙과 같다)."""
+        pts = self._patrol
+        if len(pts) < 2:
             return None
-        (ax, ay), (bx, by) = self._patrol[:2]
-        length = math.hypot(bx - ax, by - ay)
-        s = (time.monotonic() - self._t_start) * self._boo_speed % (2 * length)
-        forward = s <= length
-        f = (s if forward else 2 * length - s) / length
-        yaw = math.atan2(by - ay, bx - ax) + (0.0 if forward else math.pi)
-        return ax + f * (bx - ax), ay + f * (by - ay), math.atan2(math.sin(yaw), math.cos(yaw))
+        legs = [(pts[i], pts[(i + 1) % len(pts)]) for i in range(len(pts))]   # 2점이면 A→B, B→A 두 구간
+        lengths = [math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in legs]
+        total = sum(lengths)
+        if total == 0:
+            return None
+        s = (time.monotonic() - self._t_start) * self._boo_speed % total
+        for ((ax, ay), (bx, by)), length in zip(legs, lengths):
+            if length == 0:
+                continue
+            if s <= length:
+                f = s / length
+                return ax + f * (bx - ax), ay + f * (by - ay), math.atan2(by - ay, bx - ax)
+            s -= length
+        return pts[0][0], pts[0][1], 0.0
 
     # ---- 가짜 카메라 ----
     def _camera_pose(self, x: float, y: float, yaw: float) -> Pose7:

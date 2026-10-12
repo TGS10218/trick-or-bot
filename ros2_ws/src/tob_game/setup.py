@@ -20,7 +20,7 @@ setup(
     zip_safe=True,
     maintainer='may',
     maintainer_email='maymayko9559@gmail.com',
-    description='Level 1 게임 상태와 최종 규칙 판정',
+    description='공통 레벨 게임 상태와 최종 규칙 판정',
     license='Apache-2.0',
     extras_require={
         'test': [

@@ -3,7 +3,7 @@
 <package format="3">
   <name>tob_game</name>
   <version>0.0.0</version>
-  <description>Level 1 게임 상태와 최종 규칙 판정</description>
+  <description>공통 레벨 게임 상태와 최종 규칙 판정</description>
   <maintainer email="maymayko9559@gmail.com">may</maintainer>
   <license>Apache-2.0</license>
 

@@ -7,7 +7,7 @@ const ROBOTS = [
   { id: 'boo', name: '부우', ns: '/robot1', role: '술래 · Nav2 자율 순찰', cam: 'CAM 01 · 부우 OAK-D' },
   { id: 'pumpkin', name: '펌킨', ns: '/robot2', role: '도망자 · 플레이어 웹 조작', cam: 'CAM 02 · 펌킨 OAK-D' },
 ];
-const GAME_TEXT = { ready: '대기 중', run: '진행 중', clear: '클리어', over: '게임 오버' };
+const GAME_TEXT = { ready: '대기 중', run: '진행 중', paused: '일시 정지', clear: '클리어', over: '게임 오버' };
 const KEY_BITS = { KeyW: 1, ArrowUp: 1, KeyA: 2, ArrowLeft: 2, KeyS: 4, ArrowDown: 4, KeyD: 8, ArrowRight: 8 };
 const PAD = [
   { bit: 1, label: '▲', area: 'up' },

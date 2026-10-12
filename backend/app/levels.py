@@ -18,6 +18,7 @@ _loader = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_loader)
 LevelConfigError = _loader.LevelConfigError
 load_common_level = _loader.load_level
+load_requested_level = _loader.load_requested_level
 validate_common_level = _loader.validate_level
 config_path = _loader.config_path
 log = logging.getLogger('levels')
@@ -145,6 +146,28 @@ def pack_occ(occ: bytes) -> str:
     return base64.b64encode(bytes(packed)).decode()
 
 
+def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
+    """세션 API와 오프라인 아트 미리보기가 공유하는 웹 직렬화 경계."""
+    return {
+        "lv": cfg["lv"],
+        "name": cfg["name"],
+        "time": cfg["time_limit_s"],
+        "pickR": cfg["pick_radius_m"],
+        "candies": cfg["candies"],
+        "pumpkinStart": cfg["pumpkin_start"],
+        # 옛 화면의 필드는 유지하되 중심·반경은 공통 탈출존에서 파생한다.
+        "gate": {**cfg["gate"], "front": 0.0, "zoneR": cfg["gate_enter_r"],
+                 "dwell": 0.0, "enterR": cfg["gate_enter_r"]},
+        "map": {**{k: v for k, v in cfg["map"].items() if k != "occ"},
+                "occ": pack_occ(cfg["map"]["occ"])},
+        "cam": cam,
+        "net": {"fps": cfg["video_fps"]},
+        "hud": {"hearts": cfg["hearts"], "heartbeatR": cfg["heartbeat_radius_m"],
+                "cctv": len(cfg["cctv"])},
+        "mock": mock,
+    }
+
+
 def load_level(lv: int, *, display_path=None, level_path=None) -> dict:
     """공통 규칙과 표시 지도를 읽는다. 레벨 불일치는 대체 없이 거절한다."""
     path = display_path or CONFIG_DIR / f"level{lv}.yaml"
@@ -158,8 +181,17 @@ def load_level(lv: int, *, display_path=None, level_path=None) -> dict:
 def load_levels() -> dict:
     """서버 시작 시 설정을 한 번 읽어 API와 게임이 공유할 스냅샷을 만든다."""
     levels = {}
+    override = os.environ.get('TOB_LEVEL_PATH')
+    if override is not None and (not override.strip() or not Path(override).expanduser().is_absolute()):
+        raise LevelConfigError('TOB_LEVEL_PATH: 절대 공통 레벨 경로가 필요합니다')
     for path in sorted(CONFIG_DIR.glob('level*.yaml')):
-        cfg = load_level_config(path)
+        selected = None
+        if override is not None:
+            # 명시한 원본과 같은 폴더에서 각 레벨을 찾는다. 모든 표시 설정을
+            # 동일한 TOB_LEVEL_PATH 레벨로 덮어쓰거나 저장소 원본에 폴백하지 않는다.
+            requested = int(path.stem.removeprefix('level'))
+            selected, _ = load_requested_level(override, requested)
+        cfg = load_level_config(path, selected)
         if cfg['lv'] in levels:
             raise LevelConfigError(f"{path}: level: 중복된 레벨 번호입니다")
         cfg['map'] = load_map(Path(cfg['_map_path']))

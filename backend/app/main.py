@@ -10,7 +10,7 @@ from .admin import AdminControl
 from .admin import router as admin_router
 from .bridge import create_bridge
 from .game import Game
-from .levels import load_levels, pack_occ
+from .levels import load_levels, public_session
 from .records import Records
 from .settings import BACKEND_DIR, MOCK, ROBOT, STATIC_DIR
 from .teleop import Teleop
@@ -34,7 +34,7 @@ async def lifespan(app: FastAPI):
     bridge.start()
     teleop = Teleop(bridge.send_cmd, ROBOT["pumpkin"], "플레이어")
     teleop_task = asyncio.create_task(teleop.run())
-    game = Game(level, bridge)
+    game = Game(level, bridge, app.state.level_configs)
     admin = AdminControl(bridge, teleop, game)
     admin_task = asyncio.create_task(admin.run())
     game.on_end = lambda: teleop.halt("회차 종료")
@@ -72,24 +72,7 @@ def get_session(lv: int = 1):
         raise HTTPException(404, f"레벨 {lv} 설정이 없습니다")
     # 파일을 다시 읽지 않는다. 진행 중 게임과 웹이 같은 시작 스냅샷을 사용한다.
     cfg = app.state.game.level if lv == app.state.game.lv else app.state.level_configs[lv]
-    return {
-        "lv": cfg["lv"],
-        "name": cfg["name"],
-        "time": cfg["time_limit_s"],
-        "pickR": cfg["pick_radius_m"],
-        "candies": cfg["candies"],
-        "pumpkinStart": cfg["pumpkin_start"],
-        # 옛 화면의 필드는 유지하되 중심·반경은 공통 탈출존에서 파생한다.
-        "gate": {**cfg["gate"], "front": 0.0, "zoneR": cfg["gate_enter_r"],
-                 "dwell": 0.0, "enterR": cfg["gate_enter_r"]},
-        # 점유 격자는 비트로 묶어 여기서 한 번만 보낸다 (브라우저 가림 처리용)
-        "map": {**{k: v for k, v in cfg["map"].items() if k != "occ"}, "occ": pack_occ(cfg["map"]["occ"])},
-        "cam": app.state.bridge.camera_info(),
-        "net": {"fps": cfg["video_fps"]},
-        "hud": {"hearts": cfg["hearts"], "heartbeatR": cfg["heartbeat_radius_m"],
-                "cctv": len(cfg["cctv"])},
-        "mock": MOCK,
-    }
+    return public_session(cfg, cam=app.state.bridge.camera_info(), mock=MOCK)
 
 
 @app.get("/api/game")
@@ -101,9 +84,9 @@ def game_status():
 
 
 @app.post("/api/game/start")
-async def start_game():
+async def start_game(lv: int | None = None):
     """회차 시작 (운영자용). 플레이어 화면에서는 Enter로 시작한다."""
-    if (err := await app.state.game.start()) is not None:
+    if (err := await app.state.game.start(lv)) is not None:
         raise HTTPException(409, err)
     return {"state": app.state.game.state}
 

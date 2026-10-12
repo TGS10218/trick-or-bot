@@ -67,7 +67,7 @@ async def _notify(ws: WebSocket, text: str) -> None:
 class AdminControl:
     def __init__(self, bridge: Bridge, player: Teleop, game=None):
         self.bridge = bridge
-        self.game = game  # 회차 상태 표시용 (ready·run·clear·over)
+        self.game = game  # 회차 상태 표시용 (ready·run·paused·clear·over)
         self.player = player  # 플레이어의 펌킨 Teleop (잠금 대상)
         # 관리자 펌킨 조작은 cmd_vel에 직접 발행한다 (게임이 끝난 뒤에도 움직일 수 있어야 한다)
         self.teleops = {"pumpkin": Teleop(bridge.send_pumpkin_admin_cmd, ROBOT["pumpkin"], "관리자-펌킨"),

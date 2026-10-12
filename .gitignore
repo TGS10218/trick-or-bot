@@ -54,6 +54,10 @@ CATKIN_IGNORE
 node_modules/
 dist/
 .vite/
+# Disposable snapshot exported from the real YAML/map loader for art inspection.
+frontend/.art-preview/
+# Local browser verification screenshots and reports.
+/artifacts/art-preview/
 npm-debug.log*
 .env.local
 .env.*.local
