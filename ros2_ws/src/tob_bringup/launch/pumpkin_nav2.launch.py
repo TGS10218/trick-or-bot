@@ -16,16 +16,21 @@ cmd_vel_topic(기본 cmd_vel: Nav2의 기본 출력으로 /robot2/cmd_vel에 바
 이 launch가 켜는 모든 프로세스는 ROS_SUPER_CLIENT=False로 실행한다. 터미널이 /etc/turtlebot4_discovery/setup.bash의 기본값(True)을 그대로 쓰면
 Nav2 생명주기 전환의 응답이 유실돼 bt_navigator가 활성이 안 되고 목표가 "Action server is inactive"로 계속 거절된다
 (2026-10-12 실측, 지난 프로젝트 트러블슈팅과 같은 증상). 일반 노드는 False, 목록 확인·rosbag 터미널만 True가 팀 규칙(SR-006)이다.
+[복귀 노드]
+같은 launch가 Pumpkin의 return_home_node(manage_nav2:=false)도 켠다(return_home:=false로 끈다). 시작 때 자동 언도킹·처음 위치 알림,
+게임 종료 뒤 탈출존에서 +y로 빠져나온 뒤 도크로 복귀·도킹을 맡는다.
 [범위]
 위치추정(AMCL, map_server)은 localization.launch.py가 맡으므로 여기서 실행하지 않는다. 처음 위치가 알려져야(RViz 또는 복귀 노드의 자동 알림)
 lifecycle_manager가 모두 활성화한다.
 """
 
 import os
+from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, LogInfo, OpaqueFunction, SetEnvironmentVariable
+from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
 from nav2_common.launch import RewrittenYaml
@@ -48,7 +53,15 @@ def _setup(context):
                     executable=executable, name=executable, namespace=ns, output='screen',
                     parameters=[params, sim], remappings=tf + scan + list(extra))
 
+    return_home = Node(
+        package='tob_control', executable='return_home_node', name='return_home', namespace=ns, output='screen',
+        parameters=[LaunchConfiguration('control_params'),
+                    {'use_sim_time': LaunchConfiguration('use_sim_time'), 'manage_nav2': False,
+                     'level_path': LaunchConfiguration('level_path')}],
+        condition=IfCondition(LaunchConfiguration('return_home')))
+
     return [
+        return_home,
         server('controller_server', [('cmd_vel', cmd_vel)]),
         server('planner_server'),
         server('behavior_server', [('cmd_vel', cmd_vel)]),
@@ -59,6 +72,14 @@ def _setup(context):
                           'node_names': ['controller_server', 'planner_server', 'behavior_server', 'bt_navigator']},
                          params, sim]),
     ]
+
+
+def _default_level():
+    """레벨 YAML 기본 경로: 환경변수 TOB_LEVEL_PATH가 있으면 그것, 없으면 tob_game의 level1.yaml."""
+    env = os.environ.get('TOB_LEVEL_PATH', '')
+    if env:
+        return env
+    return str(Path(get_package_share_directory('tob_game')) / 'config' / 'levels' / 'level1.yaml')
 
 
 def _super_client_guard(context):
@@ -80,5 +101,10 @@ def generate_launch_description():
                               default_value=PathJoinSubstitution([control_share, 'config', 'nav2_pumpkin.yaml'])),
         DeclareLaunchArgument('cmd_vel_topic', default_value='cmd_vel',
                               description='Nav2 속도 명령 출력 토픽(네임스페이스 기준). 기본 cmd_vel = /robot2/cmd_vel'),
+        DeclareLaunchArgument('return_home', default_value='true', choices=['true', 'false'],
+                              description='Pumpkin 복귀 노드를 함께 실행할지(시작 때 자동 언도킹·처음 위치, 게임 종료 뒤 탈출존에서 빠져나와 도크 복귀)'),
+        DeclareLaunchArgument('control_params',
+                              default_value=PathJoinSubstitution([control_share, 'config', 'control.yaml'])),
+        DeclareLaunchArgument('level_path', default_value=_default_level()),
         OpaqueFunction(function=_setup),
     ])
