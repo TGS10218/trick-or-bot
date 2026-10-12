@@ -1,12 +1,8 @@
 import * as THREE from 'three';
 
-// Existing plush characters, created with scene-owned materials/textures.
-// These values only style the light; detection and capture remain server-owned.
-const FLASH_COLOR = 0xffd27a;
-const FLASH_ANGLE = 60;
-const FLASH_POWER = 10;
-const FLASH_RANGE = 6;
+import { createBooModel } from './booModel.js';
 
+// Scene-owned materials/textures for the existing pumpkin and the GLB Boo rig.
 export function createCharacterModels() {
 // ---- 공통 재료: 펠트 인형 느낌 ----
 //   잔털 무늬(fiber) 텍스처를 색 얼룩·요철(bump)에 함께 쓰고, sheen(천 표면의 보송한 반사광)을 켠다
@@ -186,79 +182,6 @@ function createPumpkinModel() {
   return g;
 }
 
-// ---- 부우: 몽실한 유령 + 화난 눈썹 + 오른손 손전등. 얼굴·손전등은 +X ----
-//   (+X를 볼 때 오른쪽 = +Z)
-const BOO_FIT = 0.93;                                       // 몸통 지름 0.30m → 0.28m (원래 부우 크기)
-const BOO_GLOW_COLOR = 0xe8ecff;                            // 부우 빛 색 (살짝 푸른 흰색)
-const BOO_GLOW_POWER = 0.6;                                 // 부우 빛 밝기 (호박과 같은 값)
-const BOO_GLOW_RANGE = 1.0;                                 // 부우 빛이 닿는 거리 (m)
-
-function createBooModel() {
-  const g = new THREE.Group();
-  const white = felt(0xf6f4ff, { emissive: 0xdfe4ff, emissiveIntensity: 0.35 });   // 스스로 은은하게 하얗게 빛남
-
-  // 몸통: 위는 둥글고 아래는 통통하게 퍼졌다가 오므라드는 유령 (회전체)
-  const prof = [[0, 0.05], [0.07, 0.06], [0.12, 0.09], [0.15, 0.14], [0.15, 0.2], [0.14, 0.26],
-                [0.12, 0.32], [0.085, 0.37], [0.04, 0.395], [0, 0.4]].map(([r, y]) => new THREE.Vector2(r, y));
-  const bodyGeo = new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(40), 48);
-  const body = new THREE.Mesh(bodyGeo, white);
-  body.castShadow = true;
-
-  // 얼굴: 화난 눈 + 화난 눈썹 + 분홍 볼 + 작은 입
-  const eyeL = blob(0.018, EYE, 0.6, 1.2, 1), eyeR = eyeL.clone();
-  eyeL.position.set(0.138, 0.27, 0.045);
-  eyeR.position.set(0.138, 0.27, -0.045);
-  const browGeo = new THREE.BoxGeometry(0.006, 0.008, 0.04);
-  const browL = new THREE.Mesh(browGeo, EYE), browR = browL.clone();
-  browL.position.set(0.14, 0.298, 0.045);
-  browR.position.set(0.14, 0.298, -0.045);
-  browL.rotation.x = -0.5;                                 // 바깥쪽은 올라가고 안쪽(코 쪽)은 내려가는 화난 눈썹
-  browR.rotation.x = 0.5;
-  const cheekL = blob(0.02, CHEEK, 0.4, 0.7, 1), cheekR = cheekL.clone();
-  cheekL.position.set(0.135, 0.24, 0.085);
-  cheekR.position.set(0.135, 0.24, -0.085);
-  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.01, 0.0025, 8, 16, Math.PI), EYE);
-  mouth.rotation.set(0, Math.PI / 2, Math.PI);             // 아래로 볼록한 미소
-  mouth.position.set(0.149, 0.245, 0);
-
-  // 왼팔(-Z)은 몸에 붙인 작은 손, 오른손(+Z)은 손전등을 쥔 손 (예전과 같은 위치)
-  const armL = blob(0.035, white, 1.3, 0.9, 0.9);
-  armL.position.set(0.02, 0.19, -0.15);
-  const hand = blob(0.035, white);
-  hand.position.set(0.11, 0.18, 0.14);
-
-  // 손전등: 회색 몸통(앞쪽 +X를 향하게 눕힘) + 노랗게 빛나는 렌즈  ── 예전 코드 그대로
-  const flashBody = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.1, 16),
-                                   new THREE.MeshStandardMaterial({ color: 0x555566, metalness: 0.6, roughness: 0.4 }));
-  flashBody.rotation.z = -Math.PI / 2;       // 원기둥은 원래 위(+Y)를 향하므로 앞(+X)으로 눕힘
-  flashBody.position.set(0.15, 0.18, 0.14);
-  const lens = new THREE.Mesh(new THREE.CircleGeometry(0.02, 16),
-                              new THREE.MeshBasicMaterial({ color: 0xfff1b0 }));
-  lens.rotation.y = Math.PI / 2;             // 원판이 앞(+X)을 보게
-  lens.position.set(0.201, 0.18, 0.14);
-
-  // 손전등 빛: 렌즈에서 앞쪽으로 뻗는 부채꼴(원뿔) 빛. 가까울수록 밝고 멀수록 연해짐, 벽에 막힘  ── 예전 코드 그대로
-  const flash = new THREE.SpotLight(FLASH_COLOR, FLASH_POWER, FLASH_RANGE,
-                                    THREE.MathUtils.degToRad(FLASH_ANGLE / 2), 0.45, 1.6);
-  flash.position.set(0.21, 0.18, 0.14);
-  flash.target.position.set(0.75, 0, 0.14);  // 앞쪽 바닥을 향해 (부우 가까이 비춤)
-  flash.castShadow = true;
-  flash.shadow.mapSize.set(1024, 1024);
-  flash.shadow.camera.near = 0.05;
-  flash.shadow.camera.far = FLASH_RANGE;
-  flash.shadow.bias = -0.002;
-
-  // 몸·얼굴은 가로(지도 x·y)만 0.93배 → 몸통 지름을 원래 부우(0.28m)에 맞춤. 몸 아래쪽은 바닥에서 5cm 떠 있음
-  const ghost = new THREE.Group();
-  ghost.add(body, eyeL, eyeR, browL, browR, cheekL, cheekR, mouth, armL);
-  ghost.scale.set(BOO_FIT, 1, BOO_FIT);
-  // 부우 빛: 몸 안쪽에서 흰빛이 퍼져 주변 바닥·벽을 비춤 (손전등과는 별개)
-  const glow = new THREE.PointLight(BOO_GLOW_COLOR, BOO_GLOW_POWER, BOO_GLOW_RANGE, 2);
-  glow.position.y = 0.22;                    // 몸통 가운데쯤
-
-  g.add(ghost, hand, flashBody, lens, flash, flash.target, glow);   // 손전등 쥔 손은 손전등 위치 그대로
-  return g;
-}
-
-return { pumpkin: createPumpkinModel(), boo: createBooModel() };
+const boo = createBooModel();
+return { pumpkin: createPumpkinModel(), boo: boo.group, replaceBooAsset: boo.setAsset };
 }

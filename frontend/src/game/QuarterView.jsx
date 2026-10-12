@@ -4,7 +4,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { toWorld, yawToRotY, mapBounds } from './quarterProjection.js';
 import { getLevelTheme } from './levelThemes.js';
 import { createMapEnvironment } from './createMapEnvironment.js';
+import { createExteriorEnvironment } from './createExteriorEnvironment.js';
 import { createCharacterModels } from './characterModels.js';
+import { BOO_URL } from './booModel.js';
 import { createExitModel } from './exitModel.js';
 import { createCandyEffectsFactory } from './candyEffects.js';
 import { disposeScene } from './sceneResources.js';
@@ -29,6 +31,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
     if (!session) return;
     const canvas = canvasRef.current;
     canvas.dataset.candyAsset = 'loading';
+    canvas.dataset.booAsset = 'loading';
     const theme = getLevelTheme(themeLevel ?? session.lv);
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(theme.background);
@@ -46,6 +49,16 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
 
     const environment = createMapEnvironment(session.map, theme);
     scene.add(environment);
+    const exterior = createExteriorEnvironment(session.map, theme, {
+      floor: environment.getObjectByName('map-floor'),
+      // Reserve the known EXIT artwork as well as the full map rectangle. There
+      // are no live treat-house/watcher footprints in the current session schema.
+      exclusions: [{ x: session.gate.x, z: -session.gate.y, radius: Math.max(session.gate.zoneR, 0.35) }],
+    });
+    scene.add(exterior.group);
+    canvas.dataset.exteriorTheme = theme.slug;
+    canvas.dataset.exteriorObjects = String(exterior.group.userData.plan.placements.length);
+    canvas.dataset.exteriorBatches = String(exterior.group.userData.drawBatches);
     const candies = new Map();
     const createCandyEffects = session.candies.length ? createCandyEffectsFactory() : null;
     for (const cd of session.candies) {
@@ -75,8 +88,22 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
     }, undefined, () => { if (!disposed) canvas.dataset.candyAsset = 'fallback'; });
 
     const exit = createExitModel(session.gate, theme); scene.add(exit.group);
-    const { pumpkin, boo: booModel } = createCharacterModels();
+    const { pumpkin, boo: booModel, replaceBooAsset } = createCharacterModels();
     pumpkin.visible = booModel.visible = false; scene.add(pumpkin, booModel);
+    new GLTFLoader().load(BOO_URL, (gltf) => {
+      if (disposed) { disposeScene(gltf.scene); return; }
+      try {
+        replaceBooAsset(gltf.scene);
+        canvas.dataset.booAsset = 'loaded';
+      } catch (error) {
+        disposeScene(gltf.scene);
+        canvas.dataset.booAsset = 'fallback';
+        console.warn('Boo model could not be prepared:', error);
+      }
+      dirtyRef.current = true;
+    }, undefined, () => {
+      if (!disposed) { canvas.dataset.booAsset = 'fallback'; dirtyRef.current = true; }
+    });
     modelsRef.current = { pumpkin, boo: booModel, candies, exit };
     const bounds = mapBounds(session.map);
     const center = toWorld(bounds.cx, bounds.cy);
@@ -103,7 +130,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
       if (!frozenRef.current) animationTime += dt;
       if (cameraMode !== 'overview' && pumpkin.visible) {
         want.copy(pumpkin.position).add(CAM_OFFSET); look.copy(pumpkin.position).add(LOOK_OFFSET);
-        if (!camFollowing) { camera.position.copy(want); camLook.copy(look); camFollowing = true; }
+        if (!camFollowing || frozenRef.current) { camera.position.copy(want); camLook.copy(look); camFollowing = true; }
         else { const a = 1 - Math.exp(-dt / 0.25); camera.position.lerp(want, a); camLook.lerp(look, a); }
         camera.lookAt(camLook);
       }
@@ -113,6 +140,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
         const bob = 0.25 * Math.sin(animationTime * 2.5 + index++ * 2);
         for (const { node, baseY } of holder.userData.float) node.position.y = baseY + bob;
       }
+      exterior.update(camera);
       renderer.render(scene, camera);
       if (++frameCount === 1 || frameCount % 30 === 0) {
         canvas.dataset.drawCalls = String(renderer.info.render.calls);

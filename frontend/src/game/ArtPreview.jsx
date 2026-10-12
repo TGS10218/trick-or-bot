@@ -7,10 +7,12 @@ import './artPreview.css';
 // No GameEngine, sockets, key handlers or write API calls in this preview.
 // Uses disposable, loader-generated data; theme selection never changes session.lv.
 export default function ArtPreview() {
-  const initialTheme = Number(new URLSearchParams(location.search).get('theme')) || 1;
+  const params = new URLSearchParams(location.search);
+  const initialTheme = Number(params.get('theme')) || 1;
   const [theme, setTheme] = useState(LEVEL_THEMES[initialTheme] ? initialTheme : 1);
   const [snapshot, setSnapshot] = useState(null), [error, setError] = useState('');
-  const [mode, setMode] = useState('map'), [camera, setCamera] = useState('overview');
+  const [mode, setMode] = useState('map'), [camera, setCamera] = useState(params.get('camera') === 'follow' ? 'follow' : 'overview');
+  const [viewpoint, setViewpoint] = useState(params.get('view') === 'exit' ? 'exit' : 'start');
   const [collected, setCollected] = useState([]), [exitEnabled, setExitEnabled] = useState(false);
   const [frozen, setFrozen] = useState(false);
   useEffect(() => {
@@ -28,6 +30,10 @@ export default function ArtPreview() {
   const toggleCandy = id => setCollected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
   const current = snapshot?.levels?.find(item => item.session.lv === theme) ?? snapshot;
   const session = current?.session;
+  // Disconnected camera specimen derived from the real session, never a new
+  // spawn point or a pose sent to the game/robot.
+  const previewPose = session && viewpoint === 'exit'
+    ? [session.gate.x, session.gate.y, current.pose[2]] : current?.pose;
   return <main className="art-studio">
     <aside className="art-studio__sidebar">
       <a href="/" className="art-studio__brand">TRICK OR BOT <span>ART STUDIO</span></a>
@@ -45,6 +51,7 @@ export default function ArtPreview() {
       </div>
       {mode === 'map' && <div className="art-studio__controls">
         <label>카메라<select value={camera} onChange={event => setCamera(event.target.value)}><option value="overview">전체 맵 · 고정 시점</option><option value="follow">실제 플레이 시점</option></select></label>
+        {camera === 'follow' && <label>미리보기 위치<select value={viewpoint} onChange={event => setViewpoint(event.target.value)}><option value="start">시작 위치</option><option value="exit">탈출존 주변</option></select></label>}
         <label><input type="checkbox" checked={frozen} onChange={event => setFrozen(event.target.checked)} /> 장식 애니메이션 정지</label>
         <fieldset><legend>수집 상태 샘플</legend>{session?.candies.map(item => <label key={item.id}><input type="checkbox" checked={collected.includes(item.id)} onChange={() => toggleCandy(item.id)} />{item.id} 획득</label>)}</fieldset>
         <label><input type="checkbox" checked={exitEnabled} onChange={event => setExitEnabled(event.target.checked)} /> 서버 탈출 가능 상태 샘플</label>
@@ -56,10 +63,10 @@ export default function ArtPreview() {
     <section className="art-studio__stage" aria-label="아트 미리보기 화면">
       <header><span>THEME {String(theme).padStart(2, '0')}</span><h2>{LEVEL_THEMES[theme].name}</h2><p>{mode === 'map' ? `공통 지도 · 레벨 ${session?.lv ?? '—'} 설정` : '미연결 개체 · 독립 전시'}</p></header>
       {mode === 'map' ? <div className="art-studio__map">
-        {session && <QuarterView session={session} pose={current.pose} boo={current.boo} collected={collected}
+        {session && <QuarterView session={session} pose={previewPose} boo={current.boo} collected={collected}
           gate={{ op: exitEnabled ? 1 : null }} themeLevel={theme} cameraMode={camera} frozen={frozen} />}
         {!session && <p role={error ? 'alert' : 'status'}>{error || '공통 지도 불러오는 중…'}</p>}
-        <div className="art-studio__caption">{camera === 'overview' ? '동일한 좌표 · 동일한 시점' : 'YAML 시작 위치에서 보는 플레이 카메라'}<span>사탕 {collected.length}/{session?.candies.length ?? '—'} · EXIT {exitEnabled ? '활성' : '잠김'}</span></div>
+        <div className="art-studio__caption">{camera === 'overview' ? '동일한 좌표 · 동일한 시점' : viewpoint === 'exit' ? '실제 탈출존 좌표 · 오프라인 카메라 샘플' : 'YAML 시작 위치에서 보는 플레이 카메라'}<span>사탕 {collected.length}/{session?.candies.length ?? '—'} · EXIT {exitEnabled ? '활성' : '잠김'}</span></div>
       </div> : <ArtPropPreview themeLevel={theme} />}
     </section>
   </main>;
