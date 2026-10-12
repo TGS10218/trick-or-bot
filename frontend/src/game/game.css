@@ -17,6 +17,11 @@
                      transition: opacity .3s, filter .3s, transform .3s; }
 .pr-candies canvas.on { opacity: 1; filter: none; transform: scale(1.12); }
 .pr-candy-n { font: 700 1.2rem/1 ui-monospace, monospace; margin-left: 4px; }
+/* 트릿존(집) 표시: 아이콘 오른쪽에 다녀온 수/전체 수. 다녀온 집은 노랗게 켜진다 */
+.pr-treats { display: flex; align-items: center; gap: 4px; }
+.pr-treats svg { width: 30px; height: 30px; flex: none; color: #8d8499; opacity: .5;
+                 transition: color .3s, opacity .3s, filter .3s, transform .3s; }
+.pr-treats svg.on { color: #ffd24a; opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 200, 60, .7)); transform: scale(1.12); }
 
 /* 탈출문 안내 */
 .pr-gatehint { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); text-align: center; padding: 6px 14px;

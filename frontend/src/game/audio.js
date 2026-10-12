@@ -58,7 +58,7 @@ export function playBoo() {
 // 음원 파일 재생 (frontend/public/assets/sounds/, 목록과 출처는 CREDITS.md)
 //   playBgm(이름) / stopBgm()  배경음. 한 곡만 나오고 bgm/loops.json의 구간을 끊김 없이 반복
 //   playSfx(이름)              효과음
-//   playVoice(묶음)            대사. 묶음 안에서 무작위로 하나, 한 번에 하나만, 나오는 동안 배경음을 줄인다
+//   playVoice(묶음[, 번호])    대사. 묶음 안에서 무작위로 하나(번호를 주면 그 파일), 한 번에 하나만, 나오는 동안 배경음을 줄인다
 //   stopGameSounds()           게임 중 효과음·대사를 한 번에 끈다 (게임 끝, 화면 나감)
 //   playClick()                버튼 클릭음 (화면이 바뀌어도 끊기지 않음)
 //   playDing(isStart)          카운트다운 "띵" (파일 없이 합성)
@@ -134,8 +134,8 @@ export async function playClick() {
   playBuffer(await load('sfx/ui_click.mp3'));
 }
 
-export async function playVoice(group) {
-  const n = pickVoice(group);
+export async function playVoice(group, version) {
+  const n = version ?? pickVoice(group);   // 번호를 주면 그 파일, 없으면 무작위
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
