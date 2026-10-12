@@ -151,7 +151,7 @@ function useHitShake(hit) {
   return shake;
 }
 
-// 레벨별 추적 배경음: Lv1·2 / Lv3 / Lv4·5
+// 레벨별 추적 배경음 (부우가 쫓아오는 동안): Lv1·2 / Lv3 / Lv4·5. 그 밖의 게임 진행 중은 patrol_sneaky
 function chaseBgm(lv) {
   if (lv <= 2) return 'chase_lv1';
   if (lv === 3) return 'chase_lv3';
@@ -166,6 +166,7 @@ function useGameSounds(s, remaining) {
   const bs = s?.hud?.bs ?? 'patrol';
   const candies = s?.collected?.length ?? 0;
   const gateOpen = s?.gate?.op != null;
+  const cctv = s?.hud?.cc ?? 0;
   const lv = s?.session?.lv ?? 1;
 
   // 조금 뒤에 낼 소리 예약 (게임이 끝나거나 화면을 나가면 취소)
@@ -185,8 +186,12 @@ function useGameSounds(s, remaining) {
   // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
   useEffect(() => {
     const p = prev.current;
-    prev.current = { game, bs, candies, gateOpen, remaining };
-    if (p.game == null) return;  // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다
+    prev.current = { game, bs, candies, gateOpen, cctv, remaining };
+    if (p.game == null) {
+      // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다. 진행 중인 판이면 배경음만 맞춘다
+      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
+      return;
+    }
 
     // 시작·끝
     if (game !== p.game) {
@@ -208,19 +213,21 @@ function useGameSounds(s, remaining) {
     if (game === 'run') {
       // 부우 상태가 바뀔 때
       if (bs !== p.bs) {
-        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 5);
+        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh');
         if (bs === 'chase') {
           playSfx('chase_alert');
-          later(300, () => playVoice('boo_angry', 5));
-          playBgm(chaseBgm(lv));
+          later(300, () => playVoice('boo_angry'));
+          playBgm(chaseBgm(lv));  // 의심 게이지가 차서 쫓아오는 동안
         }
-        if (bs === 'search') playVoice('boo_hmm', 5);
+        if (bs === 'search') playVoice('boo_hmm');
         // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
         if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
-          playVoice('pumpkin_phew', 5);
+          playVoice('pumpkin_phew');
           playBgm('patrol_sneaky');
         }
       }
+      // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)
+      if (cctv && !p.cctv) playSfx('cctv_alert');
       // 사탕 획득
       if (candies > p.candies) playSfx('candy_get');
       // 사탕을 다 모아 문이 열림

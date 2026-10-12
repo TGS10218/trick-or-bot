@@ -141,6 +141,8 @@ async def debug_hud(body: HudPreview):
     if not MOCK:
         raise HTTPException(403, "mock 모드에서만 쓸 수 있습니다")
     game = app.state.game
+    if body.bs is not None or body.sg is not None:
+        game.hold_boo_hud(5.0)  # 자동 게이지(손전등 감지)가 바로 덮어쓰지 않게 5초 동안 미리보기 값을 유지
     await game.set_hud(**{k: v for k, v in body.model_dump().items() if k != "hit" and v is not None})
     if body.hit:
         await game.hit()

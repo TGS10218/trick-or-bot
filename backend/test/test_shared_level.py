@@ -52,6 +52,9 @@ class BridgeFixture:
         assert not self.remote_game, '실제 모드에서 자체 위치 판정을 호출했습니다'
         return self.pose
 
+    def boo_state(self, active):
+        return None  # 부우 상태는 이 시험의 대상이 아니다
+
     def game_state(self):
         return self.snapshot
 

@@ -65,10 +65,14 @@ export function playBoo() {
 // ---------------------------------------------------------------------------
 const SOUND_DIR = '/assets/sounds/';
 
-// 목소리 묶음별 파일 개수 (파일 이름: 묶음_번호.mp3)
-const VOICE_COUNT = {
-  boo_huh: 8, boo_angry: 8, boo_gotcha: 2, boo_no_candy: 1, boo_hmm: 1,
-  boo_gate: 1, boo_ending: 1, pumpkin_phew: 2, pumpkin_tot: 2,
+// 목소리 묶음별 파일의 버전 (파일 이름: 묶음_번호.mp3, 배열 순서가 번호 1, 2, ...). 표는 CREDITS.md
+//   같은 녹음을 피치(+3·+5·+7)나 유령 효과로 바꾼 버전이 있다. 연달아 같은 버전이 나오지 않게 고른다
+const PITCH_GHOST = ['+3', '+5', '+7', 'ghost', '+3', '+5', '+7', 'ghost'];  // 녹음 (1) 4개 + 녹음 (2) 4개
+const VOICE_VERSIONS = {
+  boo_huh: PITCH_GHOST, boo_angry: PITCH_GHOST,
+  boo_gotcha: ['부우우', '부!'],  // 둘 다 유령 효과, 녹음이 다르다
+  boo_no_candy: ['+5'], boo_hmm: ['+5'], boo_gate: ['+5'], boo_ending: ['+3'],
+  pumpkin_phew: ['+2', '+4'], pumpkin_tot: ['+2', '+4'],
 };
 
 const buffers = {};     // 파일 경로 → 디코딩한 소리 (한 번만 불러온다)
@@ -76,8 +80,7 @@ let loops = null;       // bgm/loops.json
 let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M 키 음소거)
 let bgmVolume = null;   // 배경음 전체 볼륨 (대사가 나오는 동안 줄인다)
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
-const lastVoice = {};   // 묶음별 마지막 번호
-const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
+const lastVoice = {};   // 묶음별 마지막 번호 (1부터)
 let voiceSrc = null;    // 지금 나오는 목소리 (목소리는 한 번에 하나만)
 const gameSounds = new Set();  // 지금 나오는 게임 중 효과음·목소리
 
@@ -131,23 +134,25 @@ export async function playClick() {
   playBuffer(await load('sfx/ui_click.mp3'));
 }
 
-// minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: "뿌우?!"가 계속 반복되지 않게)
-export async function playVoice(group, minGapSec = 0) {
-  const now = performance.now() / 1000;
-  if (voiceTime[group] != null && now - voiceTime[group] < minGapSec) return;
-  voiceTime[group] = now;
-
-  const count = VOICE_COUNT[group];
-  let n = 1 + Math.floor(Math.random() * count);
-  if (count > 1 && n === lastVoice[group]) {
-    n = n + 1;  // 방금 나온 번호면 다음 번호 (끝 번호였으면 1번)
-    if (n > count) n = 1;
-  }
+export async function playVoice(group) {
+  const n = pickVoice(group);
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
   voiceSrc = playGameSound(buf);
   quietBgmWhile(voiceSrc);
+}
+
+// 묶음 안에서 무작위로 고르되, 방금 나온 것과 버전(피치·효과)이 다른 파일 중에서 고른다.
+// 그런 파일이 없으면(버전이 하나뿐) 방금 나온 파일만 뺀다. 파일이 하나면 그 파일
+function pickVoice(group) {
+  const versions = VOICE_VERSIONS[group];
+  const last = lastVoice[group];
+  const all = versions.map((_, i) => i + 1);
+  let pool = last ? all.filter((n) => versions[n - 1] !== versions[last - 1]) : all;
+  if (!pool.length) pool = all.filter((n) => n !== last);
+  if (!pool.length) pool = all;
+  return pool[Math.floor(Math.random() * pool.length)];
 }
 
 // 대사가 잘 들리게: 대사가 나오는 동안 배경음을 35%로 줄였다가, 끝나면 1초 동안 원래 크기로 되돌린다
