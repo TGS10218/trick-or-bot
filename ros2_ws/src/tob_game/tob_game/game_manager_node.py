@@ -203,6 +203,8 @@ class GameManagerNode(Node):
         return Observation(stamp_ns(msg.header.stamp), msg.distance_m)
 
     def _receive(self, key, msg):
+        if key == 'observation' and msg.source not in self.settings['observation_sources']:
+            return  # 다른 출처가 Boo 표본·원본 시각 기록·잡힘 누적을 덮어쓰지 않게 한다.
         now, received = self._ros_ns(), self._steady_s()
         self._check_clock(now)
         self._expire_resume_wait(now, received)

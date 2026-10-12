@@ -1,0 +1,203 @@
+"""실제 ROS 메시지로 직접 관측 경계를 검사한다. 노드·DDS 연결은 생성하지 않는다."""
+
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+
+from builtin_interfaces.msg import Time
+import pytest
+from tob_interfaces.msg import GameEvent, GameState, TargetObservation
+from tob_interfaces.srv import GameCommand
+import yaml
+
+# 설치 사본 대신 현재 체크아웃의 관리자 코드를 검사한다.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from tob_game.game_manager_node import GameManagerNode  # noqa: E402,I100
+from tob_game.level_loader import load_level  # noqa: E402
+from tob_game.rules import RoundState  # noqa: E402
+
+
+@pytest.fixture
+def manager():
+    """실제 YAML과 관리자 메서드를 사용하고 시계와 발행 경계만 대체한다."""
+    config = Path(__file__).resolve().parents[1] / 'config'
+    node = object.__new__(GameManagerNode)
+    node._config_file = config / 'game_manager.yaml'
+    node.settings = yaml.safe_load(
+        node._config_file.read_text())['game_manager']['ros__parameters']
+    node.settings['level_path'] = str(config / node.settings['level_path'])
+    node.level = load_level(node.settings['level_path'])
+    node.phase, node.round_id = GameState.RUNNING, 'observation-test'
+    node.round = RoundState(hp=node.level['rules']['initial_hp'])
+    node.clock = SimpleNamespace(ns=10_000_000_000, steady=100.0)
+    node._ros_ns = lambda: node.clock.ns
+    node._steady_s = lambda: node.clock.steady
+    node._active_ns = 0
+    node._last_game_ns = node._clock_seen_ns = node.clock.ns
+    node._observation_after_ns = node.clock.ns
+    node._resume_received_s = node.clock.steady
+    node._samples, node._watermarks = {}, {}
+    node._finished = False
+    node._pose = lambda *_: None
+    node._readiness_error = lambda *_: ''
+    node.events, node.states = [], []
+    node._event_pub = SimpleNamespace(publish=node.events.append)
+    node._state_pub = SimpleNamespace(publish=node.states.append)
+    node.get_clock = lambda: SimpleNamespace(now=lambda: SimpleNamespace(
+        to_msg=lambda: ros_stamp(node.clock.ns)))
+    node.get_logger = lambda: SimpleNamespace(warning=lambda _: None)
+    return node
+
+
+def ros_stamp(nanoseconds):
+    """정수 원본 시각으로 실제 ROS Time 메시지를 만든다."""
+    return Time(sec=nanoseconds // 1_000_000_000, nanosec=nanoseconds % 1_000_000_000)
+
+
+def set_time(node, seconds):
+    """ROS 시계와 단조 시계를 같은 간격으로 진행한다."""
+    now = round(seconds * 1e9)
+    node.clock.steady += (now - node.clock.ns) / 1e9
+    node.clock.ns = now
+
+
+def observation(node, source='boo_camera', original_ns=None, detected=True):
+    """기존 직접 관측 계약을 만족하는 메시지를 만들고 지정한 조건만 바꾼다."""
+    msg = TargetObservation(source=source, detected=detected, map_valid=True)
+    original_ns = node.clock.ns if original_ns is None else original_ns
+    msg.header.stamp = ros_stamp(original_ns)
+    msg.header.frame_id = node.settings['observation_frame_ids'][0]
+    msg.target_position.header.stamp = ros_stamp(original_ns)
+    msg.target_position.header.frame_id = node.level['frame_id']
+    msg.distance_m = node.level['rules']['capture']['distance_m'] / 2
+    return msg
+
+
+def observe_and_tick(node, seconds, **kwargs):
+    """새 관측을 수신하고 실제 게임 판정 주기를 실행한다."""
+    set_time(node, seconds)
+    node._receive('observation', observation(node, **kwargs))
+    node._tick()
+
+
+def begin_hold(node):
+    """두 유효 표본으로 실제 잡힘 누적을 시작한다."""
+    observe_and_tick(node, 10.1)
+    observe_and_tick(node, 10.2)
+    assert node.round.hold_s == pytest.approx(0.1)
+
+
+def command(node, kind):
+    """실제 서비스 메서드를 호출하며 관측 생명주기 경계를 통과한다."""
+    request = GameCommand.Request(
+        command=kind, level=1,
+        round_id='' if kind == GameCommand.Request.START else node.round_id)
+    response = node._command(request, GameCommand.Response())
+    assert response.accepted, response.message
+
+
+@pytest.mark.parametrize('source', ['webcam_1', 'webcam_2'])
+def test_webcam_on_direct_topic_cannot_accumulate_capture(manager, source):
+    """기존 토픽으로 잘못 전달된 웹캠 제보만으로 누적·피격이 발생하지 않는다."""
+    hold_ticks = round(manager.level['rules']['capture']['hold_s'] * 10)
+    for tick in range(1, hold_ticks + 3):
+        observe_and_tick(manager, 10 + tick / 10, source=source)
+    assert manager.round.hold_s == 0
+    assert manager.round.hp == manager.level['rules']['initial_hp']
+    assert not manager.events
+    assert 'observation' not in manager._samples
+    assert 'observation' not in manager._watermarks
+
+
+def test_boo_observations_keep_capture_and_cooldown(manager):
+    """허용된 직접 관측은 YAML 유지시간 이후 피격하고 기존 쿨다운을 적용한다."""
+    capture = manager.level['rules']['capture']
+    hold_ticks = round(capture['hold_s'] * 10)
+    for tick in range(1, hold_ticks + 1):
+        observe_and_tick(manager, 10 + tick / 10)
+    assert manager.round.hp == manager.level['rules']['initial_hp']
+    assert manager.round.hold_s == pytest.approx(capture['hold_s'] - 0.1)
+    hit_tick = hold_ticks + 1
+    observe_and_tick(manager, 10 + hit_tick / 10)
+    assert manager.round.hp == manager.level['rules']['initial_hp'] - capture['damage_hp']
+    assert [event.event_type for event in manager.events] == [GameEvent.HIT]
+    assert manager.round.hold_s == 0
+    cooldown_end_tick = hit_tick + round(capture['cooldown_s'] * 10)
+    for tick in range(hit_tick + 1, cooldown_end_tick + 1):
+        observe_and_tick(manager, 10 + tick / 10)
+        assert manager.round.hold_s == 0
+    observe_and_tick(manager, 10 + (cooldown_end_tick + 1) / 10)
+    assert manager.round.hold_s == pytest.approx(0.1)
+    assert len(manager.events) == 1
+
+
+@pytest.mark.parametrize('stamp_case', ['newer', 'far_future', 'malformed'])
+def test_unapproved_source_preserves_boo_sample_order_and_hold(manager, stamp_case):
+    """비허용 출처는 표본·순서 기록·누적을 바꾸거나 후속 Boo 표본을 막지 않는다."""
+    begin_hold(manager)
+    previous_sample = manager._samples['observation']
+    previous_watermarks = dict(manager._watermarks)
+    previous_round = vars(manager.round).copy()
+    set_time(manager, 10.25)
+    msg = observation(manager, source='webcam_1')
+    if stamp_case == 'far_future':
+        msg.header.stamp = ros_stamp(manager.clock.ns + 100_000_000_000)
+    elif stamp_case == 'malformed':
+        msg.header.stamp.nanosec = 1_000_000_000
+    manager._receive('observation', msg)
+    assert manager._samples['observation'] is previous_sample
+    assert manager._watermarks == previous_watermarks
+    assert vars(manager.round) == previous_round
+    # 웹캠의 10.25초보다 오래됐어도 마지막 Boo의 10.2초보다 새 표본이다.
+    observe_and_tick(manager, 10.3, original_ns=10_230_000_000)
+    assert manager._watermarks['observation'] == 10_230_000_000
+    assert manager.round.hold_s == pytest.approx(0.13)
+
+
+def test_boo_miss_between_ticks_still_breaks_capture(manager):
+    """허용된 카메라의 미탐지는 다음 타이머 전에 재감지해도 누적을 끊는다."""
+    begin_hold(manager)
+    set_time(manager, 10.25)
+    manager._receive('observation', observation(manager, detected=False))
+    assert manager.round.hold_s == 0
+    assert not manager._samples['observation'].message.detected
+    observe_and_tick(manager, 10.3)
+    assert manager._observation(manager.clock.ns, manager.clock.steady) is not None
+    assert manager.round.hold_s == 0
+    assert manager.round.hp == manager.level['rules']['initial_hp']
+
+
+@pytest.mark.parametrize('clock', ['original', 'receipt'])
+def test_boo_expiry_breaks_capture(manager, clock):
+    """원본 시각과 단조 수신 시각 중 하나만 만료되어도 누적을 초기화한다."""
+    begin_hold(manager)
+    if clock == 'original':
+        manager.clock.ns += round((manager.settings['observation_timeout_s'] + 0.01) * 1e9)
+    else:
+        manager.clock.steady += manager.settings['receive_timeout_s'] + 0.01
+    manager._tick()
+    assert manager._observation(manager.clock.ns, manager.clock.steady) is None
+    assert manager.round.hold_s == 0
+    assert manager.round.hp == manager.level['rules']['initial_hp']
+
+
+@pytest.mark.parametrize('boundary', ['resume', 'new_round'])
+def test_lifecycle_requires_new_boo_observations(manager, boundary):
+    """재개·새 회차는 오래된 관측을 재사용하지 않고 재개의 기존 누적만 보존한다."""
+    begin_hold(manager)
+    set_time(manager, 10.25)
+    command(manager, GameCommand.Request.PAUSE if boundary == 'resume'
+            else GameCommand.Request.RESET)
+    set_time(manager, 10.3)
+    command(manager, GameCommand.Request.RESUME if boundary == 'resume'
+            else GameCommand.Request.START)
+    expected_hold = 0.1 if boundary == 'resume' else 0.0
+    assert 'observation' not in manager._samples
+    assert manager.round.hold_s == pytest.approx(expected_hold)
+    observe_and_tick(manager, 10.35, original_ns=10_250_000_000)
+    assert manager._observation(manager.clock.ns, manager.clock.steady) is None
+    assert manager.round.hold_s == pytest.approx(expected_hold)
+    observe_and_tick(manager, 10.4)
+    assert manager._observation(manager.clock.ns, manager.clock.steady) is not None
+    assert manager.round.hold_s == pytest.approx(expected_hold)
+    assert manager.round.hp == manager.level['rules']['initial_hp']
