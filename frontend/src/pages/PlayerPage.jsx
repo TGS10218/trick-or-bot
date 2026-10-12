@@ -215,7 +215,8 @@ function useGameSounds(s, remaining) {
           playBgm(chaseBgm(lv));
         }
         if (bs === 'search') playVoice('boo_hmm', 5);
-        if (bs === 'patrol' && (p.bs === 'chase' || p.bs === 'search')) {
+        // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
+        if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
           playVoice('pumpkin_phew', 5);
           playBgm('patrol_sneaky');
         }
