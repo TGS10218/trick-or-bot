@@ -5,7 +5,6 @@ import HomePage from './pages/HomePage.jsx';
 import GameMenus from './components/GameMenus.jsx';
 import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
-import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
 import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
 
@@ -14,9 +13,8 @@ const ADMIN_MENU = [
   { id: 'home', label: '메인 / 레벨 선택' },
   { id: 'player', label: '플레이어 화면' },
   { id: 'admin', label: '로봇 제어' },
-  { id: 'monitor', label: '관제 화면' },
 ];
-const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'monitor', 'leaderboard']);
+const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'leaderboard']);
 
 export default function App() {
   const [page, setPage] = useState('intro');
@@ -48,7 +46,7 @@ export default function App() {
   // 배경음: 타이틀·레벨 선택은 로비 곡, 관리자 화면은 끈다 (게임 화면 곡은 PlayerPage가 정한다)
   useEffect(() => {
     if (page === 'title' || page === 'home') playBgm('lobby');
-    if (page === 'admin' || page === 'monitor') stopBgm();
+    if (page === 'admin') stopBgm();
   }, [page]);
 
   // 소리는 사용자 입력 뒤에만 난다. 버튼을 누르면 "뽁"
@@ -154,7 +152,6 @@ export default function App() {
       {page === 'admin' && (adminToken
         ? <AdminPage token={adminToken} onRelogin={logout} onConnChange={setAdminConn} />
         : <main className="page rc-relogin"><p>관리자 로그인이 필요합니다.</p><button className="primary-button" onClick={() => setPage('title')}>로그인 화면으로</button></main>)}
-      {page === 'monitor' && <MonitorPage />}
     </div>
   );
 }
