@@ -23,6 +23,11 @@ MOCK_DOCK_S = 2.0        # 가짜 도킹·언도킹에 걸리는 시간 (s)
 # 가짜 Collision Monitor: ros2_ws tob_safety/config/collision_monitor.yaml의 전방 사각형(forward)과 맞춘다
 CM_FRONT = 0.275         # 로봇 중심에서 앞으로 이 거리까지 본다 (m)
 CM_HALF_W = 0.15         # 좌우 반폭 (m)
+# 가짜 부우 의심 게이지: ros2_ws tob_control/config/control.yaml(boo_fsm.py)의 Lv1 값과 맞춘다
+SUSPICION_FILL_S = 3.0   # 계속 보이면 게이지 0 → 1, 1이 되면 추격
+SUSPICION_DECAY_S = 3.0  # 안 보이면 1 → 0, 0이 되면 순찰
+LOST_TIMEOUT_S = 1.0     # 추격 중 이만큼 못 보면 수색
+SEARCH_S = 3.0           # 수색하다 못 찾으면 순찰 (mock 부우는 실제로 찾아가지 않아 짧게 둔다)
 
 
 def _wall_segments(m: dict) -> list[tuple[tuple[float, float], tuple[float, float]]]:
@@ -74,6 +79,57 @@ def _seg_hits_box(a, b, x1: float, y0: float, y1: float) -> bool:
         if t0 > t1:
             return False
     return True
+
+
+def _segs_cross(a, b, c, d) -> bool:
+    """선분 ab와 cd가 만나는지 (끝점이 닿는 것도 포함)."""
+    def side(p, q, r):
+        return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
+    d1, d2, d3, d4 = side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d)
+    return (d1 * d2 <= 0) and (d3 * d4 <= 0) and not (d1 == d2 == 0)
+
+
+class _MockBooBrain:
+    """boo_fsm.py의 상태 전환을 줄여 흉내 낸다 (게이지와 상태만. mock 부우는 순찰선을 계속 돈다).
+
+    patrol → (보이면) suspect: 보이는 동안 차고 안 보이면 줄어든다 → 1이면 chase, 0이면 patrol
+    chase → LOST_TIMEOUT_S 못 보면 search → 다시 보이면 chase, SEARCH_S 지나면 patrol
+    """
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self) -> None:
+        self.bs, self.sg = "patrol", 0.0
+        self._t = None       # 마지막 갱신 시각 (monotonic)
+        self._timer = 0.0    # chase: 못 본 시간, search: 수색한 시간
+
+    def step(self, seen: bool) -> None:
+        now = time.monotonic()
+        dt = 0.0 if self._t is None else min(now - self._t, 0.5)  # 오래 멈췄다 와도 한 번에 크게 넘지 않게
+        self._t = now
+        if self.bs == "patrol":
+            if seen:
+                self.bs = "suspect"
+        elif self.bs == "suspect":
+            if seen:
+                self.sg = min(1.0, self.sg + dt / SUSPICION_FILL_S)
+                if self.sg >= 1.0:
+                    self.bs, self._timer = "chase", 0.0
+            else:
+                self.sg = max(0.0, self.sg - dt / SUSPICION_DECAY_S)
+                if self.sg <= 0.0:
+                    self.bs = "patrol"
+        elif self.bs == "chase":
+            self._timer = 0.0 if seen else self._timer + dt
+            if self._timer >= LOST_TIMEOUT_S:
+                self.bs, self._timer = "search", 0.0
+        elif self.bs == "search":
+            self._timer += dt
+            if seen:
+                self.bs, self._timer = "chase", 0.0
+            elif self._timer >= SEARCH_S:
+                self.bs, self.sg = "patrol", 0.0
 
 
 def _quat_mul(a, b):
@@ -144,6 +200,10 @@ class MockBridge(Bridge):
         self._blocked = False
         self._bounds = (m["ox"], m["oy"], m["ox"] + m["w"] * m["res"], m["oy"] + m["h"] * m["res"])
         self._boo_body: _Body | None = None  # 관리자 회수 중에만 있다
+        self._boo_brain = _MockBooBrain()
+        boo = ROBOT["boo"]
+        self._light_half = math.radians(float(boo["mock_light_half_angle_deg"]))
+        self._light_range = float(boo["mock_light_range_m"])
         self._docked = {"pumpkin": True, "boo": True}
         self._dock_busy: dict[str, str | None] = {"pumpkin": None, "boo": None}
         self._sink: VideoSink | None = None
@@ -234,6 +294,29 @@ class MockBridge(Bridge):
 
         asyncio.get_running_loop().call_later(MOCK_DOCK_S, finish)
         return None
+
+    # ---- 가짜 부우 의심 게이지 ----
+    def boo_state(self, active: bool) -> dict | None:
+        if not active:
+            self._boo_brain.reset()
+        else:
+            self._boo_brain.step(self._in_boo_light())
+        return {"bs": self._boo_brain.bs, "sg": round(self._boo_brain.sg, 3), "round": None}
+
+    def _in_boo_light(self) -> bool:
+        """펌킨이 부우 손전등 부채꼴(반각·거리) 안에 있고, 둘 사이에 벽이 없으면 True."""
+        boo = self.boo_pose()
+        if boo is None:
+            return False
+        bx, by, byaw = boo
+        px, py, _ = self.pumpkin_pose()
+        dist = math.hypot(px - bx, py - by)
+        if dist > self._light_range:
+            return False
+        off = math.atan2(py - by, px - bx) - byaw
+        if abs(math.atan2(math.sin(off), math.cos(off))) > self._light_half:
+            return False
+        return not any(_segs_cross((bx, by), (px, py), a, b) for a, b in self._walls)
 
     def boo_pose(self):
         with self._lock:

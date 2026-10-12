@@ -49,13 +49,14 @@ class Game:
         self.state = "ready"
         self.reason: str | None = None
         self.last_clear: dict | None = None    # 마지막 클리어 {lv, time, saved}. 닉네임 저장에 쓴다
+        self._boo_hud_hold = 0.0               # mock HUD 미리보기로 부우 값을 넣었으면 이 시각까지 자동 갱신을 멈춘다
 
     def _reset_round(self) -> None:
         self.collected: dict[str, float] = {}  # id → 판정 시각 (서버 time.time())
         self.t0: float | None = None           # 시작 시각
         self.t_end: float | None = None        # clear·over 시각
         self.opened_at: float | None = None    # 문이 열린 시각
-        # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 판단 로직이 set_hud()/hit()로 채운다 (지금은 mock 미리보기만)
+        # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 상태·게이지는 run()이 bridge.boo_state()로 채운다
         self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0}
 
     # ---- 보내는 메시지 ----
@@ -91,6 +92,21 @@ class Game:
         if changed:
             self.hud.update(changed)
             await self.broadcast(self.hud_msg())
+
+    def hold_boo_hud(self, seconds: float) -> None:
+        """mock HUD 미리보기용: 잠시 동안 부우 상태·게이지를 자동으로 덮어쓰지 않는다."""
+        self._boo_hud_hold = time.monotonic() + seconds
+
+    async def _sync_boo(self) -> None:
+        """부우 상태·의심 게이지를 HUD로 옮긴다. 진행 중이 아니거나, 값이 없거나, 다른 회차 값이면 순찰·0."""
+        running = self.state == "run"
+        st = self.bridge.boo_state(running)
+        if time.monotonic() < self._boo_hud_hold:
+            return
+        if not running or st is None or (self.bridge.remote_game and st["round"] != self.round_id):
+            await self.set_hud(bs="patrol", sg=0.0)
+        else:
+            await self.set_hud(bs=st["bs"], sg=st["sg"])
 
     async def hit(self) -> None:
         """부우에게 맞음: 하트 1개 감소. 0이 되면 게임오버 (체포 판정 기준은 아직 미정)"""
@@ -170,7 +186,9 @@ class Game:
             if self.bridge.remote_game:
                 if (gs := self.bridge.game_state()) is not None:
                     await self._sync(gs)
+                await self._sync_boo()
                 continue
+            await self._sync_boo()
             if self.state != "run":
                 continue
             now = time.time()
