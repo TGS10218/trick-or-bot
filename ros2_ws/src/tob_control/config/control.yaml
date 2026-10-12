@@ -84,6 +84,35 @@
       capture_hit_grace_s: 1.5       # 조건을 채운 뒤 이 시간[s] 안에 HIT가 안 오면 [HIT 없음] 경고를 남긴다
       round_confirm_msgs: 3          # 새 round_id를 이 횟수만큼 연속으로 받아야 라운드 변경으로 본다(발행자가 둘이라 값이 번갈아 와도 초기화가 반복되지 않게)
 
+# 회차 종료 뒤 시작 위치(도크 앞) 복귀와 도킹 (tob_control/return_home_node.py)
+# 실행(로봇마다 한 개): ros2 run tob_control return_home_node --ros-args -r __ns:=/robot1 --params-file <이 파일>
+# 게임이 끝나면(CLEARED·FAILED) 도크 앞으로 Nav2 이동 → Dock 액션으로 도킹한다. 명시적 요청: ros2 service call /robot1/return_home std_srvs/srv/Trigger
+# 도크 앞 위치는 레벨 YAML(TOB_LEVEL_PATH)의 layout.start_poses[robot_key] 자리에서 도크를 바라보는 방향(시작 방향 + 180°)이다.
+# [실측 필요] 실제 도크 앞에서 도킹이 되는지 확인하고, 안 되면 stage_offset_m(시작 방향으로 더 나와 서는 거리)이나 stage_xy_yaw로 고친다.
+# 로봇마다 값이 달라 노드의 전체 이름(네임스페이스 포함)으로 나눠 둔다.
+/robot1/return_home:
+  ros__parameters:
+    robot_key: boo                         # 레벨 YAML start_poses의 키
+    safety_topic: /tob/boo/safety
+    require_safety: true                   # 안전 상태가 이동을 허용할 때만 움직인다. 안전 감독이 없는 시험은 false
+    manage_nav2: false                     # Boo는 navigation.launch.py가 Nav2를 항상 켜 두므로 이 노드가 켜지 않는다
+    auto_on_game_end: true                 # 게임이 끝나면 자동으로 복귀한다(false면 명시적 요청만)
+    start_delay_s: 1.5                     # 요청을 확인한 뒤 이만큼 기다렸다 시작한다(Boo 컨트롤러가 먼저 자기 목표를 취소할 시간) [s]
+    stage_offset_m: 0.0                    # 시작 자리에서 시작 방향으로 더 나와 서는 거리 [m]
+    nav_tries: 3                           # 도크 앞 이동 실패 시 최대 시도 횟수
+    dock_tries: 2                          # 도킹 실패 시 최대 시도 횟수
+    retry_wait_s: 3.0                      # 실패 뒤 다시 시도하기까지 기다리는 시간 [s]
+    nav_timeout_s: 180.0                   # 이동이 이 시간 안에 안 끝나면 취소하고 실패로 센다 [s]
+    dock_timeout_s: 90.0                   # 도킹이 이 시간 안에 안 끝나면 취소하고 실패로 센다 [s]
+/robot2/return_home:
+  ros__parameters:
+    robot_key: pumpkin
+    safety_topic: /tob/pumpkin/safety
+    require_safety: true
+    manage_nav2: true                      # Pumpkin은 평소 Nav2가 필요 없다: 복귀할 때만 이 로봇의 Nav2를 켜고, 도킹 단계에서 끈다
+    nav2_ready_timeout_s: 90.0             # Nav2가 이 시간 안에 준비되지 않으면 이동 실패로 센다(준비 안 된 펌킨은 움직이지 않는다) [s]
+    # nav2_params_file: ''                 # 비우면 tob_control/config/nav2.yaml. 위치추정(AMCL)은 따로 켜져 있어야 한다
+
 # 펌킨 조작 연동 (tob_control/pumpkin_controller_node.py)
 # 실행: ros2 run tob_control pumpkin_controller --ros-args --params-file <이 파일>
 pumpkin_controller:
