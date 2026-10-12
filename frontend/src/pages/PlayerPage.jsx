@@ -2,7 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
-import { isMuted, playBoo, playHeartbeat, setMuted, unlockAudio } from '../game/audio.js';
+import {
+  isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
+  unlockAudio,
+} from '../game/audio.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import '../game/game.css';
 
@@ -46,7 +49,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const game = s?.game ?? { s: 'ready' };
   const collected = new Set(s?.collected ?? []);
   const total = session?.candies.length ?? 3;
-  const allCollected = !!session && collected.size === total;
+  const exitEnabled = s?.gate?.op != null;
 
   // 두근두근: 부우와의 거리(5 Hz 위치)로 0~1. 반경 밖이면 0. 벽은 무시 (데바데 공포 반경처럼)
   const hud = s?.hud ?? { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };
@@ -58,13 +61,19 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const shake = useHitShake(s?.hit);
 
   const remaining = engine && session ? Math.ceil(engine.remainingSec()) : null;
+  useGameSounds(s, remaining);
   const timerText = remaining == null ? '--:--' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
     <div className={`pr-screen ${s?.debug ? '' : 'pr-nodebug'} ${shake ? 'pr-shake' : ''}`}>
       <HudDefs />
       {/* ★ 맨 아래 층: 3D 쿼터뷰. 지도·위치는 GameEngine이 받은 값을 그대로 넘긴다 */}
-      {session && <QuarterView session={session} pose={s?.pose} boo={s?.boo} />}
+      {session && (
+        <QuarterView
+          session={session} pose={s?.pose} boo={s?.boo}
+          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused'}
+        />
+      )}
       {/* ★ 기존 1인칭 영상 canvas: GameEngine이 필요로 해서 남겨두고 화면에서만 숨김 */}
       <canvas ref={videoRef} className="pr-video" style={{ display: 'none' }} />
       <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
@@ -77,7 +86,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           <span className="pr-candy-n">{collected.size}/{total}</span>
         </div>
       </div>
-      {game.s === 'run' && allCollected && <GateHint gate={s.gate} />}
+      {game.s === 'run' && exitEnabled && <GateHint />}
 
       {/* 우측 상단: 미니맵 */}
       <canvas ref={miniRef} className="pr-minimap" />
@@ -86,6 +95,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && <StatusBar hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc} />}
       {game.s === 'run' && <SuspicionGauge sg={hud.sg} chase={chase} />}
 
+      <WallHint on={!!s?.wall} />
       <Keys mask={s?.mask ?? 0} />
       <Toast toast={s?.toast} />
 
@@ -127,17 +137,112 @@ function useHeartbeatSound(k) {
   }, []);
 }
 
-// 피격: BOO!! 소리 + 화면 흔들림
+// 피격: "뽀잉" + 부우 "부!" + 화면 흔들림
 function useHitShake(hit) {
   const [shake, setShake] = useState(false);
   useEffect(() => {
     if (!hit) return undefined;
-    playBoo();
+    playSfx('hit_boing');
+    playVoice('boo_gotcha');
     setShake(true);
     const t = setTimeout(() => setShake(false), 500);
     return () => clearTimeout(t);
   }, [hit?.n]);
   return shake;
+}
+
+// 레벨별 추적 배경음 (부우가 쫓아오는 동안): Lv1·2 / Lv3 / Lv4·5. 그 밖의 게임 진행 중은 patrol_sneaky
+function chaseBgm(lv) {
+  if (lv <= 2) return 'chase_lv1';
+  if (lv === 3) return 'chase_lv3';
+  return 'chase_lv4';
+}
+
+// 게임 상황이 바뀌는 순간에 배경음·효과음·목소리를 낸다 (음원: public/assets/sounds/, 설명: CREDITS.md)
+function useGameSounds(s, remaining) {
+  const prev = useRef({});
+  const game = s?.game?.s ?? 'ready';
+  const reason = s?.game?.r;
+  const bs = s?.hud?.bs ?? 'patrol';
+  const candies = s?.collected?.length ?? 0;
+  const gateOpen = s?.gate?.op != null;
+  const cctv = s?.hud?.cc ?? 0;
+  const lv = s?.session?.lv ?? 1;
+
+  // 조금 뒤에 낼 소리 예약 (게임이 끝나거나 화면을 나가면 취소)
+  const timers = useRef([]);
+  const later = (ms, play) => timers.current.push(setTimeout(play, ms));
+  const stopAll = () => {
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    stopGameSounds();
+  };
+
+  // 게임 중에 화면을 나가면 효과음·목소리·예약을 모두 끈다
+  useEffect(() => {
+    return () => stopAll();
+  }, []);
+
+  // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
+  useEffect(() => {
+    const p = prev.current;
+    prev.current = { game, bs, candies, gateOpen, cctv, remaining };
+    if (p.game == null) {
+      // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다. 진행 중인 판이면 배경음만 맞춘다
+      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
+      return;
+    }
+
+    // 시작·끝
+    if (game !== p.game) {
+      if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
+      if (game === 'paused') { stopAll(); stopBgm(); }
+      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
+      if (game === 'clear') {
+        playSfx('clear_fanfare');
+        playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
+        later(2000, () => playVoice('boo_ending'));
+      }
+      if (game === 'over') {
+        stopBgm();
+        if (reason === 'timeout') playSfx('midnight_gong');
+        if (reason === 'caught') playVoice('boo_no_candy');
+        later(1500, () => playSfx('game_over'));
+      }
+    }
+
+    if (game === 'run') {
+      // 부우 상태가 바뀔 때
+      if (bs !== p.bs) {
+        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh');
+        if (bs === 'chase') {
+          playSfx('chase_alert');
+          later(300, () => playVoice('boo_angry'));
+          playBgm(chaseBgm(lv));  // 의심 게이지가 차서 쫓아오는 동안
+        }
+        if (bs === 'search') playVoice('boo_hmm');
+        // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
+        if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
+          playVoice('pumpkin_phew');
+          playBgm('patrol_sneaky');
+        }
+      }
+      // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)
+      if (cctv && !p.cctv) playSfx('cctv_alert');
+      // 사탕 획득
+      if (candies > p.candies) playSfx('candy_get');
+      // 사탕을 다 모아 문이 열림
+      if (gateOpen && !p.gateOpen) {
+        playSfx('gate_open');
+        later(1500, () => playVoice('boo_gate'));
+      }
+      // 남은 시간 30초, 13초에 째깍 (파일이 16초라 두 번이면 끝까지 이어진다)
+      if (remaining != null && p.remaining != null) {
+        if (p.remaining > 30 && remaining <= 30) playSfx('clock_tick');
+        if (p.remaining > 13 && remaining <= 13) playSfx('clock_tick');
+      }
+    }
+  });
 }
 
 // mock 전용: 부우 판단 로직이 붙기 전에 HUD를 미리 보는 버튼 (서버 /api/debug/hud에 값을 넣는다)
@@ -172,13 +277,11 @@ function CandyIcon({ on }) {
 }
 
 // 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.
-function GateHint({ gate }) {
-  const p = gate.op != null ? 1 : 0;
+function GateHint() {
   const text = '🚪 사탕을 모두 모았다! 탈출존으로 이동하자';
   return (
     <div className="pr-gatehint">
       {text}
-      <div className="pr-gatebar"><i style={{ width: `${(p * 100).toFixed(0)}%` }} /></div>
     </div>
   );
 }
@@ -186,6 +289,17 @@ function GateHint({ gate }) {
 function Keys({ mask }) {
   const key = (bit, label) => <span className={mask & bit ? 'on' : ''}>{label}</span>;
   return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
+}
+
+// 벽 안내: 막힌 동안 계속 보이고, 풀리면 잠깐 뒤에 사라진다 (막혔다 풀렸다 할 때 깜빡이지 않게)
+function WallHint({ on }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (on) { setShown(true); return undefined; }
+    const t = setTimeout(() => setShown(false), 700);
+    return () => clearTimeout(t);
+  }, [on]);
+  return shown ? <div className="pr-wall">으앗, 벽이다! 다른 길로 도망가자 👻</div> : null;
 }
 
 function Toast({ toast }) {
@@ -205,6 +319,22 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
   const [saveError, setSaveError] = useState(null);
   const game = snap?.game ?? { s: 'ready' };
   const session = snap?.session;
+    // 연결되면 3 → 2 → 1 → 시작
+  const [count, setCount] = useState(null);
+  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error;
+  useEffect(() => {
+    if (!canStart) { setCount(null); return; }
+    setCount(3);
+    const id = setInterval(() => setCount((n) => Math.max(n - 1, 0)), 1000);
+    return () => clearInterval(id);
+  }, [canStart]);
+  useEffect(() => {
+    if (count === 0) engine?.sendStart();
+  }, [count]);
+  // 카운트다운 소리: 3·2·1은 "띵", START!는 높고 긴 "띵~"
+  useEffect(() => {
+    if (count != null) playDing(count === 0);
+  }, [count]);
 
   if (snap?.error) {
     return (
@@ -221,10 +351,16 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개를 모아 부우를 피해 탈출하라!</p>
           <p className="pr-small">W/S 전진·후진 · A/D 회전 · 부우에게 3번 잡히면 끝</p>
-          <button type="button" className="pr-button" disabled={!snap?.connected} onClick={() => engine?.sendStart()}>시작 (Enter)</button>
+          <div className="pr-countdown">
+            {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
+          </div>
         </div>
       </div>
     );
+  }
+
+  if (game.s === 'paused') {
+    return <div className="pr-overlay"><div><h1>일시정지</h1><p>게임이 재개되면 이어서 진행합니다.</p></div></div>;
   }
 
   if (game.s === 'over') {

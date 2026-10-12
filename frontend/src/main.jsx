@@ -1,14 +1,15 @@
-import React from 'react';
+import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';
-import QuarterDemo from './game/QuarterDemo.jsx';
 import './styles.css';
 
-// 주소에 ?demo가 있으면 3D 쿼터뷰 확인 화면, 없으면 원래 게임
-const demo = new URLSearchParams(location.search).has('demo')
+// Development-only, disconnected art inspection. It never starts GameEngine.
+const params = new URLSearchParams(location.search);
+const preview = import.meta.env.DEV && (params.has('artPreview') || params.has('demo'));
+const ArtPreview = import.meta.env.DEV ? lazy(() => import('./game/ArtPreview.jsx')) : null;
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    {demo ? <QuarterDemo /> : <App />}
+    {preview ? <Suspense fallback={<p>아트 미리보기 불러오는 중…</p>}><ArtPreview /></Suspense> : <App />}
   </React.StrictMode>
 );

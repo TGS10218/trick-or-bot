@@ -11,6 +11,10 @@
   <depend>tob_interfaces</depend>
   <depend>geometry_msgs</depend>
   <depend>nav2_msgs</depend>
+  <depend>action_msgs</depend>
+  <depend>irobot_create_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>ament_index_python</depend>
   <depend>python3-yaml</depend>
 

@@ -11,6 +11,7 @@ import sys
 from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
+from fastapi import WebSocketDisconnect
 import pytest
 from starlette.datastructures import State
 import yaml
@@ -20,6 +21,7 @@ from backend.app import levels
 from backend.app import main as api
 from backend.app.bridge.mock_bridge import MockBridge
 from backend.app.game import Game
+from backend.app.ws_game import ws_game
 from backend.tools.pick_candies import candy_ids, save_layout
 from ros2_ws.src.tob_game.tob_game.level_loader import load_level as ros_load
 from ros2_ws.src.tob_game.tob_game.rules import evaluate, RoundState
@@ -51,6 +53,9 @@ class BridgeFixture:
     def pumpkin_pose(self):
         assert not self.remote_game, '실제 모드에서 자체 위치 판정을 호출했습니다'
         return self.pose
+
+    def boo_state(self, active):
+        return None  # 부우 상태는 이 시험의 대상이 아니다
 
     def game_state(self):
         return self.snapshot
@@ -206,7 +211,7 @@ def test_mock_server_lifespan_and_websocket(config_files, monkeypatch, tmp_path)
         with client.websocket_connect('/ws/game') as ws:
             messages = [ws.receive_json() for _ in range(4)]
             assert [m['t'] for m in messages] == ['st', 'cds', 'gt', 'hud']
-            assert messages[2] == {'t': 'gt', 'op': None, 'dw': None, 'need': 0.0}
+            assert messages[2] == {'t': 'gt', 'op': None, 'dw': None, 'need': 0.0, 'lv': 1}
         assert client.post('/api/game/start').json() == {'state': 'run'}
         common['layout']['exit_zone']['radius_m'] = 0.8
         path.write_text(yaml.safe_dump(common), encoding='utf-8')
@@ -276,6 +281,71 @@ def test_remote_game_remains_authoritative(config_files, monkeypatch):
             with suppress(asyncio.CancelledError):
                 await task
     asyncio.run(run())
+
+
+def test_remote_pause_preserves_elapsed_and_resume_clock(config_files, monkeypatch):
+    """PAUSED는 반복 수신·재접속 동안 같은 시간이며 재개 후 서버 경과시간에서 이어진다."""
+    cfg = levels.load_level(1, display_path=config_files[0])
+    bridge = BridgeFixture()
+    bridge.remote_game = True
+    game = Game(cfg, bridge)
+    clock = {'now': 100.0}
+    monkeypatch.setattr(game_module.time, 'time', lambda: clock['now'])
+    snapshot = {'round_id': 'paused-round', 'collected': [], 'candy_total': 2,
+                'max_hp': 3, 'hp': 3, 'exit_enabled': False, 'phase': 1,
+                'elapsed_s': 5.0, 'remaining_s': 15.0, 'reason': ''}
+
+    async def run():
+        await game._sync(snapshot)
+        assert game.state == 'run' and game.t0 == 95.0
+        snapshot.update(phase=2, elapsed_s=7.0, remaining_s=13.0)
+        clock['now'] = 102.0
+        await game._sync(snapshot)
+        paused = json.loads(game.state_msg())
+        assert paused == {'t': 'st', 's': 'paused', 'dur': 20.0, 't0': 95.0, 'el': 7.0, 'lv': 1}
+        clock['now'] = 142.0
+        await game._sync(snapshot)
+        assert json.loads(game.state_msg()) == paused
+        assert game.t_end is None and game.last_clear is None
+        assert await game.start() is None and bridge.calls == []
+        snapshot['phase'] = 1
+        await game._sync(snapshot)
+        resumed = json.loads(game.state_msg())
+        assert resumed == {'t': 'st', 's': 'run', 'dur': 20.0, 't0': 135.0, 'lv': 1}
+        snapshot.update(phase=3, elapsed_s=8.0, remaining_s=12.0,
+                        collected=['first-id', 'last-id'], exit_enabled=True)
+        clock['now'] = 143.0
+        await game._sync(snapshot)
+        assert json.loads(game.state_msg())['el'] == 8.0
+        clock['now'] = 200.0
+        assert json.loads(game.state_msg())['el'] == 8.0
+        assert game.last_clear['time'] == 8.0
+
+    asyncio.run(run())
+
+
+@pytest.mark.parametrize('state,resets', [('ready', True), ('run', False), ('paused', False)])
+def test_last_viewer_disconnect_preserves_active_round_position(config_files, state, resets):
+    """일시정지 상태에서 화면을 닫아도 시작 좌표로 되돌리지 않는다."""
+    bridge = BridgeFixture()
+    game = Game(levels.load_level(1, display_path=config_files[0]), bridge)
+    game.state = state
+
+    class ClosedViewer:
+        app = SimpleNamespace(state=SimpleNamespace(
+            game=game, bridge=bridge, teleop=SimpleNamespace(owner=None)))
+
+        async def accept(self):
+            pass
+
+        async def send_text(self, message):
+            pass
+
+        async def receive_text(self):
+            raise WebSocketDisconnect()
+
+    asyncio.run(ws_game(ClosedViewer()))
+    assert bridge.calls == ([('reset_pumpkin',)] if resets else [])
 
 
 def test_editor_updates_only_selected_data(config_files):

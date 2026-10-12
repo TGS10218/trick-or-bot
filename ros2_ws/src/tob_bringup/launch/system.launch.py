@@ -25,3 +25,105 @@
 # SSH 배포·자동 설치·프로세스 관리 시스템까지 구현하지 않는다.
 # [완료 기준]
 # 선택한 모드의 노드만 실행되고 네임스페이스·시각 설정이 일치한다.
+#
+# [구현 메모]
+# - 실행 노드는 모두 중앙 PC에서 돈다. TurtleBot 드라이버·센서·도킹은 로봇에서 이미 실행 중이어야 한다.
+# - 각 부분은 인자로 끌 수 있다: localization, perception, robot, game, navigation, rviz, web.
+# - 저장소 위치는 TOB_REPO → 이 파일의 실제 경로(--symlink-install) 순서로 찾는다.
+#   찾으면 소스의 level1.yaml을 game_manager와 웹 서버에 같은 절대 경로로 넘긴다.
+# - SafetyState 발행자(safety_supervisor)는 아직 없다. 시험용 허가는 test_safety.launch.py로 따로 띄운다.
+
+import os
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import (DeclareLaunchArgument, ExecuteProcess, GroupAction,
+                            IncludeLaunchDescription, LogInfo, OpaqueFunction)
+from launch.conditions import IfCondition
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+
+LEVEL = 'ros2_ws/src/tob_game/config/levels/level1.yaml'
+PARTS = {
+    'localization': '두 로봇 AMCL·지도·robot_pose_node',
+    'perception': 'Boo 카메라 탐지·target_localizer (GPU)',
+    'robot': '펌킨 velocity_gate·collision_monitor',
+    'game': 'game_manager·pumpkin_controller',
+    'navigation': 'Boo Nav2·boo_controller',
+}
+
+
+def _find_repo() -> Path | None:
+    candidates = [os.environ.get('TOB_REPO', ''), *Path(__file__).resolve().parents]
+    for c in candidates:
+        if c and (Path(c) / 'backend/app/main.py').is_file():
+            return Path(c)
+    return None
+
+
+def _include(name, condition, **args):
+    path = Path(get_package_share_directory('tob_bringup')) / 'launch' / f'{name}.launch.py'
+    return GroupAction(condition=condition, actions=[IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(str(path)), launch_arguments=args.items())])
+
+
+def _setup(context):
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    repo = _find_repo()
+    level = (LaunchConfiguration('level_path').perform(context)
+             or os.environ.get('TOB_LEVEL_PATH', ''))
+    if not level and repo is not None:
+        level = str(repo / LEVEL)
+    actions = [LogInfo(msg=f'저장소: {repo or "찾지 못함 (TOB_REPO 지정)"} / 레벨: {level or "기본값"}')]
+
+    on = {p: IfCondition(LaunchConfiguration(p)) for p in PARTS}
+    actions += [
+        _include('localization', on['localization'], use_sim_time=use_sim_time),
+        _include('perception', on['perception'], use_sim_time=use_sim_time,
+                 debug=LaunchConfiguration('debug')),
+        _include('robot', on['robot'], use_sim_time=use_sim_time,
+                 collision_monitor=LaunchConfiguration('collision_monitor')),
+        _include('game', on['game'], use_sim_time=use_sim_time, level_path=level),
+        _include('navigation', on['navigation'], namespace='robot1',
+                 use_sim_time=use_sim_time),
+    ]
+
+    viz = Path(get_package_share_directory('turtlebot4_viz')) / 'launch/view_navigation.launch.py'
+    for ns in ('robot1', 'robot2'):
+        actions.append(GroupAction(condition=IfCondition(LaunchConfiguration('rviz')), actions=[
+            IncludeLaunchDescription(PythonLaunchDescriptionSource(str(viz)),
+                                     launch_arguments={'namespace': f'/{ns}'}.items())]))
+
+    if LaunchConfiguration('web').perform(context) == 'true':
+        python = repo / 'backend/.venv/bin/python' if repo else None
+        if python is None or not python.is_file():
+            actions.append(LogInfo(msg=f'웹 서버를 실행하지 않음: {python or "저장소"}가 없습니다. '
+                                       'README 설치 절차로 backend/.venv를 만들거나 web:=false로 실행'))
+        else:
+            env = {'TOB_LEVEL_PATH': level} if level else {}
+            actions.append(ExecuteProcess(
+                cmd=[str(python), '-m', 'uvicorn', 'app.main:app',
+                     '--host', '0.0.0.0', '--port', LaunchConfiguration('web_port')],
+                cwd=str(repo / 'backend'), additional_env=env, output='screen', name='web'))
+    return actions
+
+
+def generate_launch_description():
+    args = [
+        DeclareLaunchArgument('use_sim_time', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('level_path', default_value='',
+                              description='비우면 TOB_LEVEL_PATH → 저장소 소스의 level1.yaml'),
+        DeclareLaunchArgument('debug', default_value='false', choices=['true', 'false'],
+                              description='탐지 디버그 영상 발행'),
+        DeclareLaunchArgument('collision_monitor', default_value='true', choices=['true', 'false'],
+                              description='펌킨 라이다 충돌 방지 (robot.launch.py)'),
+        DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
+                              description='두 로봇 RViz (초기 위치 지정용)'),
+        DeclareLaunchArgument('web', default_value='true', choices=['true', 'false'],
+                              description='게임 웹 서버(uvicorn) 실행'),
+        DeclareLaunchArgument('web_port', default_value='8000'),
+    ]
+    args += [DeclareLaunchArgument(p, default_value='true', choices=['true', 'false'],
+                                   description=d) for p, d in PARTS.items()]
+    return LaunchDescription(args + [OpaqueFunction(function=_setup)])

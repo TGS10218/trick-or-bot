@@ -25,3 +25,38 @@
 # 웹 서버·카메라·Nav2를 이 파일에서 중복 실행하지 않는다.
 # [완료 기준]
 # 명시적인 시작 요청 전에는 게임이 진행되지 않고 노드 연결이 준비된다.
+#
+# [구현 메모]
+# - game_manager는 tob_game의 단독 launch(level_path 해석 포함)를 그대로 포함한다.
+# - boo_controller는 Nav2와 함께 navigation.launch.py가 실행하므로 여기서 중복 실행하지 않는다.
+# - 자동 복귀는 아직 구현되지 않았다.
+
+from pathlib import Path
+
+from ament_index_python.packages import get_package_share_directory
+from launch import LaunchDescription
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
+from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
+from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+def generate_launch_description():
+    game_launch = Path(get_package_share_directory('tob_game')) / 'launch/game_manager.launch.py'
+    control = Path(get_package_share_directory('tob_control')) / 'config/control.yaml'
+    use_sim_time = LaunchConfiguration('use_sim_time')
+    return LaunchDescription([
+        DeclareLaunchArgument('use_sim_time', default_value='false', choices=['true', 'false']),
+        DeclareLaunchArgument('level_path', default_value='',
+                              description='비우면 TOB_LEVEL_PATH 또는 game_manager.yaml 경로 사용'),
+        DeclareLaunchArgument('control_params', default_value=str(control)),
+        IncludeLaunchDescription(
+            PythonLaunchDescriptionSource(str(game_launch)),
+            launch_arguments={'level_path': LaunchConfiguration('level_path'),
+                              'use_sim_time': use_sim_time}.items()),
+        Node(package='tob_control', executable='pumpkin_controller', name='pumpkin_controller',
+             output='screen',
+             parameters=[LaunchConfiguration('control_params'),
+                         {'use_sim_time': ParameterValue(use_sim_time, value_type=bool)}]),
+    ])

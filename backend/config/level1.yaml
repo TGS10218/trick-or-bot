@@ -6,7 +6,7 @@ map_yaml: ../maps/holloween_pumpkin.yaml
 video_fps: 15
 heartbeat_radius_m: 2.0  # 화면 효과용 거리이며 잡힘 조건이 아니다.
 cctv: []
-gate_yaw_rad: 0.0       # 탈출문 그림 방향. 성공 판정에는 사용하지 않는다.
+gate_yaw_rad: 1.57       # 탈출문 그림 방향. 성공 판정에는 사용하지 않는다.
 
 # mock 전용 순찰선. 실물 Boo FSM·Nav2 설정과 별개이며 기존 값을 유지한다.
 boo_patrol:

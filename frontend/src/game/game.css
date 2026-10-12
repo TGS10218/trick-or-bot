@@ -122,6 +122,15 @@
 .pr-keys span.on { background: #f80; color: #000; border-color: #f80; }
 
 /* 알림 */
+.pr-wall { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 9px 20px; border-radius: 12px;
+           background: rgba(30, 12, 48, .88); border: 1px solid rgba(255, 136, 46, .7); color: #ffe2c4; font-weight: 800;
+           box-shadow: 0 0 18px rgba(255, 136, 46, .35); white-space: nowrap; animation: pr-wobble .45s ease-out; }
+@keyframes pr-wobble {
+  0% { transform: translateX(-50%) scale(.7); opacity: 0; }
+  45% { transform: translateX(calc(-50% - 6px)) scale(1.04); opacity: 1; }
+  70% { transform: translateX(calc(-50% + 4px)); }
+  100% { transform: translateX(-50%); }
+}
 .pr-toast { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 10px;
             background: rgba(120, 40, 200, .85); color: #fff; font-weight: 700; animation: pr-pop .35s ease-out; white-space: nowrap; }
 @keyframes pr-pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
@@ -146,3 +155,7 @@
 .pr-debug .bad { color: #f66; }
 .pr-debug .pick { color: #fc6; }
 .pr-nodebug .pr-debug { display: none; }
+
+/* 카운트 다운 */
+.pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
+                text-shadow: 0 0 30px rgba(255,140,0,.7); }

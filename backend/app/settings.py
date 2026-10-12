@@ -13,3 +13,7 @@ MOCK = os.environ.get("MOCK", "0") == "1"
 ROBOT_CONFIG = os.environ.get("ROBOT_CONFIG", "robot.yaml")
 with open(CONFIG_DIR / ROBOT_CONFIG, encoding="utf-8") as f:
     ROBOT = yaml.safe_load(f)
+
+# 관리자 로그인. 운영 환경에서는 반드시 환경변수로 바꾼다
+ADMIN_ID = os.environ.get("ADMIN_ID", "admin")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "1234")

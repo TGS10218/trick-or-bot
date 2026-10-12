@@ -1,9 +1,11 @@
 import asyncio
 import math
 import threading
+import time
 
 import rclpy
-from geometry_msgs.msg import TwistStamped
+from geometry_msgs.msg import Twist, TwistStamped
+from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
@@ -11,14 +13,26 @@ from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.signals import SignalHandlerOptions
 from rclpy.time import Time
-from sensor_msgs.msg import CameraInfo, CompressedImage
+from sensor_msgs.msg import BatteryState, CameraInfo, CompressedImage
+from std_msgs.msg import Bool
 from tf2_ros import Buffer, ExtrapolationException, TransformException, TransformListener
-from tob_interfaces.msg import GameState
+from tob_interfaces.msg import BooState, GameState
 from tob_interfaces.srv import GameCommand
 
 from ..protocol import Pose7
 from ..settings import ROBOT
 from .base import Bridge, VideoSink
+
+try:  # TurtleBot4(Create 3) 메시지. 없으면 도킹 기능만 끈다
+    from irobot_create_msgs.action import Dock, Undock
+    from irobot_create_msgs.msg import DockStatus
+except ImportError:
+    Dock = Undock = DockStatus = None
+
+try:  # Nav2 Collision Monitor 상태. 없으면 벽 안내만 끈다
+    from nav2_msgs.msg import CollisionMonitorState
+except ImportError:
+    CollisionMonitorState = None
 
 COMMAND_TIMEOUT_S = 2.0  # game_manager 서비스 응답을 기다리는 최대 시간
 
@@ -26,6 +40,19 @@ IMAGE_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=Histor
 # docs/interfaces.md 10.1 상태 메시지 권장 QoS
 STATE_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
                        history=HistoryPolicy.KEEP_LAST, depth=1)
+# 로봇 센서 상태(배터리·도크): best effort 구독은 reliable 발행자와도 연결된다
+SENSOR_QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, history=HistoryPolicy.KEEP_LAST, depth=1)
+# 관리자 회수 신호: 늦게 뜬 부우 노드도 현재 값을 받아야 한다
+LATCHED_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.TRANSIENT_LOCAL,
+                         history=HistoryPolicy.KEEP_LAST, depth=1)
+ROBOTS = ("pumpkin", "boo")
+# BooState.behavior → 화면 부우 상태. IDLE(게임 진행 전·후)은 순찰로 보인다
+BEHAVIOR_TO_WEB = {BooState.IDLE: "patrol", BooState.PATROL: "patrol", BooState.SUSPECT: "suspect",
+                   BooState.CHASE: "chase", BooState.SEARCH: "search"}
+BOO_STATE_TIMEOUT_S = 1.0  # boo_controller는 10 Hz로 보낸다. 이만큼 끊기면 모르는 것으로 본다
+# 플레이어가 마지막으로 전진 명령을 보낸 뒤 이 시간 안에만 벽 안내를 띄운다.
+# Collision Monitor 상태는 바뀔 때만 오므로, 노드가 꺼져 마지막 값이 남아도 안내가 계속 뜨지 않게 하기 위함
+BLOCKED_HOLD_S = 0.5
 
 
 class RosBridge(Bridge):
@@ -52,6 +79,9 @@ class RosBridge(Bridge):
         # 회차 시작은 game_manager가 판정한다 (docs/interfaces.md 5.6 GameCommand)
         self._game_cmd = self._node.create_client(GameCommand, "/tob/game/command")
         self._game_state: dict | None = None
+        # 부우 행동·의심 게이지: boo_controller가 탐지 결과로 계산한 값을 화면에 그대로 옮긴다
+        self._boo_state: tuple[dict, float] | None = None  # (값, 받은 시각 monotonic)
+        self._node.create_subscription(BooState, ROBOT["boo"]["state_topic"], self._on_boo_state, STATE_QOS)
         self._node.create_subscription(GameState, "/tob/game/state", self._on_game_state, STATE_QOS)
         self._node.create_subscription(CompressedImage, cfg["image_topic"], self._on_image, IMAGE_QOS)
         # 카메라 내부 파라미터: camera_info가 오면 그 값, 아직 없으면 자리표시 값
@@ -66,9 +96,55 @@ class RosBridge(Bridge):
         self._boo_map, self._boo_base = boo["map_frame"], boo["base_frame"]
         self._boo_tf, self._boo_tf_node, self._boo_tf_listener = self._make_tf("trick_or_bot_tf_boo", boo)
 
+        # 관리자 회수: 두 로봇 모두 cmd_vel에 직접 발행한다 (펌킨은 pumpkin_controller의 게임 상태 검사를 거치지 않는다).
+        # 부우 자율 이동 정지는 override 신호를 받은 부우 쪽 노드가 맡는다
+        self._pumpkin_admin_pub = self._cmd_vel_pub("pumpkin", cfg["admin_cmd_vel_topic"], cfg["admin_cmd_vel_type"])
+        self._boo_cmd_pub = self._cmd_vel_pub("boo", boo["cmd_vel_topic"], boo["cmd_vel_type"])
+        self._override_pub = self._node.create_publisher(Bool, boo["override_topic"], LATCHED_QOS)
+        self._boo_override = False
+        self._boo_sink: VideoSink | None = None
+        self._node.create_subscription(CompressedImage, boo["image_topic"], self._on_boo_image, IMAGE_QOS)
+
+        # 로봇별 배터리·도킹 상태와 도킹 액션
+        self._status = {r: {"docked": None, "battery": None, "dock_busy": None} for r in ROBOTS}
+        self._dock_clients: dict[str, dict[str, ActionClient]] = {}
+        for r in ROBOTS:
+            c = ROBOT[r]
+            self._node.create_subscription(
+                BatteryState, c["battery_topic"], lambda m, r=r: self._on_battery(r, m), SENSOR_QOS)
+            if Dock is not None:
+                self._node.create_subscription(
+                    DockStatus, c["dock_status_topic"], lambda m, r=r: self._on_dock_status(r, m), SENSOR_QOS)
+                self._dock_clients[r] = {"dock": ActionClient(self._node, Dock, c["dock_action"]),
+                                         "undock": ActionClient(self._node, Undock, c["undock_action"])}
+
+        # 벽 안내: collision_monitor가 전방 영역 때문에 펌킨 명령을 막는 중인지
+        self._cm_wall = False
+        self._forward_at = 0.0  # 플레이어가 마지막으로 전진(lin > 0)을 요청한 시각 (monotonic)
+        if CollisionMonitorState is not None and cfg.get("collision_state_topic"):
+            self._node.create_subscription(CollisionMonitorState, cfg["collision_state_topic"],
+                                           self._on_collision_state, 10)
+
         self._executor = SingleThreadedExecutor()
         self._executor.add_node(self._node)
         self._thread = threading.Thread(target=self._spin, daemon=True)
+
+    def _cmd_vel_pub(self, robot: str, topic: str, msg_type: str):
+        if msg_type not in ("Twist", "TwistStamped"):
+            raise ValueError(f"{robot} cmd_vel 타입 {msg_type} 는 Twist 또는 TwistStamped여야 합니다 (robot.yaml)")
+        return self._node.create_publisher(TwistStamped if msg_type == "TwistStamped" else Twist, topic, 10)
+
+    def _publish_twist(self, pub, frame: str, lin: float, ang: float) -> None:
+        if pub.msg_type is TwistStamped:
+            msg = TwistStamped()
+            msg.header.stamp = self._node.get_clock().now().to_msg()
+            msg.header.frame_id = frame
+            twist = msg.twist
+        else:
+            msg = twist = Twist()
+        twist.linear.x = lin
+        twist.angular.z = ang
+        pub.publish(msg)
 
     @staticmethod
     def _make_tf(name: str, cfg: dict):
@@ -89,9 +165,14 @@ class RosBridge(Bridge):
         self._node.get_logger().info(
             f"이동 요청 → {self._cmd_pub.topic_name}, "
             f"image ← {cfg['image_topic']}, tf ← {cfg['tf_topic']}")
+        self.set_boo_override(False)  # 이전 서버가 남긴 회수 신호를 지운다
+        if Dock is None:
+            self._node.get_logger().warning("irobot_create_msgs가 없어 도킹 기능을 끕니다")
 
     def stop(self) -> None:
         self.send_cmd(0.0, 0.0)
+        if self._boo_override:
+            self.send_boo_cmd(0.0, 0.0)
         self._executor.shutdown()
         for listener, node in ((self._tf_listener, self._tf_node), (self._boo_tf_listener, self._boo_tf_node)):
             listener.unregister()
@@ -101,6 +182,9 @@ class RosBridge(Bridge):
 
     def set_video_sink(self, sink: VideoSink) -> None:
         self._sink = sink
+
+    def set_boo_video_sink(self, sink: VideoSink) -> None:
+        self._boo_sink = sink
 
     def camera_info(self) -> dict:
         return dict(self._cam) if self._cam else dict(ROBOT["camera_placeholder"])
@@ -118,6 +202,76 @@ class RosBridge(Bridge):
         msg.twist.linear.x = lin
         msg.twist.angular.z = ang
         self._cmd_pub.publish(msg)
+        if lin > 0:
+            self._forward_at = time.monotonic()
+
+    def _on_collision_state(self, msg) -> None:
+        # 라이다가 끊기면 polygon_name이 "invalid source"로 온다. 그때는 벽이 아니므로 안내하지 않는다
+        self._cm_wall = (msg.action_type != CollisionMonitorState.DO_NOTHING
+                         and msg.polygon_name not in ("", "invalid source"))
+
+    def pumpkin_blocked(self) -> bool:
+        return self._cm_wall and time.monotonic() - self._forward_at < BLOCKED_HOLD_S
+
+    # ---- 관리자 제어 ----
+    def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        self._publish_twist(self._pumpkin_admin_pub, self._base_frame, lin, ang)
+
+    def send_boo_cmd(self, lin: float, ang: float) -> None:
+        self._publish_twist(self._boo_cmd_pub, self._boo_base, lin, ang)
+
+    def set_boo_override(self, on: bool) -> None:
+        self._boo_override = on
+        self._override_pub.publish(Bool(data=on))
+
+    def robot_status(self, robot: str) -> dict:
+        return dict(self._status[robot])
+
+    def _on_battery(self, robot: str, msg: BatteryState) -> None:
+        p = float(msg.percentage)
+        self._status[robot]["battery"] = min(1.0, max(0.0, p)) if math.isfinite(p) else None
+
+    def _on_dock_status(self, robot: str, msg) -> None:
+        self._status[robot]["docked"] = bool(msg.is_docked)
+
+    async def dock(self, robot: str, undock: bool = False) -> str | None:
+        if robot not in self._status:
+            return f"알 수 없는 로봇: {robot}"
+        if Dock is None:
+            return "irobot_create_msgs가 없어 도킹 기능을 쓸 수 없습니다"
+        status = self._status[robot]
+        if status["dock_busy"]:
+            return f"이미 {status['dock_busy']} 동작 중입니다"
+        kind = "undock" if undock else "dock"
+        client = self._dock_clients[robot][kind]
+        if not client.server_is_ready():
+            return f"{ROBOT[robot][kind + '_action']} 액션 서버에 연결되지 않았습니다"
+        status["dock_busy"] = kind
+        handle = await self._await_ros(client.send_goal_async((Undock if undock else Dock).Goal()))
+        if handle is None or not handle.accepted:
+            status["dock_busy"] = None
+            return f"{kind} 요청이 {'응답 없이 만료' if handle is None else '거절'}되었습니다"
+        handle.get_result_async().add_done_callback(lambda f: self._dock_done(robot, kind, f))
+        return None
+
+    def _dock_done(self, robot: str, kind: str, future) -> None:
+        try:
+            result = future.result()
+            self._node.get_logger().info(f"{robot} {kind} 종료: status={result.status}")
+        except Exception as e:  # executor 스레드에서 예외를 삼키지 않으면 spin이 멈춘다
+            self._node.get_logger().warning(f"{robot} {kind} 결과 수신 실패: {e}")
+        self._status[robot]["dock_busy"] = None
+
+    async def _await_ros(self, ros_future):
+        """rclpy future를 asyncio에서 기다린다. COMMAND_TIMEOUT_S 안에 결과가 없으면 None."""
+        loop = asyncio.get_running_loop()
+        done = loop.create_future()
+        ros_future.add_done_callback(
+            lambda f: loop.call_soon_threadsafe(lambda: done.done() or done.set_result(f.result())))
+        try:
+            return await asyncio.wait_for(done, COMMAND_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            return None
 
     def _on_game_state(self, msg: GameState) -> None:
         # executor 스레드에서 dict 하나로 바꿔 끼운다. 게임 루프(asyncio)는 game_state()로 읽기만 한다
@@ -131,6 +285,17 @@ class RosBridge(Bridge):
 
     def game_state(self) -> dict | None:
         return self._game_state
+
+    def _on_boo_state(self, msg: BooState) -> None:
+        state = {"bs": BEHAVIOR_TO_WEB.get(msg.behavior, "patrol"),
+                 "sg": round(min(1.0, max(0.0, float(msg.suspicion))), 3), "round": msg.round_id}
+        self._boo_state = (state, time.monotonic())
+
+    def boo_state(self, active: bool) -> dict | None:
+        if self._boo_state is None:
+            return None
+        state, rx = self._boo_state
+        return state if time.monotonic() - rx < BOO_STATE_TIMEOUT_S else None
 
     async def request_start(self, level: int) -> tuple[bool, str]:
         return await self._game_command(GameCommand.Request.START, level, "")
@@ -178,6 +343,13 @@ class RosBridge(Bridge):
         return self._latest_pose(self._boo_tf, self._boo_map, self._boo_base)
 
     # ---- 영상 ----
+    def _on_boo_image(self, msg: CompressedImage) -> None:
+        sink = self._boo_sink
+        if sink is None or not sink.want_frame():
+            return
+        stamp = msg.header.stamp
+        sink.push(stamp.sec + stamp.nanosec * 1e-9, None, bytes(msg.data))  # 관리자 화면용, AR 없음
+
     def _on_image(self, msg: CompressedImage) -> None:
         sink = self._sink
         if sink is None or not sink.want_frame():

@@ -1,0 +1,27 @@
+{
+  "lobby": {
+    "loopStart": 10.006,
+    "loopEnd": 90.024
+  },
+  "patrol_sneaky": {
+    "loopStart": 10.476,
+    "loopEnd": 60.587
+  },
+  "chase_lv1": {
+    "loopStart": 11.274,
+    "loopEnd": 91.293
+  },
+  "chase_lv3": {
+    "loopStart": 12.122,
+    "loopEnd": 50.735
+  },
+  "chase_lv4": {
+    "loopStart": 19.605,
+    "loopEnd": 97.429,
+    "startAt": 5.0
+  },
+  "clear_party": {
+    "loopStart": 14.966,
+    "loopEnd": 110.973
+  }
+}

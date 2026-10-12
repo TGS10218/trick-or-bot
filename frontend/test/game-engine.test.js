@@ -1,0 +1,164 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+// Canvas assets are initialized at import time; these tests exercise only WS state/time handling.
+const canvasContext = new Proxy({}, {
+  get(target, key) {
+    return target[key] ?? (() => ({ addColorStop() {} }));
+  },
+});
+globalThis.document = { createElement: () => ({ getContext: () => canvasContext }) };
+const { GameEngine } = await import('../src/game/engine.js');
+
+function fixture() {
+  const engine = new GameEngine({
+    lv: 1, video: { getContext: () => canvasContext }, minimap: {}, onChange() {},
+  });
+  engine.drawMinimap = () => {};
+  let now = 100;
+  engine.serverNow = () => now;
+  return { engine, time: value => { now = value; }, receive: message => engine.onGameMessage(JSON.stringify(message)) };
+}
+
+test('server pause freezes elapsed time and resume continues from the supplied start time', () => {
+  const { engine, time, receive } = fixture();
+  receive({ t: 'st', s: 'run', t0: 95, dur: 20 });
+  assert.equal(engine.remainingSec(), 15);
+  time(102);
+  receive({ t: 'st', s: 'paused', t0: 95, dur: 20, el: 7 });
+  time(142);
+  assert.equal(engine.remainingSec(), 13);
+  receive({ t: 'st', s: 'run', t0: 135, dur: 20 });
+  assert.equal(engine.remainingSec(), 13);
+  time(143);
+  assert.equal(engine.remainingSec(), 12);
+  receive({ t: 'st', s: 'clear', t0: 135, dur: 20, el: 8 });
+  time(1000);
+  assert.equal(engine.remainingSec(), 12);
+  assert.equal(engine.game.s, 'clear');
+});
+
+test('candy totals, countdown and gate animation never create a local game result', () => {
+  const { engine, time, receive } = fixture();
+  engine.session = { candies: [{ id: 'server-candy' }] };
+  receive({ t: 'st', s: 'run', t0: 95, dur: 20 });
+  receive({ t: 'cds', ids: ['server-candy'] });
+  assert.equal(engine.allCollected(), true);
+  assert.equal(engine.gateProgress(), 0);
+  assert.equal(engine.game.s, 'run');
+  receive({ t: 'gt', op: 100, dw: null, need: 0 });
+  assert.equal(engine.gateProgress(), 1);
+  assert.equal(engine.game.s, 'run');
+  time(1000);
+  assert.equal(engine.remainingSec(), 0);
+  assert.equal(engine.game.s, 'run');
+  receive({ t: 'st', s: 'clear', t0: 95, dur: 20, el: 5 });
+  assert.equal(engine.game.s, 'clear');
+});
+
+test('exit artwork yaw and legacy front offset never move the zone center', () => {
+  const { engine } = fixture();
+  engine.session = { gate: { x: 12, y: -9, yaw: Math.PI / 2, front: 2, zoneR: 0.7 } };
+  assert.deepEqual(engine.gateFront(), [12, -9]);
+});
+
+function browserFixture(t) {
+  const instances = [];
+  class Socket {
+    static OPEN = 1;
+    constructor(url) { this.url = url; this.readyState = 0; instances.push(this); }
+    send() {}
+    close() { this.readyState = 3; this.onclose?.(); }
+  }
+  for (const [name, value] of Object.entries({
+    WebSocket: Socket, location: { protocol: 'http:', host: 'fixture.invalid' },
+    removeEventListener() {}, createImageBitmap: async () => ({ close() {} }),
+  })) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]);
+  }
+  document.removeEventListener = () => {};
+  return instances;
+}
+
+test('destroy cancels reconnects and already queued callbacks cannot create duplicate sockets or reset games', t => {
+  const sockets = browserFixture(t), queued = new Map(), cancelled = [];
+  let id = 0;
+  t.mock.method(globalThis, 'setTimeout', callback => { queued.set(++id, callback); return id; });
+  t.mock.method(globalThis, 'clearTimeout', timer => cancelled.push(timer));
+  const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected game reset'); });
+  const { engine } = fixture();
+  engine.connectGame(); engine.connectGame();
+  engine.connectVideo(); engine.connectVideo();
+  assert.equal(sockets.length, 2);
+  sockets.forEach(socket => socket.close());
+  assert.equal(queued.size, 2);
+  engine.destroy();
+  for (const [timer, callback] of queued) {
+    assert.ok(cancelled.includes(timer));
+    callback(); // Event already queued when teardown ran.
+  }
+  engine.connectGame(); engine.connectVideo();
+  sockets[0].onmessage({ data: JSON.stringify({ t: 'st', s: 'clear', dur: 20 }) });
+  engine.onGameMessage(JSON.stringify({ t: 'st', s: 'clear', dur: 20 }));
+  assert.equal(sockets.length, 2);
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('stale socket callbacks cannot replace or mutate the current connection', t => {
+  const sockets = browserFixture(t), callbacks = [];
+  t.mock.method(globalThis, 'setTimeout', callback => { callbacks.push(callback); return callbacks.length; });
+  t.mock.method(globalThis, 'clearTimeout', () => {});
+  const { engine } = fixture();
+  engine.connectGame();
+  const old = sockets[0]; old.close(); callbacks[0]();
+  assert.equal(sockets.length, 2);
+  old.onmessage({ data: JSON.stringify({ t: 'p', a: [9, 9, 9] }) });
+  old.onopen();
+  assert.equal(engine.pose, null);
+  assert.equal(engine.ws, sockets[1]);
+  engine.destroy();
+});
+
+test('an image decoded after teardown is closed without rendering or measurement messages', async t => {
+  browserFixture(t);
+  let resolveBitmap, closed = 0, draws = 0;
+  t.mock.method(globalThis, 'createImageBitmap', () => new Promise(resolve => { resolveBitmap = resolve; }));
+  const { engine } = fixture();
+  engine.drawFrame = () => { draws++; };
+  engine.pending = new ArrayBuffer(44);
+  const decoding = engine.decodeLatest();
+  engine.destroy();
+  resolveBitmap({ close() { closed++; } });
+  await decoding;
+  assert.equal(closed, 1);
+  assert.equal(draws, 0);
+  assert.equal(engine.pending, null);
+  assert.equal(engine.decoding, false);
+});
+
+test('selected level is sent explicitly and other-level rounds cannot reset or contaminate it', t => {
+  const { engine, receive } = fixture();
+  engine.lv = 5;
+  engine.session = { time: 240, candies: [{ id: 'c1' }] };
+  const sent = [];
+  engine.send = message => sent.push(message);
+  const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Wrong-level reset'); });
+  receive({ t: 'st', lv: 1, s: 'clear', t0: 1, dur: 240, el: 10 });
+  receive({ t: 'cds', lv: 1, ids: ['c1'] });
+  receive({ t: 'gt', lv: 1, op: 100, dw: null, need: 0 });
+  assert.equal(engine.game.s, 'ready');
+  assert.equal(engine.collected.size, 0);
+  assert.equal(engine.gateProgress(), 0);
+  assert.equal(fetch.mock.callCount(), 0);
+  engine.sendStart();
+  assert.deepEqual(sent, [{ t: 'start', lv: 5 }]);
+  receive({ t: 'st', lv: 1, s: 'paused', t0: 95, dur: 240, el: 5 });
+  assert.match(engine.error, /레벨 1/);
+  receive({ t: 'cds', lv: 5, ids: ['c1'] });
+  receive({ t: 'st', lv: 5, s: 'run', t0: 100, dur: 240 });
+  assert.equal(engine.error, null);
+  assert.equal(engine.game.s, 'run');
+  assert.deepEqual([...engine.collected], ['c1']);
+});

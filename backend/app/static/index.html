@@ -97,6 +97,7 @@
     let collected = new Set();           // 서버가 획득 판정한 사탕 id
     const pendingGone = new Map();       // id → {ts: 서버 판정 시각, rx: 수신 시각} (브라우저 ms), 화면에서 빠지기 전
     let game = { s: 'ready', t0: null, dur: 0, r: null, el: null };  // 서버 상태. 남은 시간은 브라우저가 계산
+    let otherLevelActive = false; // 이 시험 화면의 정적 세션은 레벨 1이다.
     let gate = { op: null, dw: null, need: 0 };  // 탈출문: op = 열린 시각, dw/need = 대기 없는 화면 호환 필드
     let occ = null;                      // 점유 격자 (Uint8Array, 셀당 1/0, 0행 = 맵 위쪽)
     let clockOffset = null;              // 서버 시계 − 브라우저 시계 (ms)
@@ -127,6 +128,15 @@
       ws.onmessage = e => {
         gs.bytes += e.data.length; gs.msgs++;
         const m = JSON.parse(e.data);
+        if (m.lv != null && m.lv !== 1) {
+          if (m.t === 'st') {
+            setMask(0);
+            otherLevelActive = m.s === 'run' || m.s === 'paused';
+            game = { s: 'ready', t0: null, dur: session?.time ?? 0, r: null, el: null };
+            drawOverlay(); drawTimer(); drawGateHint();
+          }
+          return;
+        }
         if (m.t === 'a') {
           const d = performance.now() - m.c;
           rtt = rtt == null ? d : rtt * 0.8 + d * 0.2;
@@ -138,7 +148,9 @@
         }
         else if (m.t === 'p') { if (m.a) pose = m.a; if (m.b) boo = m.b; drawMinimap(); drawHud(); }
         else if (m.t === 'st') {
+          otherLevelActive = false;
           game = { s: m.s, t0: m.t0 ?? null, dur: m.dur, r: m.r ?? null, el: m.el ?? null };
+          if (game.s === 'paused') setMask(0);
           drawOverlay(); drawTimer(); drawGateHint();
         }
         else if (m.t === 'gt') {
@@ -183,11 +195,12 @@
     function stopHeartbeat() { clearInterval(heartbeat); heartbeat = null; }
 
     addEventListener('keydown', e => {
-      if (e.code === 'Enter' && !e.repeat && game.s !== 'run') { send({ t: 'start' }); return; }
+      if (e.code === 'Enter' && !e.repeat && !otherLevelActive && !['run', 'paused'].includes(game.s)) { send({ t: 'start', lv: 1 }); return; }
       if (e.code === 'KeyG' && !e.repeat) { document.body.classList.toggle('nodebug'); return; }
       const bit = KEY_BITS[e.code];
       if (!bit) return;
       e.preventDefault();
+      if (otherLevelActive || game.s === 'paused') return;
       if (!e.repeat) setMask(mask | bit);
     });
     addEventListener('keyup', e => {
@@ -623,7 +636,7 @@
     function remainingSec() {
       if (game.s === 'ready' || game.t0 == null) return game.dur;
       if (game.s === 'over') return 0;
-      if (game.s === 'clear') return Math.max(0, game.dur - (game.el ?? 0));   // 클리어 순간에 멈춤
+      if (game.s === 'paused' || game.s === 'clear') return Math.max(0, game.dur - (game.el ?? 0));
       return Math.max(0, game.t0 + game.dur - serverNow());
     }
     function gateProgress() {
@@ -668,7 +681,12 @@
       ov.classList.toggle('clear', game.s === 'clear');
       if (game.s === 'ready') {
         $('ov-title').textContent = '🎃 Pumpkin Run';
-        $('ov-sub').textContent = `Lv.${session?.lv ?? 1} ${session?.name ?? ''} — Enter를 눌러 시작`;
+        $('ov-sub').textContent = otherLevelActive ? '다른 레벨이 진행 중입니다. 회차 종료 후 시작해 주세요.'
+          : `Lv.${session?.lv ?? 1} ${session?.name ?? ''} — Enter를 눌러 시작`;
+        ov.classList.add('show');
+      } else if (game.s === 'paused') {
+        $('ov-title').textContent = '일시 정지';
+        $('ov-sub').textContent = '서버가 게임을 재개하면 이어집니다.';
         ov.classList.add('show');
       } else if (game.s === 'over') {
         $('ov-title').textContent = game.r === 'timeout' ? 'TIME OVER' : 'GAME OVER';

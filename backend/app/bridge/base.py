@@ -47,6 +47,9 @@ class Bridge(ABC):
     def reset_pumpkin(self) -> None:
         """펌킨을 시작 위치로 되돌린다. mock만 가능하고 실물 로봇은 아무것도 하지 않는다."""
 
+    def configure_level(self, level: dict) -> None:
+        """mock의 다음 회차 표시·지도 스냅샷 갱신. 실물에는 위치 명령을 보내지 않는다."""
+
     def pumpkin_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 펌킨 위치 (x, y, yaw). 아직 모르면 None."""
         return None
@@ -55,6 +58,43 @@ class Bridge(ABC):
         """map 프레임 부우 위치 (x, y, yaw). 아직 모르면 None."""
         return None
 
+    def boo_state(self, active: bool) -> dict | None:
+        """부우 상태와 의심 게이지: {"bs": patrol|suspect|chase|search, "sg": 0~1, "round": 회차 ID 또는 None}.
+
+        active는 게임 진행 중인지 (mock은 진행 중이 아니면 게이지를 비운다). 모르면 None.
+        ROS에서는 boo_controller가 계산한 /tob/boo/state를 그대로 옮긴다 (웹에서 따로 판정하지 않는다).
+        """
+        return None
+
+    def pumpkin_blocked(self) -> bool:
+        """플레이어가 앞으로 가려는데 벽이 가까워 막히고 있으면 True (Collision Monitor 감속·정지)."""
+        return False
+
     @abstractmethod
     def set_video_sink(self, sink: VideoSink) -> None:
         """펌킨 카메라 JPEG를 받을 곳. start() 전에 호출한다."""
+
+    # ---- 관리자 제어 ----
+    @abstractmethod
+    def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수 중 펌킨 속도 명령. 게임 상태 검사(pumpkin_controller)를 거치지 않고 cmd_vel에 직접 발행한다."""
+
+    @abstractmethod
+    def send_boo_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수 중 부우 속도 명령 (m/s, rad/s). 호출한 쪽이 주기·워치독을 책임진다."""
+
+    @abstractmethod
+    def set_boo_override(self, on: bool) -> None:
+        """부우 자율 이동을 멈추라는 관리자 신호 (회수·비상 정지 중 True)."""
+
+    @abstractmethod
+    def set_boo_video_sink(self, sink: VideoSink) -> None:
+        """부우 카메라 JPEG를 받을 곳 (포즈 없이 push). start() 전에 호출한다."""
+
+    @abstractmethod
+    def robot_status(self, robot: str) -> dict:
+        """{docked: bool|None, battery: 0~1|None, dock_busy: "dock"|"undock"|None}. 모르는 값은 None."""
+
+    @abstractmethod
+    async def dock(self, robot: str, undock: bool = False) -> str | None:
+        """도킹·언도킹 요청. 요청이 받아들여지면 None (완료는 robot_status의 dock_busy로 확인), 아니면 실패 이유."""

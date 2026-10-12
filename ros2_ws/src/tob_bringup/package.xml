@@ -9,6 +9,15 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
+  <exec_depend>tob_control</exec_depend>
+  <exec_depend>tob_game</exec_depend>
+  <exec_depend>tob_interfaces</exec_depend>
+  <exec_depend>tob_localization</exec_depend>
+  <exec_depend>tob_perception</exec_depend>
+  <exec_depend>tob_safety</exec_depend>
+  <exec_depend>turtlebot4_viz</exec_depend>
+  <exec_depend>turtlebot4_navigation</exec_depend>
+
   <test_depend>ament_lint_auto</test_depend>
   <test_depend>ament_lint_common</test_depend>
 

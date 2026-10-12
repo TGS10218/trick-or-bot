@@ -54,6 +54,10 @@ CATKIN_IGNORE
 node_modules/
 dist/
 .vite/
+# Disposable snapshot exported from the real YAML/map loader for art inspection.
+frontend/.art-preview/
+# Local browser verification screenshots and reports.
+/artifacts/art-preview/
 npm-debug.log*
 .env.local
 .env.*.local
@@ -81,3 +85,6 @@ ros2_ws/**/__pycache__/
 
 # VS Code temporary files
 .vscode/ipch/
+
+# Boo Nav2 시험 전용 폴더(시험 도구·시험 설정·시험 기록). 로컬에만 둔다. 정식 패키지(ros2_ws/src/tob_*)는 이 폴더에 의존하지 않는다.
+boo_nav/

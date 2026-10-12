@@ -5,18 +5,24 @@ import HomePage from './pages/HomePage.jsx';
 import GameMenus from './components/GameMenus.jsx';
 import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
+import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
+import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
 
-const pages = [
+// 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
+const ADMIN_MENU = [
   { id: 'home', label: '메인 / 레벨 선택' },
   { id: 'player', label: '플레이어 화면' },
-  { id: 'admin', label: '운영자 화면' },
+  { id: 'admin', label: '로봇 제어' },
+  { id: 'monitor', label: '관제 화면' },
 ];
+const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'monitor', 'leaderboard']);
 
 export default function App() {
   const [page, setPage] = useState('intro');
   const [selectedLevel, setSelectedLevel] = useState(1);
-  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminToken, setAdminToken] = useState(null);  // 게임 서버가 준 관리자 토큰 (새로고침하면 다시 로그인)
+  const [adminConn, setAdminConn] = useState(null);    // 로봇 제어 화면의 /ws/admin 연결 상태 (상단바 표시)
   const [lastRecord, setLastRecord] = useState(null);  // 클리어 후 저장한 기록 {lv, id}
 
   useEffect(() => {
@@ -39,32 +45,52 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [page]);
 
+  // 배경음: 타이틀·레벨 선택은 로비 곡, 관리자 화면은 끈다 (게임 화면 곡은 PlayerPage가 정한다)
+  useEffect(() => {
+    if (page === 'title' || page === 'home') playBgm('lobby');
+    if (page === 'admin' || page === 'monitor') stopBgm();
+  }, [page]);
+
+  // 소리는 사용자 입력 뒤에만 난다. 버튼을 누르면 "뽁"
+  useEffect(() => {
+    const onDown = (e) => {
+      unlockAudio();
+      if (e.target.closest('button')) playClick();
+    };
+    addEventListener('pointerdown', onDown);
+    return () => removeEventListener('pointerdown', onDown);
+  }, []);
+
+  const logout = async () => {
+    const token = adminToken;
+    setAdminToken(null);
+    setPage('title');
+    if (token) {
+      await fetch('/api/admin/logout', { method: 'POST', headers: { Authorization: `Bearer ${token}` } }).catch(() => {});
+    }
+  };
+
   return (
     <div className="app-shell">
-      {isAdmin && page === 'admin' && (
-        <header className="admin-topbar">
-          <div className="admin-topbar-brand">🎃 TRICK OR BOT | ADMIN</div>
+      {adminToken && ADMIN_PAGES.has(page) && (
+        <header className="admin-topbar rc-topbar">
+          <div className="rc-topbar-brand">TRICK OR BOT <small>관리자</small></div>
 
           <nav>
-            <button onClick={() => setPage('home')}>
-              메인 / 레벨 선택
-            </button>
-
-            <button onClick={() => setPage('player')}>
-              플레이어 화면
-            </button>
-
-            <button onClick={() => setPage('admin')}>
-              운영자 화면
-            </button>
-
-            <button onClick={() => {
-              setIsAdmin(false);
-              setPage('title');
-            }}>
-              로그아웃
-            </button>
+            {ADMIN_MENU.map((m) => (
+              <button key={m.id} className={page === m.id ? 'active' : ''} onClick={() => setPage(m.id)}>
+                {m.label}
+              </button>
+            ))}
           </nav>
+          <div className="rc-topbar-right">
+            {page === 'admin' && adminConn && (
+              <span className={`rc-conn rc-conn-${adminConn}`}>
+                <i />{adminConn === 'open' ? '게임 서버 연결' : adminConn === 'connecting' ? '연결 중…' : '연결 끊김'}
+              </span>
+            )}
+            <button className="rc-logout" onClick={logout}>로그아웃</button>
+          </div>
         </header>
       )}
 
@@ -80,24 +106,24 @@ export default function App() {
       {page === 'warning' && (
         <div className="warning-screen">
           <div className="warning-ratings">
-            <img src="/assets/rating/violence.png" alt="폭력성" />
+            <img src="/assets/rating/all.png" alt="전체이용가" />
             <img src="/assets/rating/horror.png" alt="공포" />
             <img src="/assets/rating/test-rating.png" alt="시험용" />
           </div>
 
           <p className="warning-message">
-            본 게임은 12세 이용가 게임물로 만 12세 미만의 어린이나 청소년이 이용하기 부적절합니다.
+            본 게임은 전체 이용가입니다.
           </p>
         </div>
       )}
 
       {page === 'title' && (
         <main className="title-screen">
-            <GameMenus onAdminLogin={() => { setIsAdmin(true); setPage("admin"); }} />
+            <GameMenus onAdminLogin={(token) => { setAdminToken(token); setPage('admin'); }} />
           <div className="title-content">
             <div className="title-pumpkin">🎃</div>
-            <h1 className="game-title">TRICK <span>OR</span> BOT</h1>
-            <p className="game-subtitle">HALLOWEEN SURVIVAL GAME</p>
+            <h1 className="game-title">TRICK <span>OR</span> BOT: Candy Escape</h1> 
+            <p className="game-subtitle">부우 몰래 시작된 펌킨의 사탕 대탈출!</p> 
             <button
               className="game-start-button"
               onClick={() => setPage('home')}
@@ -118,7 +144,10 @@ export default function App() {
       {page === 'leaderboard' && (
         <LeaderboardPage lv={lastRecord?.lv ?? selectedLevel} highlightId={lastRecord?.id} onHome={() => setPage('home')} />
       )}
-      {page === 'admin' && <AdminPage />}
+      {page === 'admin' && (adminToken
+        ? <AdminPage token={adminToken} onRelogin={logout} onConnChange={setAdminConn} />
+        : <main className="page rc-relogin"><p>관리자 로그인이 필요합니다.</p><button className="primary-button" onClick={() => setPage('title')}>로그인 화면으로</button></main>)}
+      {page === 'monitor' && <MonitorPage />}
     </div>
   );
 }

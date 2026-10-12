@@ -1,11 +1,11 @@
-# tob_game — Level 1 게임 관리자
+# tob_game — 공통 레벨 게임 관리자
 
 게임 규칙의 최종 판정자는 `game_manager`이다. 웹은 `GameState`로 상태를 표시하고
 `GameCommand`로 명령을 요청한다. 이 패키지는 Nav2·속도 명령·위치추정·자동 복귀를
 실행하지 않는다. 작업 기준 브랜치는 `development`이며 작업 시작 시 변경 사항은 없었다.
 적용되는 `AGENTS.md`, 루트의 `PROJECT_CONTEXT.md`, `GAME_RULES.md`,
 `LEVEL1_INTERFACES.md`는 없었다. `docs/interfaces.md`와 실제 `.msg`/`.srv`,
-사용자의 최신 Level 1 범위를 적용했다.
+레벨 1의 기존 규칙을 공유하는 레벨 1~5를 지원한다.
 
 **구현 파일과 역할**
 
@@ -24,8 +24,10 @@
 
 **공통 레벨 원본과 웹 변환**
 
-운영 원본은 `ros2_ws/src/tob_game/config/levels/level1.yaml` 하나다. 기존 백엔드와 ROS의
-중복 값이 일치함을 확인하고 백엔드 YAML의 규칙·배치를 제거했다. 기존 운영 수치는 변경하지 않았다.
+규칙·배치의 기준 원본은 `ros2_ws/src/tob_game/config/levels/level1.yaml`이다.
+`level2.yaml`~`level5.yaml`은 같은 폴더의 `level1.yaml`을 `extends`로 상속하며
+레벨 ID와 이름만 선언한다. 시간 240초를 포함한 기존 운영 수치와 좌표는 공유한다.
+백엔드 표시 YAML에는 게임 규칙·배치를 복제하지 않는다.
 백엔드는 이 패키지의 ROS 의존성 없는 `level_loader.py` 검증을 직접 재사용한다.
 
 | 공통 키 | 기존 웹·mock 호환 형식 |
@@ -74,7 +76,7 @@ START를 거절하며 `/api/session`도 디스크를 다시 읽지 않는다.
 
 | 요청 | 조건 및 처리 |
 |---|---|
-| START=0 | READY·CLEARED·FAILED, `level=1`, `round_id=''`. 설정 재로딩과 두 로봇 위치·안전 허가 검증 후 UUID 생성. 이전 관측·누적·쿨다운·결과 초기화 |
+| START=0 | READY·CLEARED·FAILED, `level=1~5`, `round_id=''`. 설정 재로딩과 두 로봇 위치·안전 허가 검증 후 UUID 생성. 이전 관측·누적·쿨다운·결과 초기화 |
 | PAUSE=1 | RUNNING, 현재 round_id 일치. 명령 시각까지 게임 시간만 반영하고 PAUSED. 서비스에서는 사탕·피격·승패를 새로 판정하지 않음 |
 | RESUME=2 | PAUSED, 현재 round_id 일치. 두 위치·안전 허가 재검사. 새 관측과 결합 위치 모두 재개 시각 이후여야 함 |
 | RESET=3 | 회차가 남아 있으면 종료 상태를 포함해 현재 round_id 일치. READY·빈 ID·빈 회차 데이터로 초기화. 회차가 없으면 빈 ID |
@@ -92,6 +94,11 @@ PAUSE 직전에 제한시간에 도달해도 명령 자체는 판정하지 않�
 
 아래 값은 실측값이 아닌 초기 구현값이다. 실행할 때 ROS 파라미터로 지정하며,
 노드 실행 중에는 읽기 전용이다. 레벨은 START마다 다시 읽고 진행 회차는 스냅샷을 유지한다.
+`level_path`/`TOB_LEVEL_PATH`가 가리키는 설정을 카탈로그 기준으로 사용한다.
+START의 레벨이 그 파일의 `level`과 같으면 해당 파일을 사용하고, 다르면 같은 디렉터리의
+`levelN.yaml`을 읽는다. 요청 ID와 파일의 `level`이 다르거나 파일이 없으면 거절한다.
+선택한 설정은 위치·안전·시계 준비 검사까지 통과한 뒤에만 적용한다. 진행 중 또는 일시정지 중
+레벨 전환은 거절하며, 이 선택은 시작 위치 재적용이나 AMCL·이동 명령을 실행하지 않는다.
 
 | 파라미터 | 기본값 | 용도 |
 |---|---|---|

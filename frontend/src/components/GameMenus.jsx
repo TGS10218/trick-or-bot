@@ -37,6 +37,34 @@ export default function GameMenus({ onAdminLogin }) {
   const [tab, setTab] = useState('language');
   const [adminId, setAdminId] = useState('');
   const [adminPassword, setAdminPassword] = useState('');
+  const [loginError, setLoginError] = useState('');
+  const [loggingIn, setLoggingIn] = useState(false);
+
+  // 게임 서버에서 확인한다. 성공하면 토큰을 App에 넘긴다
+  const submitLogin = async (e) => {
+    e.preventDefault();
+    setLoggingIn(true);
+    setLoginError('');
+    try {
+      const r = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: adminId, password: adminPassword }),
+      });
+      if (r.ok) {
+        const { token } = await r.json();
+        setAdminPassword('');
+        setMenu(null);
+        onAdminLogin(token);
+      } else {
+        setLoginError(r.status === 401 ? '아이디 또는 비밀번호가 올바르지 않습니다.' : `로그인 실패 (${r.status})`);
+      }
+    } catch {
+      setLoginError('게임 서버에 연결할 수 없습니다.');
+    } finally {
+      setLoggingIn(false);
+    }
+  };
 
   const openSettings = () => {
     setTab('language');
@@ -52,12 +80,12 @@ export default function GameMenus({ onAdminLogin }) {
         <button onClick={openSettings}>
           <span>⚙</span>설정
         </button>
-        <button onClick={() => setMenu('admin')}>
+        <button onClick={() => { setLoginError(''); setMenu('admin'); }}>
           <span>♙</span>관리자 전용
         </button>
       </aside>
 
-      {menu && (
+      {menu && menu !== 'admin' && (
         <div className="game-menu-overlay">
           <section className="game-menu-panel">
             <button
@@ -126,43 +154,42 @@ export default function GameMenus({ onAdminLogin }) {
               </>
             )}
 
-            {menu === 'admin' && (
-              <div className="admin-login">
-                <h2>관리자 로그인</h2>
-
-                <form onSubmit={(e) => {
-                  e.preventDefault();
-
-                  // UI 테스트용 로그인
-                  if (adminId === 'admin' && adminPassword === '1234') {
-                    onAdminLogin();
-                    setMenu(null);
-                    setAdminPassword('');
-                  } else {
-                    alert('아이디 또는 비밀번호가 올바르지 않습니다.');
-                  }
-                }}>
-                  <input
-                    type="text"
-                    placeholder="관리자 아이디"
-                    value={adminId}
-                    onChange={(e) => setAdminId(e.target.value)}
-                    required
-                  />
-
-                  <input
-                    type="password"
-                    placeholder="비밀번호"
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                    required
-                  />
-
-                  <button type="submit">로그인</button>
-                </form>
-              </div>
-            )}
           </section>
+        </div>
+      )}
+
+      {menu === 'admin' && (
+        <div className="rc-login-screen">
+          <form className="rc-login-card" onSubmit={submitLogin}>
+            <span className="rc-kicker">TRICK OR BOT · CONTROL ROOM</span>
+            <h2>관리자 로그인</h2>
+            <p className="rc-login-sub">운영자만 로봇 제어 화면에 들어갈 수 있습니다.</p>
+            <label>
+              아이디
+              <input
+                type="text"
+                placeholder="운영자 아이디"
+                autoComplete="username"
+                value={adminId}
+                onChange={(e) => setAdminId(e.target.value)}
+                required
+              />
+            </label>
+            <label>
+              비밀번호
+              <input
+                type="password"
+                placeholder="비밀번호"
+                autoComplete="current-password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                required
+              />
+            </label>
+            {loginError && <p className="rc-login-error" role="alert">{loginError}</p>}
+            <button type="submit" className="rc-login-submit" disabled={loggingIn}>{loggingIn ? '확인 중…' : '로그인'}</button>
+            <button type="button" className="rc-login-back" onClick={() => setMenu(null)}>게임 화면으로 돌아가기</button>
+          </form>
         </div>
       )}
     </>

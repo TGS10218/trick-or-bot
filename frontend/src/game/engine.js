@@ -12,6 +12,8 @@ const CANDY_R = 0.08;                  // 사탕 크기 기준 반지름 (m)
 const GATE_W = 0.5;                    // 탈출문 폭 (m)
 const ICON_MIN = 6, ICON_MAX = 140;    // 사탕 아이콘 반지름 한계 (canvas px)
 const MINI_W = 260;                    // 미니맵 CSS 폭 (px)
+const MINI_R = 1.0;                    // 미니맵에 보이는 반경 (m). 호박을 중심으로 이만큼만 보인다
+const MINI_DIM = 0.65;                 // 반경 밖을 덮는 어둠의 진하기 (0 = 안 어두움, 1 = 완전히 가림)
 
 const wsUrl = (path) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;
 
@@ -36,12 +38,15 @@ export class GameEngine {
     this.busy = false;
     this.connected = false;
     this.error = null;
+    this.levelConflict = false;
     this.toast = null;                 // {text, n}
     this.pick = null;                  // 마지막 획득 측정 결과
     this.hud = { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };  // 하트·부우 상태·의심 게이지·CCTV 감지
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
+    this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
 
     this.ws = null; this.wsVideo = null;
+    this.gameReconnect = null; this.videoReconnect = null;
     this.seq = 0; this.mask = 0; this.heartbeat = null;
     this.rtt = null; this.clockOffset = null; this.offsetSamples = [];
     this.pending = null; this.decoding = false; this.lastFrame = null;
@@ -95,6 +100,9 @@ export class GameEngine {
     removeEventListener('blur', this.onBlur);
     document.removeEventListener('visibilitychange', this.onVisibility);
     this.timers.forEach(clearInterval);
+    clearTimeout(this.gameReconnect); clearTimeout(this.videoReconnect);
+    this.gameReconnect = this.videoReconnect = null;
+    this.pending = null;
     this.stopHeartbeat();
     this.ws?.close();       // 서버는 연결이 끊기면 로봇을 정지시킨다
     this.wsVideo?.close();
@@ -110,7 +118,7 @@ export class GameEngine {
       collected: [...this.collected], busy: this.busy, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
-      pose: this.pose, boo: this.boo,
+      pose: this.pose, boo: this.boo, wall: this.wall,
     };
   }
 
@@ -119,7 +127,7 @@ export class GameEngine {
   remainingSec() {
     const g = this.game;
     if (g.s === 'ready' || g.t0 == null) return g.dur;
-    if (g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 끝난 순간에 멈춤
+    if (g.s === 'paused' || g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 서버가 보낸 경과시간에서 멈춤
     return Math.max(0, g.t0 + g.dur - this.serverNow());
   }
   gateProgress() {
@@ -129,30 +137,51 @@ export class GameEngine {
 
   // ---- /ws/game ----
   connectGame() {
+    if (this.stopped || (this.ws && this.ws.readyState <= WebSocket.OPEN)) return;
+    clearTimeout(this.gameReconnect); this.gameReconnect = null;
     const ws = new WebSocket(wsUrl('/ws/game'));
     this.ws = ws;
     ws.onopen = () => {
+      if (this.stopped || this.ws !== ws) { ws.close(); return; }
       this.busy = false; this.connected = true;
       this.send({ t: 'ping', s: ++this.seq, c: performance.now() });
       this.emit();
     };
     ws.onclose = () => {
-      this.stopHeartbeat(); this.mask = 0; this.connected = false;
+      if (this.ws !== ws) return;
+      this.ws = null;
+      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false;
       this.emit();
-      if (!this.stopped) setTimeout(() => this.connectGame(), 1000);
+      if (!this.stopped) this.gameReconnect = setTimeout(() => {
+        this.gameReconnect = null; this.connectGame();
+      }, 1000);
     };
-    ws.onmessage = (e) => this.onGameMessage(e.data);
+    ws.onmessage = (e) => { if (!this.stopped && this.ws === ws) this.onGameMessage(e.data); };
   }
 
   send(obj) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
   }
 
-  sendStart() { this.send({ t: 'start' }); }
+  sendStart() { this.send({ t: 'start', lv: this.lv }); }
 
   onGameMessage(raw) {
+    if (this.stopped) return;
     this.gs.bytes += raw.length; this.gs.msgs++;
     const m = JSON.parse(raw);
+    if (m.lv != null && m.lv !== this.lv) {
+      if (m.t === 'st') {
+        this.setMask(0);
+        if (m.s === 'run' || m.s === 'paused') {
+          this.levelConflict = true;
+          this.error = `레벨 ${m.lv} 회차가 진행 중입니다. 종료 후 레벨 ${this.lv}을 시작해 주세요`;
+        } else {
+          this.game = { s: 'ready', t0: null, dur: this.session?.time ?? this.game.dur, r: null, el: null };
+        }
+        this.emit();
+      }
+      return; // 다른 회차의 수집·문·결과를 표시하거나 reset하지 않는다.
+    }
     switch (m.t) {
       case 'a': {
         const d = performance.now() - m.c;
@@ -170,6 +199,7 @@ export class GameEngine {
         this.emit();  // 두근두근(부우와의 거리)에 쓰므로 항상 갱신
         return;
       case 'st':
+        if (this.levelConflict) { this.levelConflict = false; this.error = null; }
         // 레벨 선택에서 새로 들어왔는데 지난 회차가 끝난 상태로 남아 있으면 시작 전 상태로 되돌린다
         if (!this.sawState && (m.s === 'clear' || m.s === 'over')) fetch('/api/game/reset', { method: 'POST' }).catch(() => {});
         this.sawState = true;
@@ -187,6 +217,7 @@ export class GameEngine {
       }
       case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
+      case 'wall': this.wall = !!m.on; break;
       case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;
       case 'own': this.busy = false; break;
@@ -200,7 +231,7 @@ export class GameEngine {
         this.collected.add(m.id);
         this.pendingGone.set(m.id, { ts: m.ts * 1000, rx: Date.now() });
         this.drawMinimap();
-        if (this.allCollected()) this.showToast(`🎃 달빛 사탕 ${m.n}개! 탈출존으로 이동하자`);
+        if (this.allCollected()) this.showToast(`🎃 달빛 사탕 ${m.n}개를 모두 모았다!`);
         break;
       default:
         return;
@@ -227,11 +258,11 @@ export class GameEngine {
 
   onKeyDown(e) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
-    if (e.code === 'Enter' && !e.repeat && this.game.s === 'ready') { this.sendStart(); return; }
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
     const bit = KEY_BITS[e.code];
     if (!bit) return;
     e.preventDefault();
+    if (this.error || this.game.s === 'paused') return;
     if (!e.repeat) this.setMask(this.mask | bit);
   }
   onKeyUp(e) {
@@ -241,16 +272,25 @@ export class GameEngine {
 
   // ---- /ws/video ----
   connectVideo() {
+    if (this.stopped || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
+    clearTimeout(this.videoReconnect); this.videoReconnect = null;
     const v = new WebSocket(wsUrl('/ws/video'));
     v.binaryType = 'arraybuffer';
     this.wsVideo = v;
     v.onmessage = (e) => {
+      if (this.stopped || this.wsVideo !== v) return;
       this.vs.bytes += e.data.byteLength;
       if (this.pending) this.vs.dropped++;
       this.pending = e.data;  // 디코딩 중에 온 프레임은 최신 1장만 남긴다
       if (!this.decoding) this.decodeLatest();
     };
-    v.onclose = () => { if (!this.stopped) setTimeout(() => this.connectVideo(), 1000); };
+    v.onclose = () => {
+      if (this.wsVideo !== v) return;
+      this.wsVideo = null;
+      if (!this.stopped) this.videoReconnect = setTimeout(() => {
+        this.videoReconnect = null; this.connectVideo();
+      }, 1000);
+    };
   }
 
   async decodeLatest() {
@@ -265,6 +305,7 @@ export class GameEngine {
       };
       try {
         const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, HEADER)], { type: 'image/jpeg' }));
+        if (this.stopped) { bmp.close(); break; }
         this.drawFrame(bmp, meta);
         bmp.close();
       } catch (err) { console.warn('JPEG 디코딩 실패', err); }
@@ -309,7 +350,7 @@ export class GameEngine {
       const p = this.placeOnFloor(f, cd.x, cd.y);
       if (p) items.push({ kind: 'candy', id: cd.id, ...p, r: Math.min(ICON_MAX, Math.max(ICON_MIN, p.pxPerM * CANDY_R)) });
     }
-    if (this.allCollected() && this.gate.op == null) this.drawGateZone(f);
+    this.drawGateZone(f);
     const gp = this.placeOnFloor(f, this.session.gate.x, this.session.gate.y);  // 탈출문은 항상 (잠김/열림)
     if (gp) items.push({ kind: 'gate', id: 'gate', ...gp });
     items.sort((a, b) => b.dist - a.dist);  // 먼 것부터 그려 가까운 것이 위에 오게
@@ -318,18 +359,19 @@ export class GameEngine {
   }
 
   gateFront() {
-    const g = this.session.gate, yaw = g.yaw ?? 0;
-    return [g.x + g.front * Math.cos(yaw), g.y + g.front * Math.sin(yaw)];
+    // gate.x/y는 공통 YAML의 실제 판정 중심이다. 그림 방향과 front로 밀지 않는다.
+    const g = this.session.gate;
+    return [g.x, g.y];
   }
 
   // 탈출존 표시: 서버가 알린 탈출 가능 상태를 그린다
   drawGateZone(f) {
     const [fx, fy] = this.gateFront(), R = this.session.gate.zoneR, N = 40, g = this.vctx;
     if (this.occluded(f.pose[0], f.pose[1], fx, fy)) return;
-    const cam = this.session.cam, yaw = this.session.gate.yaw ?? 0;
+    const cam = this.session.cam;
     const pts = [];
     for (let i = 0; i <= N; i++) {
-      const a = yaw + Math.PI + 2 * Math.PI * i / N;  // 문 반대쪽(다가오는 쪽)에서 시작
+      const a = 2 * Math.PI * i / N;
       const pc = mapToCamera(f.pose, [fx + R * Math.cos(a), fy + R * Math.sin(a), 0]);
       if (pc[2] <= 0.05) { pts.push(null); continue; }
       const [u, v] = cameraToPixel(cam, f, pc);
@@ -348,10 +390,9 @@ export class GameEngine {
     };
     const dpr = devicePixelRatio || 1, pulse = 0.5 + 0.5 * Math.sin(performance.now() / 250);
     g.save();
-    g.shadowColor = 'rgba(190,120,255,.9)'; g.shadowBlur = 14 * dpr;
-    stroke(N, `rgba(190,120,255,${0.45 + 0.35 * pulse})`, 3 * dpr);
-    const prog = this.gateProgress();
-    if (prog > 0) { g.shadowColor = 'rgba(255,190,80,.9)'; stroke(Math.round(N * prog), '#ffc56b', 7 * dpr); }
+    const rgb = this.gate.op != null ? '105,239,157' : '255,91,112';
+    g.shadowColor = `rgba(${rgb},.9)`; g.shadowBlur = 14 * dpr;
+    stroke(N, `rgba(${rgb},${0.55 + 0.25 * pulse})`, 3 * dpr);
     g.restore();
   }
 
@@ -385,7 +426,7 @@ export class GameEngine {
     g.translate(X - w / 2, Y - h); g.scale(w / GW, h / GH);
     renderGate(g, open, t, this.session.candies.map((c) => c.id), this.collected);
     g.restore();
-    this.arLabel(`탈출문${open < 1 ? '(잠김)' : ''} ${dist.toFixed(1)}m`, X, Y - h - 6, w / 3);
+    this.arLabel(`탈출문${this.gate.op == null ? '(잠김)' : ''} ${dist.toFixed(1)}m`, X, Y - h - 6, w / 3);
   }
 
   arLabel(text, X, Y, r) {
@@ -412,7 +453,7 @@ export class GameEngine {
     this.emit();
   }
 
-  // ---- 미니맵: 점유 격자로 바탕을 한 번만 그리고, 위치만 5 Hz로 덧그린다 ----
+  // ---- 미니맵: 지도 전체를 보여주되, 펌킨 주변(반경 MINI_R)만 밝고 나머지는 어둡게 덮는다 ----
   buildMinimapBase() {
     const m = this.session.map, dpr = devicePixelRatio || 1, c = this.minimap;
     c.style.height = `${Math.round(MINI_W * m.h / m.w)}px`;
@@ -431,17 +472,19 @@ export class GameEngine {
   drawMinimap() {
     if (!this.session || !this.miniBase) return;
     const c = this.minimap, g = c.getContext('2d'), m = this.session.map, dpr = devicePixelRatio || 1;
-    const k = c.width / m.w;
+    const k = c.width / m.w, ppm = k / m.res;           // 미니맵에서 1m = ppm px
     const toC = (x, y) => [(x - m.ox) / m.res * k, c.height - (y - m.oy) / m.res * k];
+
+    // 1) 지도 전체와 모든 물체를 평소처럼 그린다
     g.drawImage(this.miniBase, 0, 0);
     for (const cd of this.session.candies) {           // 남은 사탕
       if (this.collected.has(cd.id)) continue;
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
     }
-    if (this.allCollected() && this.gate.op == null) { // 탈출존
-      const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR / m.res * k;
-      g.strokeStyle = '#c084fc'; g.lineWidth = 1.5 * dpr; g.setLineDash([3 * dpr, 2 * dpr]);
+    { // 실제 탈출 판정 중심·반경. 색상은 서버의 gt.op로 결정한다.
+      const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR * ppm;
+      g.strokeStyle = this.gate.op != null ? '#69ef9d' : '#ff5b70'; g.lineWidth = 1.5 * dpr;
       g.beginPath(); g.arc(u, v, r, 0, 7); g.stroke(); g.setLineDash([]);
     }
     {                                                  // 탈출문: 잠김 / 열림
@@ -450,7 +493,7 @@ export class GameEngine {
       renderGate(g, gateOpenness(this.gateOpenAt), performance.now() / 1000, this.session.candies.map((cd) => cd.id), this.collected);
       g.restore();
     }
-    if (this.boo) {                                    // 부우: 하얀 유령
+    if (this.boo) {                                    // 부우: 하얀 유령 (항상 그림, 반경 밖이면 아래 어둠에 덮임)
       const [u, v] = toC(this.boo[0], this.boo[1]), r = 6 * dpr;
       g.fillStyle = '#f4f4ff';
       g.beginPath(); g.arc(u, v - r * 0.2, r, Math.PI, 0); g.lineTo(u + r, v + r * 0.9);
@@ -459,7 +502,27 @@ export class GameEngine {
       g.fillStyle = '#222';
       g.beginPath(); g.arc(u - r * 0.35, v - r * 0.2, r * 0.18, 0, 7); g.arc(u + r * 0.35, v - r * 0.2, r * 0.18, 0, 7); g.fill();
     }
-    if (this.pose) {                                   // 나(펌킨): 주황 원 + 바라보는 방향
+
+    // 2) 전체를 어둡게 덮되, 펌킨 주변 원만 구멍을 뚫어 밝게 남긴다
+    g.save();
+    g.fillStyle = `rgba(5, 2, 12, ${MINI_DIM})`;
+    g.beginPath();
+    g.rect(0, 0, c.width, c.height);
+    if (this.pose) {
+      const [u, v] = toC(this.pose[0], this.pose[1]), R = MINI_R * ppm;
+      g.moveTo(u + R, v);
+      g.arc(u, v, R, 0, Math.PI * 2);
+    }
+    g.fill('evenodd');                                 // 사각형 안의 원 부분은 칠하지 않음 (구멍)
+    if (this.pose) {                                   // 밝은 영역 테두리
+      const [u, v] = toC(this.pose[0], this.pose[1]);
+      g.strokeStyle = 'rgba(255, 200, 120, .45)'; g.lineWidth = 1 * dpr;
+      g.beginPath(); g.arc(u, v, MINI_R * ppm, 0, Math.PI * 2); g.stroke();
+    }
+    g.restore();
+
+    // 3) 나(펌킨): 어둠 위에 그려서 항상 밝게. 주황 원 + 바라보는 방향
+    if (this.pose) {
       const [u, v] = toC(this.pose[0], this.pose[1]), yaw = this.pose[2], r = 6 * dpr;
       g.strokeStyle = '#ffb347'; g.lineWidth = 2 * dpr;
       g.beginPath(); g.moveTo(u, v); g.lineTo(u + 2.3 * r * Math.cos(yaw), v - 2.3 * r * Math.sin(yaw)); g.stroke();

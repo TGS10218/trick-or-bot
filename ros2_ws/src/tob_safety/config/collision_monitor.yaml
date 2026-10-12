@@ -23,3 +23,56 @@
 # 별도의 충돌 회피 알고리즘을 새로 만들지 않는다.
 # [완료 기준]
 # 장애물 접근과 센서 단절 시 의도한 제한이 적용되는지 실제로 확인한다.
+#
+# [구현 메모]
+# 펌킨(/robot2) 전용. 부우는 Nav2(tob_control/config/nav2.yaml)의 collision_monitor를 쓴다.
+# 연결: pumpkin_velocity_gate → /robot2/cmd_vel_gate → collision_monitor → /robot2/cmd_vel
+# 실행: tob_bringup robot.launch.py가 /robot2 네임스페이스와 /robot2/tf 연결, lifecycle 활성화까지 맡는다.
+# 방식: 전진(linear.x > 0) 명령일 때만 로봇 앞 사각형을 보고, 그 안에 라이다 점이 있으면 정지(stop)한다.
+#   후진·제자리 회전일 때는 로봇 몸 안쪽의 작은 사각형만 써서 사실상 막지 않는다 → 벽 앞에서 빠져나올 수 있다.
+#   approach(원형)는 쓰지 않는다: 원 안에 벽이 이미 들어와 있으면 후진·회전까지 모두 막혀 로봇이 갇힌다
+#   (격리 시험 2026-10-12 확인. 레벨 1 시작 위치가 벽에서 약 0.19 m라 시작하자마자 갇힌다).
+#   전진+회전(W+A)은 함께 막힌다. A·D만 누르면 돈다.
+# 좌표: base_link 기준 [x(앞), y(왼쪽)] m. 로봇 반지름 0.175 m (nav2.yaml robot_radius).
+/**/collision_monitor:
+  ros__parameters:
+    enable_stamped_cmd_vel: true      # 입력·출력 모두 TwistStamped (velocity_gate output_stamped와 맞춘다)
+    base_frame_id: base_link
+    odom_frame_id: odom
+    cmd_vel_in_topic: cmd_vel_gate    # → /robot2/cmd_vel_gate (velocity_gate 출력)
+    cmd_vel_out_topic: cmd_vel        # → /robot2/cmd_vel (로봇 입력)
+    state_topic: collision_monitor_state  # 백엔드가 구독해 플레이어 화면에 벽 안내를 띄운다
+    transform_tolerance: 0.2
+    source_timeout: 1.0               # 라이다가 이 시간 이상 끊기면 정지
+    base_shift_correction: true       # scan 시각 이후 이동량을 odom TF로 보정
+    stop_pub_timeout: 2.0
+    polygons: ["FrontStop"]
+    FrontStop:
+      type: velocity_polygon
+      action_type: stop
+      min_points: 4                   # 이보다 적은 점은 노이즈로 보고 무시
+      visualize: true                 # RViz: /robot2/FrontStop (PolygonStamped), 걸린 점은 /robot2/collision_monitor/collision_points_marker
+      enabled: true
+      holonomic: false
+      # 위에서부터 처음 맞는 속도 구간의 사각형을 쓴다. 모든 속도를 빠짐없이 덮어야 한다
+      velocity_polygons: ["forward", "other"]
+      forward:
+        # 앞 0.275 m(범퍼 앞 약 10 cm)까지, 폭 ±0.15 m [실물 확인 필요]
+        # 폭을 로봇 반지름보다 좁게 둔다: 옆 벽(시작 위치에서 약 0.19 m)을 따라 전진하는 것은 막지 않기 위함
+        points: "[[0.275, 0.15], [0.275, -0.15], [0.0, -0.15], [0.0, 0.15]]"
+        linear_min: 0.001
+        linear_max: 10.0
+        theta_min: -10.0
+        theta_max: 10.0
+      other:
+        # 후진·정지·제자리 회전: 로봇 몸 안쪽(라이다에 점이 찍히지 않는 곳)이라 막지 않는다
+        points: "[[0.02, 0.02], [0.02, -0.02], [-0.02, -0.02], [-0.02, 0.02]]"
+        linear_min: -10.0
+        linear_max: 0.001
+        theta_min: -10.0
+        theta_max: 10.0
+    observation_sources: ["scan"]
+    scan:
+      type: scan
+      topic: scan                     # → /robot2/scan [확인 필요] ros2 topic list
+      enabled: true

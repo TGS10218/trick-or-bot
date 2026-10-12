@@ -1,6 +1,7 @@
 """일반 YAML 레벨을 읽고 회차에서 사용할 독립적인 설정을 검증한다."""
 
 import math
+from copy import deepcopy
 from pathlib import Path
 
 import yaml
@@ -21,15 +22,51 @@ def config_path(path, config_file=None):
 
 
 def load_level(path, config_file=None):
-    """필수 값과 Level 1 범위를 검사하고 새 딕셔너리 스냅샷을 반환한다."""
+    """설정 파일 기준 상속을 해석한 뒤 독립적인 실행 스냅샷을 검증한다."""
     path = config_path(path, config_file)
+    return validate_level(_read_inherited(path, ()), path)
 
+
+def _read_inherited(path, ancestors):
+    if path in ancestors:
+        raise LevelConfigError(f'{path}: extends: 설정 상속이 순환합니다')
     try:
         with path.open(encoding='utf-8') as stream:
             data = yaml.safe_load(stream)
     except (OSError, UnicodeError, yaml.YAMLError) as exc:
         raise LevelConfigError(f'{path}: YAML: 설정 파일을 읽을 수 없습니다 ({exc})') from exc
-    return validate_level(data, path)
+    if not isinstance(data, dict):
+        raise LevelConfigError(f'{path}: YAML: 최상위 딕셔너리가 필요합니다')
+    if 'extends' not in data:
+        return data
+    parent = data.pop('extends')
+    if not isinstance(parent, str) or not parent.strip():
+        raise LevelConfigError(f'{path}: extends: 비어 있지 않은 설정 경로가 필요합니다')
+    base = _read_inherited(config_path(parent, path), (*ancestors, path))
+
+    def merge(base, override):
+        result = deepcopy(base)
+        for key, value in override.items():
+            if isinstance(value, dict) and isinstance(result.get(key), dict):
+                result[key] = merge(result[key], value)
+            else:
+                result[key] = deepcopy(value)
+        return result
+
+    return merge(base, data)
+
+
+def load_requested_level(configured_path, requested_level, config_file=None):
+    """명시한 원본 또는 같은 폴더의 levelN.yaml만 선택하고 요청 ID를 검증한다."""
+    if type(requested_level) is not int or not 1 <= requested_level <= 5:
+        raise LevelConfigError(f'{configured_path}: level: 지원하는 레벨은 1~5입니다')
+    configured_path = config_path(configured_path, config_file)
+    configured = load_level(configured_path)
+    path = configured_path if configured['level'] == requested_level else configured_path.parent / f'level{requested_level}.yaml'
+    candidate = configured if path == configured_path else load_level(path)
+    if candidate['level'] != requested_level:
+        raise LevelConfigError(f'{path}: level: 요청 레벨 {requested_level}와 다릅니다')
+    return path, candidate
 
 
 def validate_level(data, path):
@@ -75,8 +112,8 @@ def validate_level(data, path):
 
     if not isinstance(data, dict):
         fail('YAML', '최상위 딕셔너리가 필요합니다')
-    if value('level', int) != 1:
-        fail('level', '지원하는 레벨은 1뿐입니다')
+    if not 1 <= value('level', int) <= 5:
+        fail('level', '지원하는 레벨은 1~5입니다')
     for key in ('name', 'frame_id'):
         if not value(key, str).strip():
             fail(key, '빈 문자열은 사용할 수 없습니다')
