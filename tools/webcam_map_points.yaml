@@ -7,6 +7,7 @@ map_reference: null  # 실제 localization/RViz에서 사용한 지도 식별 �
 image_width: 640
 image_height: 480
 
+# webcam1
 map_points_01:
   - id: p1
     x: -1.089
@@ -35,30 +36,82 @@ map_points_01:
 
 cam_points_01:
   - id: p1
-    x: null
-    y: null
+    u: 529
+    v: 325
     role: calibration
   - id: p2
-    x: null
-    y: null
+    u: 328
+    v: 284
     role: calibration
   - id: p3
-    x: null
-    y: null
+    u: 160
+    v: 257
     role: calibration
   - id: p4
-    x: null
-    y: null
+    u: 174
+    v: 174
     role: calibration
   - id: p5
-    x: null
-    y: null
+    u: 363
+    v: 197
     role: calibration
   - id: p6
-    x: null
-    y: null
+    u: 553
+    v: 248
     role: calibration
 
+# webcam2
+map_points_02:
+  - id: p1
+    x: -3.667
+    y: 0.5034
+    role: calibration
+  - id: p2
+    x: -3.501
+    y: 0.698
+    role: calibration
+  - id: p3
+    x: -3.313
+    y: 0.889
+    role: calibration
+  - id: p4
+    x: -3.091
+    y: 0.758
+    role: calibration
+  - id: p5
+    x: -3.255
+    y: 0.487
+    role: calibration
+  - id: p6
+    x: -3.329
+    y: 0.287
+    role: calibration
+
+cam_points_02:
+  - id: p1
+    u: 529
+    v: 325
+    role: calibration
+  - id: p2
+    u: 328
+    v: 284
+    role: calibration
+  - id: p3
+    u: 160
+    v: 257
+    role: calibration
+  - id: p4
+    u: 174
+    v: 174
+    role: calibration
+  - id: p5
+    u: 363
+    v: 197
+    role: calibration
+  - id: p6
+    u: 553
+    v: 248
+    role: calibration
 # webcam2는 실제 측정 후 map_points_02 / cam_points_02를 같은 형식으로 추가한다.
 # 별도 검증점은 두 목록 모두 role: validation으로 지정한다.
 # 계산점(calibration)은 최소 4쌍을 유지해야 한다.
