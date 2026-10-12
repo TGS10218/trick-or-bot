@@ -23,7 +23,7 @@
 
 | 파일 | 원본 제목 | 제작자 | 출처 | 쓰는 곳 |
 |---|---|---|---|---|
-| `countdown_start.mp3` | Children happy countdown | Mixkit | [Mixkit 923](https://mixkit.co/free-sound-effects/countdown/) | **지금은 안 씀** (카운트다운은 코드 합성음 "띵"으로 대체) |
+| `countdown_start.mp3` | Children happy countdown | Mixkit | [Mixkit 923](https://mixkit.co/free-sound-effects/countdown/) | 레벨 선택에서 "게임 시작"을 누른 순간 (3·2·1 카운트다운은 코드 합성음 "띵") |
 | `candy_get.mp3` | Video game treasure | Mixkit | [Mixkit 2066](https://mixkit.co/free-sound-effects/game/) | 사탕 획득 |
 | `gate_open.mp3` | Magic wand | freesound_community | [Pixabay 6214](https://pixabay.com/sound-effects/film-special-effects-magic-wand-6214/) | 사탕 3개 → Candy Gate 열림 |
 | `chase_alert.mp3` | Cartoon clarinet suspense | Mixkit | [Mixkit 742](https://mixkit.co/free-sound-effects/suspense/) | 부우 추적 시작 |

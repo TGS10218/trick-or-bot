@@ -7,7 +7,7 @@ import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
-import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
+import { playBgm, playClick, playSfx, stopBgm, unlockAudio } from './game/audio.js';
 
 // 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
 const ADMIN_MENU = [
@@ -133,7 +133,7 @@ export default function App() {
           </div>
         </main>
       )}
-      {page === 'home' && <HomePage selectedLevel={selectedLevel} onSelectLevel={setSelectedLevel} onOpenPlayer={() => setPage('player')} />}
+      {page === 'home' && <HomePage selectedLevel={selectedLevel} onSelectLevel={setSelectedLevel} onOpenPlayer={() => { playSfx('countdown_start'); setPage('player'); }} />}
       {page === 'player' && (
         <PlayerPage
           selectedLevel={selectedLevel}
