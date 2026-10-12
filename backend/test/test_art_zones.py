@@ -16,12 +16,25 @@ def test_level2_visual_areas_are_unique_and_do_not_change_game_rules():
     assert session['hud']['cctv'] == 0  # The drawn fan is not an active camera.
     for number in (1, 3, 4, 5):
         assert levels.public_session(configs[number])['artZones'] == {'treat': [], 'webcam': []}
-    assert session['candies'] == configs[1]['candies']
+    assert session['candies'] == [
+        {'id': candy['id'], **candy['position']} for candy in common['layout']['candies']
+    ]
     assert session['gate'] == levels.public_session(configs[1])['gate']
     assert 'treat' not in common['rules']
     assert common['rules'] == {**configs[1]['_common_level']['rules'], 'time_limit_s': 210.0}
     session['artZones']['treat'][0]['position']['x'] = 99
     assert common['layout']['art_zones']['treat'][0]['position']['x'] != 99
+
+
+def test_merged_art_and_voice_zones_preserve_both_sources():
+    config = levels.load_level(2)
+    session = levels.public_session(config)
+    assert session['artZones']['treat'][0]['position'] == {'x': -1.29, 'y': -1.539}
+    assert session['artZones']['webcam'][0]['fov_rad'] == pytest.approx(0.4363323129985824)
+    assert session['treatZones'] == [
+        {'id': 't1', 'x': -1.25, 'y': -1.44, 'r': 0.3, 'hold': 4.0},
+    ]
+    assert session['gate']['x'] == -4.6 and session['gate']['zoneR'] == 0.25
 
 
 @pytest.mark.parametrize('kind,key,bad', [

@@ -34,7 +34,7 @@ def five_levels(config_files, monkeypatch):
     return levels.load_levels()
 
 
-def test_repository_levels_share_one_layout_and_all_rules(monkeypatch):
+def test_repository_levels_share_map_and_rules_with_explicit_level_two_placements(monkeypatch):
     monkeypatch.delenv('TOB_LEVEL_PATH', raising=False)
     configs = levels.load_levels()
     assert set(configs) == {1, 2, 3, 4, 5}
@@ -47,10 +47,17 @@ def test_repository_levels_share_one_layout_and_all_rules(monkeypatch):
         # 레벨 2만 제한시간이 3분 30초다. 나머지 규칙은 모든 레벨이 같다.
         assert config['lv'] == lv and config['time_limit_s'] == (210 if lv == 2 else 240)
         assert rules_except_time(config) == rules_except_time(base)
-        # Design-only map artwork may differ; every gameplay placement still matches.
+        # Preserve the incoming level 2 candy/voice-zone overrides alongside artwork.
         gameplay_layout = {key: value for key, value in config['_common_level']['layout'].items()
                            if key != 'art_zones'}
-        assert gameplay_layout == base['_common_level']['layout']
+        expected_layout = deepcopy(base['_common_level']['layout'])
+        if lv == 2:
+            expected_layout['candies'][0]['position'] = {'x': -3.39, 'y': 0.9}
+            expected_layout['treat_zones'] = [
+                {'id': 't1', 'position': {'x': -1.25, 'y': -1.44},
+                 'radius_m': 0.3, 'hold_s': 4.0},
+            ]
+        assert gameplay_layout == expected_layout
         assert config['map'] == base['map']
     assert configs[2]['name'] == '둘레길'
     assert configs[5]['name'] == '최후의 밤'

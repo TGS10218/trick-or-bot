@@ -16,6 +16,8 @@ import './game.css';
 const CAM_OFFSET = new THREE.Vector3(0, 2.2, 1.8);
 const LOOK_OFFSET = new THREE.Vector3(0, 0.15, 0);
 const CANDY_URL = '/assets/models/plush_candy.glb';
+const TREAT_BOX = 0.1;    // 트릿존 임시 상자 한 변 (m)
+const TREAT_BOX_Y = 0.1;  // 상자 중심 높이 (m), 사탕 대체 공과 같은 높이
 
 // themeLevel/cameraMode only override visuals in the isolated art preview.
 // Live positions, collection and exit readiness come from the existing engine.
@@ -64,7 +66,8 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     canvas.dataset.exteriorObjects = String(exterior.group.userData.plan.placements.length);
     canvas.dataset.exteriorBatches = String(exterior.group.userData.drawBatches);
     const candies = new Map();
-    const createCandyEffects = session.candies.length ? createCandyEffectsFactory() : null;
+    const treatZones = session.treatZones ?? [];
+    const createCandyEffects = session.candies.length || treatZones.length ? createCandyEffectsFactory() : null;
     for (const cd of session.candies) {
       const holder = new THREE.Group();
       holder.position.copy(toWorld(cd.x, cd.y));
@@ -75,6 +78,16 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
       fallback.position.y = 0.1; holder.add(fallback); holder.userData.fallback = fallback;
       holder.add(createCandyEffects());
       scene.add(holder); candies.set(cd.id, holder);
+    }
+    // 트릿존: 사탕과 똑같은 바닥 빛 + 임시 네모 상자 (나중에 트릿 하우스 모델로 바꿀 자리)
+    for (const tz of treatZones) {
+      const holder = new THREE.Group();
+      holder.position.copy(toWorld(tz.x, tz.y));
+      const box = new THREE.Mesh(new THREE.BoxGeometry(TREAT_BOX, TREAT_BOX, TREAT_BOX),
+        new THREE.MeshStandardMaterial({ color: 0xffc83d, roughness: 0.8 }));
+      box.position.y = TREAT_BOX_Y; box.castShadow = true;
+      holder.add(box, createCandyEffects());
+      scene.add(holder);
     }
     let disposed = false;
     new GLTFLoader().load(CANDY_URL, (gltf) => {

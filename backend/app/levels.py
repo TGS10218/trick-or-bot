@@ -97,6 +97,10 @@ def load_level_config(display_path, level_path=None):
                  'y': layout['exit_zone']['position']['y'], 'yaw': display['gate_yaw_rad']},
         'gate_enter_r': layout['exit_zone']['radius_m'],
         'art_zones': deepcopy(layout.get('art_zones', {'treat': [], 'webcam': []})),
+        # 트릿존: 없는 레벨은 빈 목록. 반경·머무는 시간은 존마다 따로 줄 수 있다
+        'treat_zones': [{'id': z['id'], 'x': z['position']['x'], 'y': z['position']['y'],
+                         'r': z.get('radius_m', 0.3), 'hold': z.get('hold_s', 3.0)}
+                        for z in layout.get('treat_zones', [])],
         '_level_path': str(common_path), '_display_path': str(display_path),
         '_map_path': str(config_path(display['map_yaml'], display_path)),
         '_common_level': common,
@@ -155,6 +159,7 @@ def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
         "time": cfg["time_limit_s"],
         "pickR": cfg["pick_radius_m"],
         "candies": cfg["candies"],
+        "treatZones": cfg.get("treat_zones", []),   # 트릿존이 없는 레벨은 빈 목록
         "pumpkinStart": cfg["pumpkin_start"],
         # Visual placements only: these do not activate rules or CCTV detection.
         "artZones": deepcopy(cfg.get("art_zones", {"treat": [], "webcam": []})),
