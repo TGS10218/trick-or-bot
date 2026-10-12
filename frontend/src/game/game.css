@@ -120,6 +120,8 @@
 .pr-keys span { height: 28px; display: grid; place-items: center; border: 1px solid #555; border-radius: 5px;
                 color: #888; font: 600 .8rem system-ui; background: rgba(0,0,0,.35); }
 .pr-keys span.on { background: #f80; color: #000; border-color: #f80; }
+.pr-watch { position: absolute; right: 16px; bottom: 16px; padding: 7px 14px; border-radius: 999px; background: rgba(30, 12, 48, .85);
+            border: 1px solid rgba(185, 128, 255, .7); color: #e9dcff; font-weight: 700; font-size: 14px; }
 
 /* 알림 */
 .pr-wall { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 9px 20px; border-radius: 12px;

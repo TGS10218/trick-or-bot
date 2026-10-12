@@ -61,6 +61,13 @@ export default function App() {
     return () => removeEventListener('pointerdown', onDown);
   }, []);
 
+  // 다른 화면이 플레이 중이면 레벨 선택을 건너뛰고 진행 중인 레벨의 관전 화면으로 간다
+  // (관전 여부는 게임 서버가 /ws/game에서 정한다. 여기서는 레벨만 맞춘다)
+  const openGame = async (fallback) => {
+    const st = await fetch('/api/game').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (st?.watch) { setSelectedLevel(st.lv); setPage('player'); } else fallback();
+  };
+
   const logout = async () => {
     const token = adminToken;
     setAdminToken(null);
@@ -126,14 +133,14 @@ export default function App() {
             <p className="game-subtitle">부우 몰래 시작된 펌킨의 사탕 대탈출!</p> 
             <button
               className="game-start-button"
-              onClick={() => setPage('home')}
+              onClick={() => openGame(() => setPage('home'))}
             >
               ▶ GAME START
             </button>
           </div>
         </main>
       )}
-      {page === 'home' && <HomePage selectedLevel={selectedLevel} onSelectLevel={setSelectedLevel} onOpenPlayer={() => setPage('player')} />}
+      {page === 'home' && <HomePage selectedLevel={selectedLevel} onSelectLevel={setSelectedLevel} onOpenPlayer={() => openGame(() => setPage('player'))} />}
       {page === 'player' && (
         <PlayerPage
           selectedLevel={selectedLevel}

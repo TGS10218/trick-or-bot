@@ -15,13 +15,27 @@ def _short(pose):
     return [round(pose[0], 2), round(pose[1], 2), round(pose[2], 2)]
 
 
+def _role(ws: WebSocket) -> str:
+    """플레이 중인 판에 조작권을 가진 화면이 따로 있으면 관전(watch), 아니면 플레이(play).
+
+    조작권을 가진 화면이 끊기면(새로고침 등) 다시 play가 되어 먼저 키를 누른 화면이 이어서 조작한다.
+    """
+    owner = ws.app.state.teleop.owner
+    return "watch" if owner is not None and ws is not owner and ws.app.state.game.in_progress else "play"
+
+
 async def _send_pose(ws: WebSocket, bridge) -> None:
     """두 로봇 위치를 한 메시지로 5 Hz. a = 펌킨, b = 부우 (모르면 키 생략).
 
-    벽 때문에 전진이 막히는지(Collision Monitor)는 바뀔 때만 {"t":"wall","on":bool}로 보낸다.
+    벽 때문에 전진이 막히는지(Collision Monitor)는 바뀔 때만 {"t":"wall","on":bool}로,
+    이 화면의 역할(플레이·관전)은 바뀔 때만 {"t":"role","r":"play"|"watch"}로 보낸다.
     """
     blocked = False
+    role = None
     while True:
+        if (r := _role(ws)) != role:
+            role = r
+            await ws.send_text(json.dumps({"t": "role", "r": role}))
         if bridge.pumpkin_blocked() != blocked:
             blocked = not blocked
             await ws.send_text(json.dumps({"t": "wall", "on": blocked}))
@@ -57,7 +71,10 @@ async def ws_game(ws: WebSocket):
         while True:
             msg = json.loads(await ws.receive_text())
             t = msg.get("t")
-            if t == "k" and msg.get("b") and ws is not teleop.owner:
+            if t == "start" and _role(ws) == "watch":
+                t = "start-ignored"  # 다른 화면이 플레이 중이면 관전 화면은 시작·조작권을 가져가지 못한다
+                await ws.send_text('{"t":"role","r":"watch"}')
+            if t == "k" and msg.get("b") and ws is not teleop.owner and _role(ws) == "play":
                 # 조작권은 실제로 키를 누른 탭이 가져간다. 이전 탭은 정지시키고 보기 전용으로 알린다
                 prev, teleop.owner = teleop.owner, ws
                 if prev is not None:

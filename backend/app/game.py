@@ -11,6 +11,7 @@ from .levels import ensure_level_unchanged, LevelConfigError
 log = logging.getLogger("game")
 
 CHECK_PERIOD = 0.1  # 10 Hz. 획득 판정 → 화면 사라짐 0.5 s 예산에서 판정 지연이 최대 0.1 s
+START_WAIT_S = 2.0  # START 수락 후 GameState가 run으로 바뀌기 전에 다른 화면이 시작해 버리지 않게 막는 시간
 T0_TOLERANCE_S = 0.5  # GameState 경과시간으로 다시 계산한 시작 시각이 이만큼 어긋나면 화면에 다시 보낸다
 
 # tob_interfaces/msg/GameState.msg phase → 화면 상태. 웹에는 일시정지 화면이 없어 PAUSED는 run으로 보인다
@@ -44,6 +45,7 @@ class Game:
         self.clients: set = set()              # /ws/game 연결들
         self.on_end = None                     # clear·over 때 호출 (로봇 정지)
         self._starting = False                 # game_manager START 응답을 기다리는 중
+        self._start_wait = 0.0                 # START가 받아들여진 뒤 GameState가 run이 될 때까지 이 시각까지 기다린다
         self.round_id = ""                     # game_manager 회차 ID (remote_game일 때만)
         self._reset_round()
         self.state = "ready"
@@ -58,6 +60,11 @@ class Game:
         self.opened_at: float | None = None    # 문이 열린 시각
         # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 상태·게이지는 run()이 bridge.boo_state()로 채운다
         self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0}
+
+    @property
+    def in_progress(self) -> bool:
+        """누군가 플레이 중인 판: 시작 요청 중이거나 시작 전(ready)이 아닌 상태. 다른 화면은 관전으로 들어온다."""
+        return self.state != "ready" or self._starting or time.monotonic() < self._start_wait
 
     # ---- 보내는 메시지 ----
     async def broadcast(self, msg: str) -> None:
@@ -127,6 +134,7 @@ class Game:
     # ---- 상태 변경 ----
     async def _set_state(self, state: str, reason: str | None = None) -> None:
         self.state, self.reason = state, reason
+        self._start_wait = 0.0
         if state in ("clear", "over"):
             self.t_end = time.time()
             if state == "clear":
@@ -154,6 +162,7 @@ class Game:
             log.warning("시작 거절: %s", message)
             return message or "게임 관리자가 시작을 거절했습니다"
         if self.bridge.remote_game:
+            self._start_wait = time.monotonic() + START_WAIT_S
             return None  # 화면 상태는 다음 GameState로 바뀐다
         self.bridge.reset_pumpkin()
         self._reset_round()

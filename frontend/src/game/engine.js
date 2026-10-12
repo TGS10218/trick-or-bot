@@ -36,6 +36,7 @@ export class GameEngine {
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
     this.debug = true;
     this.busy = false;
+    this.spectator = false;            // 관전 모드: 다른 화면이 플레이 중이라 보기만 한다. 한 번 켜지면 이 화면을 나갈 때까지 유지
     this.connected = false;
     this.error = null;
     this.toast = null;                 // {text, n}
@@ -110,7 +111,7 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, connected: this.connected, mask: this.mask,
+      collected: [...this.collected], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
       pose: this.pose, boo: this.boo, wall: this.wall,
@@ -151,7 +152,7 @@ export class GameEngine {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(obj));
   }
 
-  sendStart() { this.send({ t: 'start' }); }
+  sendStart() { if (!this.spectator) this.send({ t: 'start' }); }
 
   onGameMessage(raw) {
     this.gs.bytes += raw.length; this.gs.msgs++;
@@ -194,6 +195,9 @@ export class GameEngine {
       case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;
       case 'own': this.busy = false; break;
+      case 'role':
+        if (m.r === 'watch' && !this.spectator) { this.setMask(0); this.spectator = true; }
+        break;
       case 'cds':
         this.collected = new Set(m.ids);
         this.pendingGone.clear();
@@ -233,7 +237,7 @@ export class GameEngine {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
     const bit = KEY_BITS[e.code];
-    if (!bit) return;
+    if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
     if (!e.repeat) this.setMask(this.mask | bit);
   }
@@ -499,7 +503,8 @@ export class GameEngine {
     const lat = vs.lat.length ? vs.lat.reduce((a, b) => a + b) / vs.lat.length : null;
     const vk = vs.bytes * 8 / 1000, gk = gs.bytes * 8 / 1000;
     const lines = [
-      this.busy ? '다른 탭이 조작 중 — 이 탭에서 키를 누르면 가져옴'
+      this.spectator ? '관전 모드 — 조작할 수 없음'
+        : this.busy ? '다른 탭이 조작 중 — 이 탭에서 키를 누르면 가져옴'
         : this.rtt == null ? '입력 RTT —' : `입력 RTT ${this.rtt.toFixed(0)} ms`,
       `영상 ${vs.frames} fps  ${vk.toFixed(0)} kbps  지연 ${lat == null ? '—' : `${lat.toFixed(0)} ms`}` +
         (vs.dropped ? `  건너뜀 ${vs.dropped}` : '') + (vs.noPose ? `  포즈 없음 ${vs.noPose}` : '') +

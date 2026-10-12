@@ -13,6 +13,8 @@ import '../game/game.css';
 //   (기존 1인칭 영상+AR canvas는 지우지 않고 숨겨 둔다 — GameEngine이 아직 필요로 함)
 //   ready → (Enter/시작) → run → clear: 닉네임 입력 → 리더보드
 //                              → over : 재시작 → 레벨 선택
+//   관전 모드(spectator): 다른 화면이 플레이 중인 판에 들어오면 서버가 watch로 알린다.
+//   같은 쿼터뷰·HUD를 보여 주되 키 입력·시작·재시작·기록 저장은 하지 않는다.
 export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) {
   const videoRef = useRef(null);
   const miniRef = useRef(null);
@@ -50,6 +52,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const collected = new Set(s?.collected ?? []);
   const total = session?.candies.length ?? 3;
   const allCollected = !!session && collected.size === total;
+  const watching = !!s?.spectator;
 
   // 두근두근: 부우와의 거리(5 Hz 위치)로 0~1. 반경 밖이면 0. 벽은 무시 (데바데 공포 반경처럼)
   const hud = s?.hud ?? { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };
@@ -95,11 +98,15 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && <StatusBar hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc} />}
       {game.s === 'run' && <SuspicionGauge sg={hud.sg} chase={chase} />}
 
-      <WallHint on={!!s?.wall} />
-      <Keys mask={s?.mask ?? 0} />
+      {watching ? <div className="pr-watch">👀 관전 중 · 조작할 수 없어요</div> : (
+        <>
+          <WallHint on={!!s?.wall} />
+          <Keys mask={s?.mask ?? 0} />
+        </>
+      )}
       <Toast toast={s?.toast} />
 
-      {session?.mock && s?.debug && game.s === 'run' && <HudPreview />}
+      {session?.mock && s?.debug && game.s === 'run' && !watching && <HudPreview />}
       {muted && <div className="pr-muted">🔇 소리 꺼짐 (M)</div>}
 
       <div className="pr-debug">
@@ -114,7 +121,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       </div>
 
       <Overlay
-        snap={s} engine={engine} total={total} collected={collected.size}
+        snap={s} engine={engine} total={total} collected={collected.size} watching={watching}
         onRestart={onRestart} onLeaderboard={onLeaderboard}
       />
     </div>
@@ -314,7 +321,7 @@ function Toast({ toast }) {
   return shown ? <div key={shown.n} className="pr-toast">{shown.text}</div> : null;
 }
 
-function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
+function Overlay({ snap, engine, total, collected, watching, onRestart, onLeaderboard }) {
   const [nickname, setNickname] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -322,7 +329,7 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
   const session = snap?.session;
     // 연결되면 3 → 2 → 1 → 시작
   const [count, setCount] = useState(null);
-  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error;
+  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error && !watching;
   useEffect(() => {
     if (!canStart) { setCount(null); return; }
     setCount(3);
@@ -344,6 +351,8 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
       </div>
     );
   }
+
+  if (watching) return <WatchOverlay game={game} total={total} collected={collected} onLeave={onRestart} />;
 
   if (game.s === 'ready') {
     return (
@@ -416,5 +425,36 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
     );
   }
 
+  return null;
+}
+
+// 관전 화면의 안내: 진행 중에는 없음, 끝나면 결과만 (재시작·기록 저장은 플레이어 화면에서)
+function WatchOverlay({ game, total, collected, onLeave }) {
+  const leave = <button type="button" className="pr-button" onClick={onLeave}>직접 플레이하러 가기</button>;
+  if (game.s === 'ready') {
+    return (
+      <div className="pr-overlay">
+        <div>
+          <h1>👀 관전 모드</h1>
+          <p>게임이 끝났어요. 다음 판이 시작되면 이 화면에서 이어서 볼 수 있어요.</p>
+          {leave}
+        </div>
+      </div>
+    );
+  }
+  if (game.s === 'over' || game.s === 'clear') {
+    const el = game.el ?? 0;
+    return (
+      <div className={`pr-overlay ${game.s === 'clear' ? 'clear' : ''}`}>
+        <div>
+          <h1>{game.s === 'clear' ? '🎃 CANDY ESCAPE!' : game.r === 'timeout' ? 'TIME OVER' : game.r === 'caught' ? '잡혔다!' : 'GAME OVER'}</h1>
+          <p>달빛 사탕 {collected}/{total}</p>
+          {game.s === 'clear' && <p className="pr-record">기록 {Math.floor(el / 60)}:{(el % 60).toFixed(1).padStart(4, '0')}</p>}
+          <p className="pr-small">관전 중 · 플레이어가 다음 판을 준비하고 있어요</p>
+          {leave}
+        </div>
+      </div>
+    );
+  }
   return null;
 }
