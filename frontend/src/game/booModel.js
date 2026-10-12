@@ -3,33 +3,34 @@ import { disposeScene } from './sceneResources.js';
 
 export const BOO_URL = '/assets/models/boo_plush.glb';
 
-// Appearance only: preserve the previous 0.28 m torso width and floating height.
+// Appearance only: enlarge the previous torso uniformly by 1.5, keeping floor clearance.
 // The supplied GLB faces +Z; the game's character heading is local +X.
-const BODY_WIDTH = 0.28;
+const MODEL_SCALE = 1.5;
+const BODY_WIDTH = 0.28 * MODEL_SCALE;
 const FLOAT_HEIGHT = 0.05;
 
 export function createBooModel() {
   const group = new THREE.Group();
   group.name = 'Boo';
-  const fallback = new THREE.Mesh(new THREE.SphereGeometry(0.14, 20, 16),
+  const fallback = new THREE.Mesh(new THREE.SphereGeometry(BODY_WIDTH / 2, 20, 16),
     new THREE.MeshStandardMaterial({ color: 0xf6f4ff, emissive: 0xdfe4ff, emissiveIntensity: 0.35 }));
   fallback.name = 'Boo_loading_fallback';
   fallback.scale.y = 1.25;
-  fallback.position.y = 0.225;
+  fallback.position.y = FLOAT_HEIGHT + BODY_WIDTH / 2 * 1.25;
   fallback.castShadow = true;
 
   // These light settings are visual effects, never detection/capture conditions.
   const flash = new THREE.SpotLight(0xffd27a, 10, 6, THREE.MathUtils.degToRad(30), 0.45, 1.6);
   flash.name = 'Boo_flashlight';
-  flash.position.set(0.21, 0.18, 0.14);
-  flash.target.position.set(0.75, 0, 0.14);
+  flash.position.set(0.21 * MODEL_SCALE, FLOAT_HEIGHT + 0.13 * MODEL_SCALE, 0.14 * MODEL_SCALE);
+  flash.target.position.set(flash.position.x + 0.54, 0, flash.position.z);
   flash.castShadow = true;
   flash.shadow.mapSize.set(1024, 1024);
   flash.shadow.camera.near = 0.05;
   flash.shadow.camera.far = 6;
   flash.shadow.bias = -0.002;
   const glow = new THREE.PointLight(0xe8ecff, 0.6, 1, 2);
-  glow.position.y = 0.22;
+  glow.position.y = FLOAT_HEIGHT + 0.17 * MODEL_SCALE;
   group.add(fallback, flash, flash.target, glow);
 
   function setAsset(asset) {

@@ -62,7 +62,7 @@ npm run art:dev
 
 - `src/game/createMapEnvironment.js`: 점유 셀을 정확히 합친 벽, 점유 영역 안에서만 파생하는 장식 기준점, 반복 메시 인스턴싱.
 - `src/game/levelThemes.js`: 외형·재질·색상·조명만 관리합니다.
-- `src/game/characterModels.js`: 기존 펌킨 모델을 유지합니다. `booModel.js`는 사용자가 제공한 `/assets/models/boo_plush.glb`로 부우를 표시합니다. 원본 `boo_plush (3).glb`의 재질·꼬리·손전등을 보존하고, 몸통 폭 0.28m와 바닥 여유 0.05m로 맞춥니다. 원본 앞면(+Z)을 게임의 +X로 회전하며 수평 원점은 유지합니다. 손전등 빛은 GLB 렌즈에 연결되고 타깃과 함께 부우를 따라갑니다. 이것은 감지 판정이 아닙니다. 로딩 중/실패 시 작은 흰색 대체 모델을 표시하고, 화면을 떠난 뒤 완료된 로드는 정리합니다.
+- `src/game/characterModels.js`: 기존 펌킨 모델을 유지합니다. `booModel.js`는 사용자가 제공한 `/assets/models/boo_plush.glb`로 부우를 표시합니다. 원본 `boo_plush (3).glb`의 재질·꼬리·손전등을 보존하고, 기존 대비 1.5배인 몸통 폭 0.42m와 바닥 여유 0.05m로 맞춥니다. 원본 앞면(+Z)을 게임의 +X로 회전하며 수평 원점은 유지합니다. 손전등 빛은 GLB 렌즈에 연결되고 타깃과 함께 부우를 따라갑니다. 이것은 감지 판정이 아닙니다. 로딩 중/실패 시 작은 흰색 대체 모델을 표시하고, 화면을 떠난 뒤 완료된 로드는 정리합니다.
 - `src/game/QuarterView.jsx`, `exitModel.js`, `candyEffects.js`: 기존 API/실시간 상태를 표시합니다. 실제 `/assets/models/plush_candy.glb`를 사용하며 본체와 별의 기존 높이를 유지해 둥실거립니다. 로딩 실패 때는 보이는 대체 모델을 사용합니다.
 - `src/game/sceneResources.js`: 공유된 지오메트리·재질·텍스처를 중복 없이 정리합니다. 늦게 완료된 GLB 로드도 정리합니다.
 - `src/game/engine.js`: 기존 서버 통신을 담당합니다. 종료 시 재연결 예약·늦은 소켓 이벤트·영상 디코딩이 새 연결/초기화 요청을 만들지 않도록 차단합니다.
