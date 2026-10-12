@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 
-// Local art assets only. These interfaces are not fields in the session API.
-// No placement, collision, detection, item effect, or game clock lives here.
-// A future adapter must supply real configuration/state before using them in a map.
+// Art only: the caller supplies authoritative zone dimensions and visual state.
+// Model offsets never become game positions, collision geometry or detection tests.
+// Defaults are gallery specimen dimensions, not placement or gameplay rules.
 const PALETTES = {
   1: { roof: 0xd77b32, wall: 0xd9aa71, trim: 0x794b35, accent: 0xa47fc4 },
   2: { roof: 0x7965b9, wall: 0xc0aecf, trim: 0x76668b, accent: 0xc8b5df },
@@ -83,34 +83,68 @@ function face(k, group, y, z, size = 1, sleepy = false) {
   k.ball(group, dark, [0, y - 0.085 * size, z + 0.008], [0.023 * size, 0.016 * size, 0.017 * size]);
 }
 
-/** Origin = pad center; house geometry is offset behind it, never the zone itself. */
-export function createTreatHouseModel({ themeLevel = 1 } = {}) {
+/**
+ * Origin = authoritative pad center. Only the building/fence use art offsets.
+ * appearance coordinates are local Three.js X/Z; +X east, +Z map south.
+ * The default house placement is for the standalone specimen gallery only.
+ */
+export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appearance = {} } = {}) {
+  if (!(Number.isFinite(padRadius) && padRadius > 0)) throw new TypeError('Treat pad needs a positive radius.');
+  const {
+    houseOffset = [0, -0.97], houseYawRad = 0, houseScale = 1, fence = null,
+  } = appearance;
+  if (!(Array.isArray(houseOffset) && houseOffset.length === 2 && houseOffset.every(Number.isFinite)
+    && Number.isFinite(houseYawRad) && Number.isFinite(houseScale) && houseScale > 0)) {
+    throw new TypeError('Treat house appearance needs a finite offset, yaw and positive scale.');
+  }
   const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit();
   const group = new THREE.Group();
   group.name = 'treat-house-art';
   const pad = new THREE.Group();
   pad.name = 'pad-center-local-origin';
   group.add(pad);
-  const padFill = new THREE.Mesh(new THREE.CircleGeometry(0.38, 48),
+  const padFill = new THREE.Mesh(new THREE.CircleGeometry(padRadius, 64),
     new THREE.MeshBasicMaterial({ color: 0x2773ff, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }));
   padFill.rotation.x = -Math.PI / 2;
   padFill.position.y = 0.018;
   pad.add(padFill);
-  ring(pad, 0x75caff, 0.38, 0.025, 0.024);
+  padFill.name = 'authoritative-treat-pad';
+  ring(pad, 0x75caff, padRadius, Math.min(0.025, padRadius * 0.08), 0.024);
+  ring(pad, 0x4a94ff, padRadius * 0.91, padRadius * 0.018, 0.025, 0.55);
   const glow = k.material(0x9bddff, { emissive: 0x408bff, emissiveIntensity: 2 });
-  for (const x of [-0.11, 0.11]) k.ball(pad, glow, [x, 0.029, 0.03], [0.065, 0.008, 0.09]);
+  for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
+    k.ball(pad, glow, [Math.sin(angle) * padRadius * 0.69, 0.029, Math.cos(angle) * padRadius * 0.69],
+      [padRadius * 0.065, 0.005, padRadius * 0.065]);
+  }
 
   const house = new THREE.Group();
   house.name = 'decorative-house-offset';
-  house.position.z = -0.97;
+  house.position.set(houseOffset[0], 0, houseOffset[1]);
+  house.rotation.y = houseYawRad;
+  house.scale.setScalar(houseScale);
   group.add(house);
   const wall = k.material(p.wall), roof = k.material(p.roof), trim = k.material(p.trim), ivory = k.material(0xf5e7c6);
   k.box(house, wall, [0, 0.45, 0], [1.0, 0.86, 0.78]);
+  if (themeLevel === 2) {
+    const stone = k.material(0xb6a2c9), paleStone = k.material(0xc9b9d6);
+    for (let row = 0; row < 4; row++) {
+      const y = 0.14 + row * 0.19;
+      for (const side of [-1, 1]) for (let col = 0; col < 3; col++) {
+        k.box(house, (row + col) % 3 === 0 ? paleStone : stone,
+          [side * 0.505, y, (col - 1) * 0.235], [0.03, 0.17, 0.21]);
+      }
+      for (let col = 0; col < 4; col++) {
+        k.box(house, (row + col) % 3 === 0 ? paleStone : stone,
+          [(col - 1.5) * 0.23, y, -0.398], [0.21, 0.17, 0.025]);
+      }
+    }
+  }
   // Soft stone corners and stitched wall seams remain readable at game scale.
   for (const x of [-0.45, 0.45]) for (let i = 0; i < 4; i++) {
     k.box(house, ivory, [x, 0.14 + i * 0.2, 0.32], [0.16, 0.17, 0.19]);
   }
-  k.box(house, trim, [0.1, 0.35, 0.406], [0.34, 0.65, 0.065]);
+  const door = k.box(house, trim, [0.1, 0.35, 0.406], [0.34, 0.65, 0.065]);
+  door.name = 'treat-door-facing-local-positive-z';
   k.ball(house, trim, [0.1, 0.65, 0.406], [0.17, 0.15, 0.04]);
   for (let x = -0.005; x < 0.23; x += 0.07) k.box(house, k.material(0x533d3c), [x, 0.37, 0.445], [0.012, 0.45, 0.012]);
   k.ball(house, k.material(0xe4b761), [0.2, 0.38, 0.47], [0.024, 0.024, 0.018]);
@@ -165,10 +199,22 @@ export function createTreatHouseModel({ themeLevel = 1 } = {}) {
     lamp.name = `roof-lamp-${i + 1}`;
     lamps.push(lamp);
   }
-  // Low rails flank the house; none cross the pad's center/front approach.
-  for (const side of [-1, 1]) {
-    for (const z of [-0.35, 0.05]) k.box(group, ivory, [side * 0.55, 0.13, z], [0.055, 0.26, 0.065]);
-    k.box(group, trim, [side * 0.55, 0.14, -0.15], [0.045, 0.065, 0.46]);
+  const fenceGroup = new THREE.Group();
+  fenceGroup.name = 'low-south-boundary-fence';
+  group.add(fenceGroup);
+  if (fence) {
+    const { minX, maxX, z, height } = fence;
+    if (![minX, maxX, z, height].every(Number.isFinite) || maxX <= minX || height <= 0) {
+      throw new TypeError('Treat fence needs finite bounds and a positive height.');
+    }
+    // One low southern boundary; the northern approach and house-door gap stay open.
+    const count = Math.max(2, Math.ceil((maxX - minX) / 0.24));
+    for (let i = 0; i <= count; i++) {
+      k.box(fenceGroup, ivory, [minX + (maxX - minX) * i / count, height / 2, z],
+        [0.045, height, 0.052]);
+    }
+    k.box(fenceGroup, trim, [(minX + maxX) / 2, height * 0.48, z],
+      [maxX - minX, Math.min(0.035, height * 0.3), 0.033]);
   }
   const setVisualState = ({ stage = 0, enabled = true } = {}) => {
     const steps = enabled ? Math.max(0, Math.min(3, Math.trunc(stage) || 0)) : 0;
@@ -182,47 +228,89 @@ export function createTreatHouseModel({ themeLevel = 1 } = {}) {
     group.userData.visualStage = steps;
   };
   setVisualState();
-  return { group, pad, house, lamps, window, setVisualState };
+  group.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(group);
+  return { group, pad, house, door, fence: fenceGroup, lamps, window, bounds, padRadius, setVisualState };
 }
 
-/** Fan dimensions must be explicit: gallery units do not describe a real zone. */
-export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad } = {}) {
+/**
+ * Origin = surveillance anchor, with local +Z facing the centre of the fan.
+ * The caller rotates the complete group through the existing map transform.
+ * Scaling the pedestal/figure does not scale authoritative fan dimensions.
+ */
+export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, appearance = {} } = {}) {
   if (!(Number.isFinite(fanRadius) && fanRadius > 0 && Number.isFinite(fanAngleRad) && fanAngleRad > 0 && fanAngleRad <= Math.PI * 2)) {
     throw new TypeError('Watcher art needs an explicit fanRadius and fanAngleRad.');
   }
+  const { modelScale = 1 } = appearance;
+  if (!(Number.isFinite(modelScale) && modelScale > 0)) throw new TypeError('Watcher appearance needs a positive model scale.');
   const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit(), group = new THREE.Group();
   group.name = 'watcher-art';
+  const body = new THREE.Group(); body.name = 'watcher-pedestal-and-figure';
+  body.scale.setScalar(modelScale); group.add(body);
+  const figure = new THREE.Group(); figure.name = themeLevel === 2 ? 'binocular-crow' : 'binocular-watcher';
+  body.add(figure);
   const ivory = k.material(0xf1e5d3), roof = k.material(p.roof), dark = k.material(0x272839), gold = k.material(0xc8a060);
-  k.cylinder(group, k.material(p.trim), [0, 0.25, 0], 0.22, 0.48);
-  for (const y of [0.06, 0.45]) k.cylinder(group, ivory, [0, y, 0], 0.28, 0.1);
-  k.ball(group, themeLevel === 1 ? k.material(0xe18c42) : ivory, [0, 0.72, 0], [0.26, 0.26, 0.22]);
-  face(k, group, 0.79, 0.196, 1);
-  for (const side of [-1, 1]) {
-    k.ball(group, ivory, [side * 0.23, 0.58, 0.08], [0.1, 0.07, 0.07]);
-    const barrel = k.cylinder(group, gold, [side * 0.09, 0.61, 0.31], 0.075, 0.17);
-    barrel.rotation.x = Math.PI / 2;
-    const lens = k.cylinder(group, dark, [side * 0.09, 0.61, 0.407], 0.056, 0.02);
-    lens.rotation.x = Math.PI / 2;
-  }
-  if (themeLevel === 3) {
-    for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-      const leg = k.box(group, ivory, [side * (0.25 + i * 0.035), 0.55, -0.13 + i * 0.1], [0.22, 0.06, 0.06]);
-      leg.rotation.z = side * 0.6;
-    }
-  } else if (themeLevel === 2) {
+  k.cylinder(body, k.material(p.trim), [0, 0.25, 0], 0.22, 0.48);
+  for (const y of [0.06, 0.45]) k.cylinder(body, ivory, [0, y, 0], 0.28, 0.1);
+  let bell = null, alertWing = null;
+  if (themeLevel === 2) {
+    const feathers = k.material(0x605b85), featherEdge = k.material(0x8e81ab);
+    const beak = k.material(0xddaa57);
+    // Round felt crow, tucked wings and a soft beak; no sharp ears or spikes.
+    k.ball(figure, feathers, [0, 0.69, 0.015], [0.24, 0.25, 0.19]);
+    k.ball(figure, featherEdge, [0, 0.66, 0.17], [0.14, 0.15, 0.034]);
+    k.ball(figure, feathers, [0, 0.91, 0.055], [0.24, 0.22, 0.215]);
+    const tuft = k.ball(figure, feathers, [-0.09, 1.10, 0.005], [0.085, 0.09, 0.06]);
+    tuft.rotation.z = 0.45;
+    const tail = k.ball(figure, feathers, [0, 0.58, -0.20], [0.10, 0.05, 0.18]);
+    tail.rotation.x = -0.28;
     for (const side of [-1, 1]) {
-      const ear = k.mesh(group, new THREE.ConeGeometry(0.075, 0.17, 12), roof, [side * 0.18, 0.95, 0]);
-      ear.rotation.z = -side * 0.3;
+      k.ball(figure, beak, [side * 0.09, 0.52, 0.1], [0.075, 0.028, 0.095]);
+      k.ball(figure, ivory, [side * 0.10, 0.965, 0.235], [0.070, 0.077, 0.027]);
+      k.ball(figure, dark, [side * 0.10, 0.965, 0.258], [0.030, 0.039, 0.018]);
+      k.ball(figure, k.material(0xdd9fb2), [side * 0.173, 0.904, 0.208], [0.041, 0.021, 0.016]);
+      const wing = k.ball(figure, feathers, [side * 0.228, 0.75, 0.075], [0.11, 0.16, 0.075]);
+      wing.rotation.z = side * 0.40;
+      if (side === 1) alertWing = wing;
     }
+    k.ball(figure, beak, [0, 0.872, 0.276], [0.075, 0.047, 0.095]);
+    // A little hanging bell stays beside the binoculars, below the bird's eyes.
+    k.box(body, gold, [0.30, 0.72, 0.015], [0.025, 0.36, 0.025]);
+    k.box(body, gold, [0.36, 0.89, 0.015], [0.14, 0.025, 0.025]);
+    bell = new THREE.Group(); bell.name = 'watcher-little-bell';
+    bell.position.set(0.40, 0.855, 0.015); body.add(bell);
+    k.ball(bell, gold, [0, -0.049, 0], [0.067, 0.065, 0.067]);
+    k.cylinder(bell, gold, [0, -0.10, 0], 0.081, 0.025);
+    k.ball(bell, dark, [0, -0.122, 0], [0.025, 0.023, 0.025]);
   } else {
-    k.cylinder(group, roof, [0, 0.94, 0], 0.29, 0.045);
-    const hat = k.mesh(group, new THREE.ConeGeometry(0.19, 0.35, 16), roof, [0.035, 1.08, 0]);
-    hat.rotation.z = -0.15;
-    k.mesh(group, starGeometry(0.055), gold, [0.035, 1.075, 0.15]);
+    k.ball(figure, themeLevel === 1 ? k.material(0xe18c42) : ivory, [0, 0.72, 0], [0.26, 0.26, 0.22]);
+    face(k, figure, 0.79, 0.196, 1);
+    for (const side of [-1, 1]) k.ball(figure, ivory, [side * 0.23, 0.58, 0.08], [0.1, 0.07, 0.07]);
+    if (themeLevel === 3) {
+      for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
+        const leg = k.box(figure, ivory, [side * (0.25 + i * 0.035), 0.55, -0.13 + i * 0.1], [0.22, 0.06, 0.06]);
+        leg.rotation.z = side * 0.6;
+      }
+    } else {
+      k.cylinder(figure, roof, [0, 0.94, 0], 0.29, 0.045);
+      const hat = k.mesh(figure, new THREE.ConeGeometry(0.19, 0.35, 16), roof, [0.035, 1.08, 0]);
+      hat.rotation.z = -0.15;
+      k.mesh(figure, starGeometry(0.055), gold, [0.035, 1.075, 0.15]);
+    }
+  }
+  const binocularY = themeLevel === 2 ? 0.81 : 0.61;
+  k.box(figure, gold, [0, binocularY, 0.30], [0.15, 0.035, 0.07]);
+  for (const side of [-1, 1]) {
+    const barrel = k.cylinder(figure, gold, [side * 0.09, binocularY, 0.31], 0.075, 0.17);
+    barrel.rotation.x = Math.PI / 2;
+    const lens = k.cylinder(figure, dark, [side * 0.09, binocularY, 0.407], 0.056, 0.02);
+    lens.rotation.x = Math.PI / 2;
+    k.ball(figure, k.material(0x8cb4ca), [side * 0.09 - 0.017, binocularY + 0.019, 0.421], [0.012, 0.014, 0.004]);
   }
 
   const vertices = [0, 0.012, 0];
-  const indices = [], count = 40;
+  const indices = [], count = 64;
   for (let i = 0; i <= count; i++) {
     const a = -fanAngleRad / 2 + i / count * fanAngleRad;
     vertices.push(Math.sin(a) * fanRadius, 0.012, Math.cos(a) * fanRadius);
@@ -231,7 +319,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad } = 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geometry.setIndex(indices);
-  const fan = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xc69358, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
+  const fan = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ color: 0xef786a, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false }));
   fan.name = 'visual-fan-only';
   group.add(fan);
   const borderPoints = [new THREE.Vector3(0, 0.021, 0)];
@@ -240,16 +328,24 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad } = 
     borderPoints.push(new THREE.Vector3(Math.sin(a) * fanRadius, 0.021, Math.cos(a) * fanRadius));
   }
   borderPoints.push(borderPoints[0].clone());
-  const border = new THREE.Line(new THREE.BufferGeometry().setFromPoints(borderPoints), new THREE.LineDashedMaterial({ color: 0xdcb271, dashSize: 0.07, gapSize: 0.035, transparent: true, opacity: 0.8 }));
+  const border = new THREE.Line(new THREE.BufferGeometry().setFromPoints(borderPoints), new THREE.LineDashedMaterial({ color: 0xf79a89, dashSize: 0.07, gapSize: 0.035, transparent: true, opacity: 0.7 }));
+  border.name = 'watcher-fan-outline';
   border.computeLineDistances(); group.add(border);
   const setVisualState = ({ detected = false, visible = true } = {}) => {
     group.visible = visible;
-    fan.material.color.setHex(detected ? 0xff604c : 0xc69358);
-    fan.material.opacity = detected ? 0.25 : 0.10;
-    border.material.color.setHex(detected ? 0xff755c : 0xdcb271);
+    fan.material.color.setHex(detected ? 0xff604c : 0xef786a);
+    fan.material.opacity = detected ? 0.23 : 0.10;
+    border.material.color.setHex(detected ? 0xff755c : 0xf79a89);
+    border.material.opacity = detected ? 0.95 : 0.60;
+    // Discrete reactions consume only server/mock detection state; no position test.
+    if (bell) bell.rotation.z = detected ? -0.28 : 0;
+    if (alertWing) alertWing.rotation.z = detected ? 0.82 : 0.40;
+    group.userData.detected = Boolean(detected);
   };
   setVisualState();
-  return { group, fan, setVisualState };
+  group.updateMatrixWorld(true);
+  const bodyBounds = new THREE.Box3().setFromObject(body);
+  return { group, fan, border, body, figure, bell, bodyBounds, setVisualState };
 }
 
 export function createHourglassModel() {

@@ -96,6 +96,7 @@ def load_level_config(display_path, level_path=None):
         'gate': {'x': layout['exit_zone']['position']['x'],
                  'y': layout['exit_zone']['position']['y'], 'yaw': display['gate_yaw_rad']},
         'gate_enter_r': layout['exit_zone']['radius_m'],
+        'art_zones': deepcopy(layout.get('art_zones', {'treat': [], 'webcam': []})),
         '_level_path': str(common_path), '_display_path': str(display_path),
         '_map_path': str(config_path(display['map_yaml'], display_path)),
         '_common_level': common,
@@ -155,6 +156,8 @@ def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
         "pickR": cfg["pick_radius_m"],
         "candies": cfg["candies"],
         "pumpkinStart": cfg["pumpkin_start"],
+        # Visual placements only: these do not activate rules or CCTV detection.
+        "artZones": deepcopy(cfg.get("art_zones", {"treat": [], "webcam": []})),
         # 옛 화면의 필드는 유지하되 중심·반경은 공통 탈출존에서 파생한다.
         "gate": {**cfg["gate"], "front": 0.0, "zoneR": cfg["gate_enter_r"],
                  "dwell": 0.0, "enterR": cfg["gate_enter_r"]},

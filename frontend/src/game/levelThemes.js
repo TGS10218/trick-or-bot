@@ -49,6 +49,12 @@ const THEMES = [
 
 export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) => [theme.id,
   Object.freeze({ ...theme, wallHeight: 0.2, light: Object.freeze(theme.light),
+    // Local model layout only; map anchors are read from layout.art_zones.
+    interactions: Object.freeze({
+      treat: { houseOffset: [.63, 0], houseYawRad: -Math.PI / 2, houseScale: .60,
+        fence: { minX: -.36, maxX: .96, z: .40, height: .12 } },
+      watcher: { modelScale: .65 },
+    }),
     exterior: Object.freeze({ ...theme.exterior,
       // Art spacing only. These never become colliders or game YAML objects.
       seed: 417, borderGap: 0.12, nearSpacing: 0.42, clusterSpacing: 1.65, extent: 9,

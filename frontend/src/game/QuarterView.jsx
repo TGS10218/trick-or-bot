@@ -5,6 +5,7 @@ import { toWorld, yawToRotY, mapBounds } from './quarterProjection.js';
 import { getLevelTheme } from './levelThemes.js';
 import { createMapEnvironment } from './createMapEnvironment.js';
 import { createExteriorEnvironment } from './createExteriorEnvironment.js';
+import { createInteractionEnvironment } from './createInteractionEnvironment.js';
 import { createCharacterModels } from './characterModels.js';
 import { BOO_URL } from './booModel.js';
 import { createExitModel } from './exitModel.js';
@@ -18,12 +19,14 @@ const CANDY_URL = '/assets/models/plush_candy.glb';
 
 // themeLevel/cameraMode only override visuals in the isolated art preview.
 // Live positions, collection and exit readiness come from the existing engine.
-export default function QuarterView({ session, pose, boo, collected, gate, themeLevel, cameraMode = 'follow', frozen = false }) {
+export default function QuarterView({ session, pose, boo, collected, gate, artZonePreview, debugZones = false, cameraFocus, themeLevel, cameraMode = 'follow', frozen = false }) {
   const canvasRef = useRef(null);
   const modelsRef = useRef(null);
   const frozenRef = useRef(frozen);
   const dirtyRef = useRef(true);
   const wasFrozenRef = useRef(frozen);
+  const cameraFocusRef = useRef(cameraFocus);
+  cameraFocusRef.current = cameraFocus;
   if (wasFrozenRef.current !== frozen) { dirtyRef.current = true; wasFrozenRef.current = frozen; }
   frozenRef.current = frozen;
 
@@ -49,11 +52,12 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
 
     const environment = createMapEnvironment(session.map, theme);
     scene.add(environment);
+    const interactions = createInteractionEnvironment(session, theme);
+    scene.add(interactions.group);
     const exterior = createExteriorEnvironment(session.map, theme, {
       floor: environment.getObjectByName('map-floor'),
-      // Reserve the known EXIT artwork as well as the full map rectangle. There
-      // are no live treat-house/watcher footprints in the current session schema.
-      exclusions: [{ x: session.gate.x, z: -session.gate.y, radius: Math.max(session.gate.zoneR, 0.35) }],
+      exclusions: [...interactions.exclusions,
+        { x: session.gate.x, z: -session.gate.y, radius: Math.max(session.gate.zoneR, 0.35) }],
     });
     scene.add(exterior.group);
     canvas.dataset.exteriorTheme = theme.slug;
@@ -104,7 +108,9 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
     }, undefined, () => {
       if (!disposed) { canvas.dataset.booAsset = 'fallback'; dirtyRef.current = true; }
     });
-    modelsRef.current = { pumpkin, boo: booModel, candies, exit };
+    modelsRef.current = { pumpkin, boo: booModel, candies, exit, interactions };
+    canvas.dataset.treatCount = String(interactions.treats.size);
+    canvas.dataset.webcamCount = String(interactions.webcams.size);
     const bounds = mapBounds(session.map);
     const center = toWorld(bounds.cx, bounds.cy);
     const setOverview = () => {
@@ -129,7 +135,8 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
       dirtyRef.current = false;
       if (!frozenRef.current) animationTime += dt;
       if (cameraMode !== 'overview' && pumpkin.visible) {
-        want.copy(pumpkin.position).add(CAM_OFFSET); look.copy(pumpkin.position).add(LOOK_OFFSET);
+        const focus = cameraFocusRef.current ? toWorld(...cameraFocusRef.current) : pumpkin.position;
+        want.copy(focus).add(CAM_OFFSET); look.copy(focus).add(LOOK_OFFSET);
         if (!camFollowing || frozenRef.current) { camera.position.copy(want); camLook.copy(look); camFollowing = true; }
         else { const a = 1 - Math.exp(-dt / 0.25); camera.position.lerp(want, a); camLook.lerp(look, a); }
         camera.lookAt(camLook);
@@ -164,9 +171,12 @@ export default function QuarterView({ session, pose, boo, collected, gate, theme
     // gt.op is the server exit_enabled signal. Never derive success from candy count.
     const enabled = gate?.op != null;
     models.exit.setEnabled(enabled);
+    models.interactions.setPreviewState(artZonePreview, debugZones);
+    canvasRef.current.dataset.treatStages = JSON.stringify([...models.interactions.treats].map(([id, model]) => [id, model.group.userData.visualStage]));
+    canvasRef.current.dataset.webcamDetected = String(artZonePreview?.webcam?.some(item => item.detected === true) ?? false);
     canvasRef.current.dataset.exitEnabled = String(enabled);
     canvasRef.current.dataset.visibleCandies = String([...models.candies.values()].filter((c) => c.visible).length);
-  }, [session, pose, boo, collected, gate, themeLevel, cameraMode]);
+  }, [session, pose, boo, collected, gate, artZonePreview, debugZones, cameraFocus, themeLevel, cameraMode]);
 
   return <canvas ref={canvasRef} className="pr-quarter" aria-label="할로윈 3D 맵" />;
 }

@@ -47,7 +47,10 @@ def test_repository_levels_share_one_layout_and_all_rules(monkeypatch):
         # 레벨 2만 제한시간이 3분 30초다. 나머지 규칙은 모든 레벨이 같다.
         assert config['lv'] == lv and config['time_limit_s'] == (210 if lv == 2 else 240)
         assert rules_except_time(config) == rules_except_time(base)
-        assert config['_common_level']['layout'] == base['_common_level']['layout']
+        # Design-only map artwork may differ; every gameplay placement still matches.
+        gameplay_layout = {key: value for key, value in config['_common_level']['layout'].items()
+                           if key != 'art_zones'}
+        assert gameplay_layout == base['_common_level']['layout']
         assert config['map'] == base['map']
     assert configs[2]['name'] == '둘레길'
     assert configs[5]['name'] == '최후의 밤'
