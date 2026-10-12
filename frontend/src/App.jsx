@@ -103,7 +103,7 @@ export default function App() {
       {page === 'intro' && (
         <div className="intro-screen">
           <h1 className="intro-logo">
-            TRICK <span>OR</span> BOT
+            <img src="/assets/logo/trick-or-bot.svg" alt="Trick or Bot" />
           </h1>
         </div>
       )}

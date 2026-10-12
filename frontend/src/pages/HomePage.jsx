@@ -21,7 +21,7 @@ export default function HomePage({ selectedLevel, onSelectLevel, onOpenPlayer })
     <main className="home page">
       <section className="home-hero" aria-label="게임 소개">
         <p className="eyebrow">HALLOWEEN ROBOT ESCAPE EXPERIENCE</p>
-        <h1>TRICK <span>or</span> BOT</h1>
+        <h1 className="home-logo"><img src="/assets/logo/trick-or-bot.svg" alt="Trick or Bot" /></h1>
         <p className="subtitle">할로윈 밤, 꼬마 펌킨이 사탕 단속 유령 부우를 피해 달빛 사탕 세 개를 모으고, 축제 종이 울리기 전에 비밀 사탕 축제로 탈출하세요!!</p>
         <div className="hero-decoration" aria-hidden="true">☾ <span>✦</span> 🎃 <span>✦</span> ☽</div>
       </section>
