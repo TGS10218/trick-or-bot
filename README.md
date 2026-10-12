@@ -39,7 +39,7 @@ ros2 launch tob_bringup test_safety.launch.py
 - 언도킹과 RViz `2D Pose Estimate`(두 로봇 각각)는 직접 한다. Boo는 START 전에는 움직이지 않는다.
 - 두 지도(`holloween_boo`, `holloween_pumpkin`)의 좌표가 서로 맞지 않아 잡힘 거리는 아직 신뢰할 수 없다.
 
-게임 서버는 `/robot2/cmd_vel`에 직접 발행하지 않는다. 키보드 입력은 `/tob/pumpkin/cmd_request` → `pumpkin_controller`(game_manager가 RUNNING일 때만) → `velocity_gate` → `/robot2/cmd_vel`을 거친다.
+게임 서버는 `/robot2/cmd_vel`에 직접 발행하지 않는다. 키보드 입력은 `/tob/pumpkin/cmd_request` → `pumpkin_controller`(game_manager가 RUNNING일 때만) → `velocity_gate` → `collision_monitor`(라이다로 벽 앞 전진 정지) → `/robot2/cmd_vel`을 거친다. `collision_monitor:=false`면 게이트가 `/robot2/cmd_vel`에 바로 발행한다.
 
 브라우저에서 **http://<서버 IP>:8000** → GAME START → Level 1 → 게임 시작 → **Enter**
 

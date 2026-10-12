@@ -32,7 +32,7 @@
 # [구현 메모]
 # - 입력 토픽은 robot_id로 정한다: /tob/<robot_id>/cmd_manual, cmd_auto, control_mode, safety
 # - control_mode(std_msgs/String): manual | auto | stop. 발행자가 아직 없으면 default_mode를 쓴다.
-# - Collision Monitor 설정 전까지는 output_topic을 로봇 cmd_vel에 바로 연결한다.
+# - 펌킨은 output_topic을 /robot2/cmd_vel_gate로 두고 collision_monitor가 /robot2/cmd_vel로 내보낸다 (robot.launch.py).
 
 import math
 import time
