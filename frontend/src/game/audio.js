@@ -58,7 +58,7 @@ export function playBoo() {
 // 음원 파일 재생 (frontend/public/assets/sounds/, 목록과 출처는 CREDITS.md)
 //   playBgm(이름) / stopBgm()  배경음. 한 곡만 나오고 bgm/loops.json의 구간을 끊김 없이 반복
 //   playSfx(이름)              효과음
-//   playVoice(묶음[, 번호])    대사. 묶음 안에서 무작위로 하나(번호를 주면 그 파일), 한 번에 하나만, 나오는 동안 배경음을 줄인다
+//   playVoice(묶음[, 최소간격초[, 번호]])  대사. 묶음 안에서 무작위로 하나(번호를 주면 그 파일), 한 번에 하나만, 나오는 동안 배경음을 줄인다
 //   stopGameSounds()           게임 중 효과음·대사를 한 번에 끈다 (게임 끝, 화면 나감)
 //   playClick()                버튼 클릭음 (화면이 바뀌어도 끊기지 않음)
 //   playDing(isStart)          카운트다운 "띵" (파일 없이 합성)
@@ -81,6 +81,7 @@ let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M
 let bgmVolume = null;   // 배경음 전체 볼륨 (대사가 나오는 동안 줄인다)
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호 (1부터)
+const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
 let voiceSrc = null;    // 지금 나오는 목소리 (목소리는 한 번에 하나만)
 const gameSounds = new Set();  // 지금 나오는 게임 중 효과음·목소리
 
@@ -134,8 +135,14 @@ export async function playClick() {
   playBuffer(await load('sfx/ui_click.mp3'));
 }
 
-export async function playVoice(group, version) {
-  const n = version ?? pickVoice(group);   // 번호를 주면 그 파일, 없으면 무작위
+// minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: 부우 인식이 깜빡여도 "뿌우?!"가 연달아 나오지 않게)
+// version: 묶음 안에서 재생할 파일 번호(1부터). 없으면 무작위. 번호만 정하고 싶으면 minGapSec에 0을 넘긴다
+export async function playVoice(group, minGapSec = 0, version) {
+  const now = performance.now() / 1000;
+  if (voiceTime[group] != null && now - voiceTime[group] < minGapSec) return;
+  voiceTime[group] = now;
+
+  const n = version ?? pickVoice(group);
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
@@ -171,7 +178,8 @@ function quietBgmWhile(voice) {
 }
 
 // 배경음 바꾸기: 지금 곡은 0.5초 동안 줄이고, 새 곡은 0.5초 동안 키운다
-export async function playBgm(name) {
+//   speed: 재생 빠르기 (1 = 원래 빠르기). 빨라지면 음 높이도 같이 조금 올라간다
+export async function playBgm(name, speed = 1) {
   if (bgm && bgm.name === name) return;
   stopBgm();
   const request = { name };  // 이번에 틀려는 곡
@@ -188,6 +196,7 @@ export async function playBgm(name) {
   src.loop = true;
   src.loopStart = lp.loopStart;
   src.loopEnd = lp.loopEnd;
+  src.playbackRate.value = speed;
   gain.gain.setValueAtTime(0, c.currentTime);
   gain.gain.linearRampToValueAtTime(1, c.currentTime + 0.5);
   src.connect(gain).connect(bgmVolume);

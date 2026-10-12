@@ -48,7 +48,9 @@ Nav2 목표(<ns>/navigate_to_pose), Dock 액션(<ns>/dock), 진행 상태 <ns>/r
    Pumpkin은 평소 Nav2가 필요 없으므로 이 방식으로 복귀할 때만 Nav2를 쓴다.
 3. 도크 앞 도착 → Dock 액션. 실제 결과(is_docked)가 참일 때만 완료로 본다. 도착만으로 완료 처리하지 않는다.
 [중단]
-새 라운드가 시작되거나(round_id 변경·RUNNING) 이동 허용이 꺼지면 진행 중이던 이동·도킹을 취소하고 처음으로 돌아간다.
+새 게임이 시작되거나(RUNNING) 이동 허용이 꺼지면 진행 중이던 이동·도킹을 취소하고 처음으로 돌아간다.
+RESET(READY, round_id 빈 값)이나 새 round_id만으로는 취소하지 않는다: 복귀를 시작한 뒤에는 도킹 성공·실패로 끝날 때까지
+계속한다(팀 결정 2026-10-12: 종료 직후 운영자가 RESET을 눌러도 복귀를 끝까지 수행). 이동 허용이 꺼졌다 다시 켜져도 이어서 다시 한다.
 비상정지를 임의로 풀지 않는다.
 [실패 처리]
 이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(무한 재시도 없음). Nav2가 nav2_ready_timeout_s 안에 준비되지
@@ -121,9 +123,17 @@ class DockSequence:
         self._dock_fail = 0
         self._want: DockAct = DockAct.NONE
 
-    def start(self) -> None:
-        """복귀를 시작한다. IDLE이 아닐 때는 아무것도 하지 않는다(이미 하는 중이거나 끝난 것을 다시 시작하지 않는다)."""
+    def start(self, skip_nav: bool = False) -> None:
+        """복귀를 시작한다. IDLE이 아닐 때는 아무것도 하지 않는다(이미 하는 중이거나 끝난 것을 다시 시작하지 않는다).
+
+        skip_nav가 참이면 이미 도크 앞에 서 있다는 뜻이므로 이동 없이 바로 도킹한다.
+        """
         if self.phase != DockPhase.IDLE:
+            return
+        if skip_nav:
+            self.phase = DockPhase.DOCK
+            self.reason = '이미 도크 앞이라 이동 없이 도킹'
+            self._want = DockAct.SEND_DOCK
             return
         self.phase = DockPhase.NAV
         self.reason = '도크 앞으로 이동'
@@ -225,6 +235,8 @@ class ReturnHomeNode(Node):
             'require_safety': True,
             'safety_topic': '/tob/boo/safety',
             'manage_nav2': False,
+            'stage_reach_m': 0.35,        # 도크 앞 목표에서 이 거리[m] 이내이고 방향도 맞으면 이동 없이 바로 도킹한다(0이면 항상 이동)
+            'stage_reach_yaw_deg': 40.0,  # 위 판단에서 허용하는 방향 차이 [도]
             'nav2_params_file': '',
             'nav2_launch_cmd': [''],     # 길이 2 이상이면 Nav2를 켜는 명령을 이 값으로 대신한다(시험용)
             'nav2_ready_timeout_s': 90.0,
@@ -264,8 +276,12 @@ class ReturnHomeNode(Node):
         self._safety: Optional[SafetyState] = None
         self._safety_rx = None
         self._docked: Optional[bool] = None
+        self._pose: Optional[Tuple[float, float, float]] = None   # 위치추정의 최근 (x, y, 방향[rad])
+        self._reach_m = p('stage_reach_m').value
+        self._reach_yaw_deg = p('stage_reach_yaw_deg').value
         self._pose_seen = False                       # 위치추정 값을 한 번이라도 받았는가
         self._manual = False                          # 명시적 요청이 들어와 있는가
+        self._latched = False                         # 복귀를 시작했는가: 참이면 RESET(READY)이 와도 끝날 때까지 계속한다
         self._want_since = None                       # 복귀 요청을 처음 본 시각
         self._round_id: Optional[str] = None
         self._todo = DockAct.NONE
@@ -310,6 +326,16 @@ class ReturnHomeNode(Node):
 
     def _on_pose(self, msg: PoseWithCovarianceStamped) -> None:
         self._pose_seen = True
+        q = msg.pose.pose.orientation
+        self._pose = (msg.pose.pose.position.x, msg.pose.pose.position.y, 2.0 * math.atan2(q.z, q.w))
+
+    def _at_stage(self) -> bool:
+        """위치추정상 이미 도크 앞(거리 stage_reach_m 이내, 방향 차 stage_reach_yaw_deg 이내)에 서 있는가. stage_reach_m이 0이면 항상 거짓."""
+        if self._stage is None or self._pose is None or self._reach_m <= 0.0:
+            return False
+        dist = math.hypot(self._pose[0] - self._stage[0], self._pose[1] - self._stage[1])
+        dyaw = abs(math.atan2(math.sin(self._pose[2] - self._stage[2]), math.cos(self._pose[2] - self._stage[2])))
+        return dist <= self._reach_m and math.degrees(dyaw) <= self._reach_yaw_deg
 
     def _on_request(self, request, response):
         """명시적 복귀 요청. 게임이 진행 중이면 거절한다(진행 중인 게임을 방해하지 않는다)."""
@@ -336,6 +362,8 @@ class ReturnHomeNode(Node):
         """복귀를 해야 하는 상태인가: 게임이 진행 중이 아니고, (종료 자동 복귀 중이거나 명시적 요청이 있음)."""
         if self._game_running():
             return False
+        if self._latched:
+            return True      # 시작한 복귀는 새 게임(RUNNING)이 시작되기 전까지 RESET·라운드 변경과 상관없이 계속한다
         ended = (self._auto and self._game is not None and self._age_s(self._game_rx) <= self._game_timeout
                  and self._game.phase in (GameState.CLEARED, GameState.FAILED))
         return ended or self._manual
@@ -356,12 +384,15 @@ class ReturnHomeNode(Node):
         new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
         if round_id is not None:
             self._round_id = round_id
-        if new_round or self._game_running():
-            self._manual = False     # 새 라운드가 시작되면 이전 명시적 요청은 끝난 것이다
+        # RESET은 phase를 READY, round_id를 빈 값으로 바꾼다. 복귀를 시작한 뒤라면 그것만으로 끊지 않는다(새 게임 RUNNING만 끊는다)
+        resume = self._latched and not self._game_running()
+        if self._game_running() or (new_round and not resume):
+            self._manual = False     # 새 게임이 시작되면 이전 명시적 요청은 끝난 것이다
         if self._stage is None:
             return
-        if new_round or not self._want_return():
+        if (new_round and not resume) or not self._want_return():
             self._want_since = None
+            self._latched = False
             self._abort('새 라운드 또는 게임 진행 중' if self._seq.phase != DockPhase.IDLE else '')
             return
         if not self._motion_allowed():
@@ -372,6 +403,7 @@ class ReturnHomeNode(Node):
             self._want_since = now
             why = self._game.reason if (self._game is not None and not self._manual) else '명시적 요청'
             self.get_logger().info(f'복귀 요청 확인({why!r}): {self._start_delay:.1f} s 뒤 도크로 복귀한다')
+        self._latched = True
         if (now - self._want_since).nanoseconds / 1e9 < self._start_delay:
             return
 
@@ -384,11 +416,18 @@ class ReturnHomeNode(Node):
                 return
             if self._docked:
                 self._seq.on_already_docked()
+            elif self._at_stage():
+                self.get_logger().info(
+                    f'이미 도크 앞이다(위치추정 ({self._pose[0]:.2f}, {self._pose[1]:.2f}), 방향 {math.degrees(self._pose[2]):.0f}°): '
+                    '이동하지 않고 바로 도킹한다')
+                self._seq.start(skip_nav=True)
             else:
                 self._seq.start()
                 self._start_nav2()
         if self._seq.phase != DockPhase.NAV and self._proc is not None and self._proc_stop_at is None:
             self._stop_nav2('도킹 단계부터는 Nav2가 필요 없다')
+        if self._seq.phase in (DockPhase.DONE, DockPhase.FAILED):
+            self._latched = False    # 끝났다: 이제부터는 게임 상태가 다시 종료(또는 새 게임)일 때만 움직인다
         self._check_timeouts(now)
         if self._todo == DockAct.NONE and now >= self._not_before:
             self._todo = self._seq.take_action()

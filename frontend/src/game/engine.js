@@ -37,6 +37,7 @@ export class GameEngine {
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
     this.debug = true;
     this.busy = false;
+    this.spectator = false;            // 관전 모드: 다른 화면이 플레이 중이라 보기만 한다. 한 번 켜지면 이 화면을 나갈 때까지 유지
     this.connected = false;
     this.error = null;
     this.levelConflict = false;
@@ -45,12 +46,14 @@ export class GameEngine {
     this.hud = { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };  // 하트·부우 상태·의심 게이지·CCTV 감지
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
     this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
+    this.det = null;                   // 부우 카메라의 펌킨 감지 상자 [cx, cy, w, h] (0~1), 없으면 null
 
     this.ws = null; this.wsVideo = null;
     this.gameReconnect = null; this.videoReconnect = null;
     this.seq = 0; this.mask = 0; this.heartbeat = null;
     this.rtt = null; this.clockOffset = null; this.offsetSamples = [];
     this.pending = null; this.decoding = false; this.lastFrame = null;
+    this.videoOn = false;              // 카메라 보기일 때만 /ws/video를 연다 (setVideo)
     this.vs = { frames: 0, bytes: 0, dropped: 0, lat: [], noPose: 0 };
     this.gs = { bytes: 0, msgs: 0 };
     this.stats = '';
@@ -87,7 +90,7 @@ export class GameEngine {
     document.addEventListener('visibilitychange', this.onVisibility);
 
     this.connectGame();
-    this.connectVideo();
+    if (this.videoOn) this.connectVideo();
     this.timers.push(setInterval(() => this.send({ t: 'ping', s: ++this.seq, c: performance.now() }), 2000));
     this.timers.push(setInterval(() => this.updateStats(), 1000));
     this.emit();
@@ -116,10 +119,10 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, connected: this.connected, mask: this.mask,
+      collected: [...this.collected], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
-      pose: this.pose, boo: this.boo, wall: this.wall,
+      pose: this.pose, boo: this.boo, wall: this.wall, det: this.det,
     };
   }
 
@@ -219,9 +222,13 @@ export class GameEngine {
       case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
       case 'wall': this.wall = !!m.on; break;
+      case 'det': this.det = m.b; break;
       case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;
       case 'own': this.busy = false; break;
+      case 'role':
+        if (m.r === 'watch' && !this.spectator) { this.setMask(0); this.spectator = true; }
+        break;
       case 'cds':
         this.collected = new Set(m.ids);
         this.pendingGone.clear();
@@ -261,7 +268,7 @@ export class GameEngine {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
     const bit = KEY_BITS[e.code];
-    if (!bit) return;
+    if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
     if (this.error || this.game.s === 'paused') return;
     if (!e.repeat) this.setMask(this.mask | bit);
@@ -272,8 +279,23 @@ export class GameEngine {
   }
 
   // ---- /ws/video ----
+  // 카메라 보기로 바꾸면 연결하고, 쿼터뷰로 돌아가면 끊는다 (쿼터뷰에서 영상 대역폭을 쓰지 않게)
+  setVideo(on) {
+    if (on === this.videoOn) return;
+    this.videoOn = on;
+    if (on) {
+      if (this.session) this.connectVideo();  // 세션을 받기 전이면 start()가 연결한다
+    } else {
+      clearTimeout(this.videoReconnect); this.videoReconnect = null;
+      const v = this.wsVideo;
+      this.wsVideo = null; this.pending = null; this.lastFrame = null;
+      v?.close();
+    }
+    this.emit();
+  }
+
   connectVideo() {
-    if (this.stopped || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
+    if (this.stopped || !this.videoOn || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
     clearTimeout(this.videoReconnect); this.videoReconnect = null;
     const v = new WebSocket(wsUrl('/ws/video'));
     v.binaryType = 'arraybuffer';
@@ -288,7 +310,7 @@ export class GameEngine {
     v.onclose = () => {
       if (this.wsVideo !== v) return;
       this.wsVideo = null;
-      if (!this.stopped) this.videoReconnect = setTimeout(() => {
+      if (!this.stopped && this.videoOn) this.videoReconnect = setTimeout(() => {
         this.videoReconnect = null; this.connectVideo();
       }, 1000);
     };
@@ -306,7 +328,7 @@ export class GameEngine {
       };
       try {
         const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, HEADER)], { type: 'image/jpeg' }));
-        if (this.stopped) { bmp.close(); break; }
+        if (this.stopped || !this.videoOn) { bmp.close(); break; }
         this.drawFrame(bmp, meta);
         bmp.close();
       } catch (err) { console.warn('JPEG 디코딩 실패', err); }
@@ -556,7 +578,8 @@ export class GameEngine {
     const lat = vs.lat.length ? vs.lat.reduce((a, b) => a + b) / vs.lat.length : null;
     const vk = vs.bytes * 8 / 1000, gk = gs.bytes * 8 / 1000;
     const lines = [
-      this.busy ? '다른 탭이 조작 중 — 이 탭에서 키를 누르면 가져옴'
+      this.spectator ? '관전 모드 — 조작할 수 없음'
+        : this.busy ? '다른 탭이 조작 중 — 이 탭에서 키를 누르면 가져옴'
         : this.rtt == null ? '입력 RTT —' : `입력 RTT ${this.rtt.toFixed(0)} ms`,
       `영상 ${vs.frames} fps  ${vk.toFixed(0)} kbps  지연 ${lat == null ? '—' : `${lat.toFixed(0)} ms`}` +
         (vs.dropped ? `  건너뜀 ${vs.dropped}` : '') + (vs.noPose ? `  포즈 없음 ${vs.noPose}` : '') +

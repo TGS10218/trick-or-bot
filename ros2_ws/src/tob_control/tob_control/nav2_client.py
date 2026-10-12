@@ -8,6 +8,11 @@ Nav2 목표 하나를 보내고, 진행 중 거리와 최종 결과를 호출자
 - 수락 전에 취소를 요청하면 수락 직후에 취소한다.
 [범위]
 자동 서버 재시작, 무한 재시도, 자체 경로 계획은 하지 않는다.
+
+[제자리 동작: GestureClient]
+수색 때 두리번거리기, 피격 때 몸 흔들기처럼 제자리에서 돌기만 하는 동작은 Nav2 behavior_server의 spin 액션
+(nav2_msgs/Spin)으로 한다. 각도 목록을 차례로 보내고(각 값은 지금 자세 기준 상대 각도 [rad]), 끝나면 한 번 알린다.
+Nav2 주행 목표와 동시에 쓰지 않는다(둘 다 속도 명령을 내므로 호출자가 주행 목표를 끝낸 뒤 시작한다).
 """
 
 import math
@@ -16,7 +21,8 @@ from typing import Callable, Optional
 
 from action_msgs.msg import GoalStatus
 from geometry_msgs.msg import PoseStamped
-from nav2_msgs.action import NavigateToPose
+from builtin_interfaces.msg import Duration
+from nav2_msgs.action import NavigateToPose, Spin
 from rclpy.action import ActionClient
 from rclpy.node import Node
 
@@ -197,6 +203,94 @@ class Nav2Client:
         self._remaining_m = None
         if self._on_result is not None:
             self._on_result(token, state)
+
+
+class GestureClient:
+    """제자리 회전 동작(여러 번의 상대 회전)을 차례로 실행하는 작은 클라이언트. 한 번에 동작 하나만 한다."""
+
+    def __init__(self, node: Node, action_name: str = 'spin',
+                 on_done: Optional[Callable[[str, bool], None]] = None,
+                 step_timeout_s: float = 10.0):
+        """on_done(name, ok)는 동작이 끝났을 때 한 번 불린다(ok: 모든 회전이 성공). cancel()로 멈춘 경우에는 부르지 않는다."""
+        self._node = node
+        self._on_done = on_done
+        self._timeout_s = step_timeout_s
+        self._client = ActionClient(node, Spin, action_name)
+        self._token = 0
+        self._name = ''
+        self._angles: list = []
+        self._index = 0
+        self._active = False
+        self._handle = None
+
+    @property
+    def active(self) -> bool:
+        return self._active
+
+    @property
+    def name(self) -> str:
+        """지금(또는 마지막으로) 실행한 동작의 이름."""
+        return self._name
+
+    def server_ready(self) -> bool:
+        return self._client.server_is_ready()
+
+    def start(self, name: str, angles_rad) -> bool:
+        """동작을 시작한다. 서버가 없거나 각도가 비어 있으면 시작하지 않고 False를 돌려준다(on_done도 부르지 않는다)."""
+        angles = [float(a) for a in angles_rad if abs(float(a)) > 1e-3]
+        if not angles or not self._client.server_is_ready():
+            return False
+        self.cancel()
+        self._token += 1
+        self._name, self._angles, self._index, self._active = name, angles, 0, True
+        self._send_next(self._token)
+        return True
+
+    def cancel(self) -> None:
+        """진행 중인 동작을 멈춘다(on_done을 부르지 않는다). 이전 동작의 늦은 응답은 번호로 걸러진다."""
+        if self._handle is not None:
+            self._handle.cancel_goal_async()
+        self._handle = None
+        self._active = False
+        self._token += 1
+
+    def _send_next(self, token: int) -> None:
+        goal = Spin.Goal()
+        goal.target_yaw = self._angles[self._index]
+        goal.time_allowance = Duration(sec=int(self._timeout_s), nanosec=0)
+        self._client.send_goal_async(goal).add_done_callback(lambda f, t=token: self._on_response(t, f))
+
+    def _on_response(self, token: int, future) -> None:
+        handle = future.result()
+        if token != self._token:
+            if handle is not None and handle.accepted:
+                handle.cancel_goal_async()   # 이미 취소된 동작에 늦게 수락된 회전은 바로 멈춘다
+            return
+        if handle is None or not handle.accepted:
+            self._finish(token, False)
+            return
+        self._handle = handle
+        handle.get_result_async().add_done_callback(lambda f, t=token: self._on_result(t, f))
+
+    def _on_result(self, token: int, future) -> None:
+        if token != self._token:
+            return
+        self._handle = None
+        if future.result().status != GoalStatus.STATUS_SUCCEEDED:
+            self._finish(token, False)   # 충돌 위험 등으로 중단되면 남은 회전은 하지 않는다
+            return
+        self._index += 1
+        if self._index >= len(self._angles):
+            self._finish(token, True)
+        else:
+            self._send_next(token)
+
+    def _finish(self, token: int, ok: bool) -> None:
+        if token != self._token:
+            return
+        self._active = False
+        if self._on_done is not None:
+            self._on_done(self._name, ok)
 
 
 def is_final(state: Nav2State) -> bool:

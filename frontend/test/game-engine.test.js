@@ -89,6 +89,7 @@ test('destroy cancels reconnects and already queued callbacks cannot create dupl
   t.mock.method(globalThis, 'clearTimeout', timer => cancelled.push(timer));
   const fetch = t.mock.method(globalThis, 'fetch', () => { throw new Error('Unexpected game reset'); });
   const { engine } = fixture();
+  engine.videoOn = true;  // 카메라 보기일 때만 영상을 연결한다 (setVideo)
   engine.connectGame(); engine.connectGame();
   engine.connectVideo(); engine.connectVideo();
   assert.equal(sockets.length, 2);
@@ -104,6 +105,23 @@ test('destroy cancels reconnects and already queued callbacks cannot create dupl
   engine.onGameMessage(JSON.stringify({ t: 'st', s: 'clear', dur: 20 }));
   assert.equal(sockets.length, 2);
   assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('video connects only in camera view and switching back to quarter view closes it without reconnecting', t => {
+  const sockets = browserFixture(t), queued = [];
+  t.mock.method(globalThis, 'setTimeout', callback => { queued.push(callback); return queued.length; });
+  t.mock.method(globalThis, 'clearTimeout', () => {});
+  const { engine } = fixture();
+  engine.session = { candies: [] };
+  engine.connectVideo();
+  assert.equal(sockets.length, 0);          // 쿼터뷰: 영상 연결 없음
+  engine.setVideo(true);
+  assert.equal(sockets.length, 1);
+  engine.setVideo(false);
+  assert.equal(sockets[0].readyState, 3);   // 쿼터뷰로 돌아가면 끊고
+  assert.equal(engine.wsVideo, null);
+  assert.equal(queued.length, 0);           // 다시 연결하지 않는다
+  engine.destroy();
 });
 
 test('stale socket callbacks cannot replace or mutate the current connection', t => {

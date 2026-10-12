@@ -8,12 +8,15 @@ import {
 } from '../game/audio.js';
 import { TREAT_STEPS, newTreatState, tickTreatZone } from '../game/treatZone.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
+import { useVideoFeed } from '../game/useVideoFeed.js';
 import '../game/game.css';
 
-// 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
-//   (기존 1인칭 영상+AR canvas는 지우지 않고 숨겨 둔다 — GameEngine이 아직 필요로 함)
+// 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 또는 펌킨 카메라(AMR) 영상 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
+//   V = 쿼터뷰 ↔ 카메라 전환 (화면마다 따로, 마지막 선택을 기억). 카메라 보기에서만 영상을 받고 쿼터뷰는 멈춘다
 //   ready → (Enter/시작) → run → clear: 닉네임 입력 → 리더보드
 //                              → over : 재시작 → 레벨 선택
+//   관전 모드(spectator): 다른 화면이 플레이 중인 판에 들어오면 서버가 watch로 알린다.
+//   같은 쿼터뷰·HUD를 보여 주되 키 입력·시작·재시작·기록 저장은 하지 않는다.
 export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) {
   const videoRef = useRef(null);
   const miniRef = useRef(null);
@@ -21,23 +24,32 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const [snap, setSnap] = useState(null);
   const [, setTick] = useState(0);  // 타이머·화면 갱신용
   const [muted, setMutedState] = useState(isMuted());
+  const [view, setView] = useState(loadView);  // 'quarter' | 'camera'
+  const viewRef = useRef(view);
+  viewRef.current = view;
 
   useEffect(() => {
     const engine = new GameEngine({ lv: selectedLevel, video: videoRef.current, minimap: miniRef.current, onChange: setSnap });
     engineRef.current = engine;
+    engine.setVideo(viewRef.current === 'camera');
     engine.start();
     const timer = setInterval(() => setTick((n) => n + 1), 100);
     return () => { clearInterval(timer); engine.destroy(); };
   }, [selectedLevel]);
 
-  // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기
+  useEffect(() => {
+    engineRef.current?.setVideo(view === 'camera');
+    saveView(view);
+  }, [view]);
+
+  // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기, V = 쿼터뷰 ↔ 카메라
   useEffect(() => {
     const unlock = () => unlockAudio();
     const onKey = (e) => {
       unlock();
-      if (e.code === 'KeyM' && !e.repeat && !(e.target instanceof HTMLInputElement)) {
-        setMuted(!isMuted()); setMutedState(isMuted());
-      }
+      if (e.repeat || e.target instanceof HTMLInputElement) return;  // 닉네임 입력 중
+      if (e.code === 'KeyM') { setMuted(!isMuted()); setMutedState(isMuted()); }
+      if (e.code === 'KeyV') setView((v) => (v === 'camera' ? 'quarter' : 'camera'));
     };
     addEventListener('pointerdown', unlock);
     addEventListener('keydown', onKey);
@@ -50,6 +62,8 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const game = s?.game ?? { s: 'ready' };
   const collected = new Set(s?.collected ?? []);
   const total = session?.candies.length ?? 3;
+  const allCollected = !!session && collected.size === total;
+  const watching = !!s?.spectator;
   const exitEnabled = s?.gate?.op != null;
 
   // 두근두근: 부우와의 거리(5 Hz 위치)로 0~1. 반경 밖이면 0. 벽은 무시 (데바데 공포 반경처럼)
@@ -75,11 +89,12 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo}
-          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused'}
+          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused' || view === 'camera'}
         />
       )}
-      {/* ★ 기존 1인칭 영상 canvas: GameEngine이 필요로 해서 남겨두고 화면에서만 숨김 */}
-      <canvas ref={videoRef} className="pr-video" style={{ display: 'none' }} />
+      {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
+      <canvas ref={videoRef} className="pr-video" style={{ display: view === 'camera' ? 'block' : 'none' }} />
+      {view === 'camera' && !s?.hasVideo && <div className="pr-cam-wait">펌킨 카메라 연결 중…</div>}
       <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
 
       {/* 상단 중앙: 남은 시간 + 사탕 */}
@@ -95,6 +110,13 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
             <span className="pr-candy-n">{treats.size}/{treatTotal}</span>
           </div>
         )}
+        <button
+          type="button" className="pr-view"
+          onClick={(e) => { e.currentTarget.blur(); setView((v) => (v === 'camera' ? 'quarter' : 'camera')); }}
+          title="V 키로도 바꿀 수 있어요"
+        >
+          {view === 'camera' ? '🎥 카메라' : '🗺 쿼터뷰'} <kbd>V</kbd>
+        </button>
       </div>
       {game.s === 'run' && exitEnabled && <GateHint />}
 
@@ -104,12 +126,17 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {/* 왼쪽 하단 상태 바, 중앙 하단 의심 게이지 */}
       {session && <StatusBar hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc} />}
       {game.s === 'run' && <SuspicionGauge sg={hud.sg} chase={chase} />}
+      <BooCam running={game.s === 'run'} bs={hud.bs} det={s?.det} />
 
-      <WallHint on={!!s?.wall} />
-      <Keys mask={s?.mask ?? 0} />
+      {watching ? <div className="pr-watch">👀 관전 중 · 조작할 수 없어요</div> : (
+        <>
+          <WallHint on={!!s?.wall} />
+          <Keys mask={s?.mask ?? 0} />
+        </>
+      )}
       <Toast toast={s?.toast} />
 
-      {session?.mock && s?.debug && game.s === 'run' && <HudPreview />}
+      {session?.mock && s?.debug && game.s === 'run' && !watching && <HudPreview />}
       {muted && <div className="pr-muted">🔇 소리 꺼짐 (M)</div>}
 
       <div className="pr-debug">
@@ -124,11 +151,19 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       </div>
 
       <Overlay
-        snap={s} engine={engine} total={total} collected={collected.size}
+        snap={s} engine={engine} total={total} collected={collected.size} watching={watching}
         onRestart={onRestart} onLeaderboard={onLeaderboard}
       />
     </div>
   );
+}
+
+// 보기 선택은 화면(브라우저)마다 기억한다. 저장소를 못 쓰면 쿼터뷰로 시작
+function loadView() {
+  try { return localStorage.getItem('tob.view') === 'camera' ? 'camera' : 'quarter'; } catch { return 'quarter'; }
+}
+function saveView(view) {
+  try { localStorage.setItem('tob.view', view); } catch { /* 저장 안 됨 */ }
 }
 
 // 두근두근 소리: 가까울수록 빠르고 크게
@@ -171,7 +206,7 @@ function useTreatZones(s) {
         const inside = !!pose && Math.hypot(pose[0] - z.x, pose[1] - z.y) <= z.r;
         const step = tickTreatZone(st, dt, inside, game);
         if (!step) continue;
-        playVoice('pumpkin_tot', step.voice);
+        playVoice('pumpkin_tot', 0, step.voice);   // 쿨타임 없음(0), 파일 번호는 step.voice
         if (st.fired === TREAT_STEPS.length) setCleared((prev) => new Set(prev).add(z.id));
       }
     }, 100);
@@ -201,6 +236,11 @@ function chaseBgm(lv) {
   return 'chase_lv4';
 }
 
+// 레벨별 순찰 곡 빠르기: Lv1 ×1.00 → Lv5 ×1.20 (레벨이 오를수록 조금씩 빨라진다)
+function patrolSpeed(lv) {
+  return 1 + (lv - 1) * 0.05;
+}
+
 // 게임 상황이 바뀌는 순간에 배경음·효과음·목소리를 낸다 (음원: public/assets/sounds/, 설명: CREDITS.md)
 function useGameSounds(s, remaining) {
   const prev = useRef({});
@@ -210,6 +250,7 @@ function useGameSounds(s, remaining) {
   const candies = s?.collected?.length ?? 0;
   const gateOpen = s?.gate?.op != null;
   const cctv = s?.hud?.cc ?? 0;
+  const wall = s?.wall ?? false;
   const lv = s?.session?.lv ?? 1;
 
   // 조금 뒤에 낼 소리 예약 (게임이 끝나거나 화면을 나가면 취소)
@@ -229,18 +270,20 @@ function useGameSounds(s, remaining) {
   // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
   useEffect(() => {
     const p = prev.current;
-    prev.current = { game, bs, candies, gateOpen, cctv, remaining };
+    prev.current = { game, bs, candies, gateOpen, cctv, wall, remaining };
     if (p.game == null) {
       // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다. 진행 중인 판이면 배경음만 맞춘다
-      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
+      if (game === 'run') {
+        if (bs === 'chase') playBgm(chaseBgm(lv));
+        else playBgm('patrol_sneaky', patrolSpeed(lv));
+      }
       return;
     }
 
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'paused') { stopAll(); stopBgm(); }
-      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
+      if (game === 'run') playBgm('patrol_sneaky', patrolSpeed(lv));
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
@@ -248,16 +291,22 @@ function useGameSounds(s, remaining) {
       }
       if (game === 'over') {
         stopBgm();
-        if (reason === 'timeout') playSfx('midnight_gong');
-        if (reason === 'caught') playVoice('boo_no_candy');
-        later(1500, () => playSfx('game_over'));
+        if (reason === 'timeout') {
+          // 시간 초과: 자정 종소리만 (종이 이미 "끝"을 알려서 게임오버 효과음은 내지 않는다)
+          playSfx('midnight_gong');
+          later(6500, () => playBgm('over_oops'));  // 종소리가 잦아들 무렵 결과 화면 배경음
+        } else {
+          if (reason === 'caught') playVoice('boo_no_candy');
+          later(1500, () => playSfx('game_over'));
+          later(4000, () => playBgm('over_oops'));  // 게임오버 효과음이 끝난 뒤 결과 화면 배경음
+        }
       }
     }
 
     if (game === 'run') {
       // 부우 상태가 바뀔 때
       if (bs !== p.bs) {
-        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh');
+        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 3);  // 인식이 깜빡이면 순찰·의심을 오갈 수 있어 3초 쿨타임
         if (bs === 'chase') {
           playSfx('chase_alert');
           later(300, () => playVoice('boo_angry'));
@@ -267,11 +316,13 @@ function useGameSounds(s, remaining) {
         // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
         if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
           playVoice('pumpkin_phew');
-          playBgm('patrol_sneaky');
+          playBgm('patrol_sneaky', patrolSpeed(lv));
         }
       }
       // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)
       if (cctv && !p.cctv) playSfx('cctv_alert');
+      // 벽에 막힌 순간 "꽁! 뵤옹" (계속 밀고 있는 동안은 다시 울리지 않음)
+      if (wall && !p.wall) playSfx('wall_bump');
       // 사탕 획득
       if (candies > p.candies) playSfx('candy_get');
       // 사탕을 다 모아 문이 열림
@@ -345,6 +396,46 @@ function Keys({ mask }) {
   return <div className="pr-keys"><i />{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}</div>;
 }
 
+// 부우의 눈: 의심 게이지가 차는 동안(suspect)과 추격(chase) 중에 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
+// 수색·순찰로 풀리면 잠깐 뒤에 숨긴다.
+// 들킨 순간 첫 프레임을 기다리지 않게 게임 중에는 영상을 계속 받고 창만 보였다 숨긴다.
+function BooCam({ running, bs, det }) {
+  const canvasRef = useRef(null);
+  const detRef = useRef(det);
+  detRef.current = det;
+  const want = running && (bs === 'suspect' || bs === 'chase');
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (want) { setShown(true); return undefined; }
+    if (!running) { setShown(false); return undefined; }
+    const t = setTimeout(() => setShown(false), 700);
+    return () => clearTimeout(t);
+  }, [want, bs, running]);
+
+  const stats = useVideoFeed('boo', (bmp) => {
+    const c = canvasRef.current;
+    if (!c) return;
+    if (c.width !== bmp.width || c.height !== bmp.height) { c.width = bmp.width; c.height = bmp.height; }  // 원본 비율 그대로
+    const g = c.getContext('2d');
+    g.drawImage(bmp, 0, 0);
+    const b = detRef.current;
+    if (b) {
+      const [cx, cy, w, h] = [b[0] * c.width, b[1] * c.height, b[2] * c.width, b[3] * c.height];
+      g.strokeStyle = '#ff3b4e';
+      g.lineWidth = Math.max(3, c.width / 160);
+      g.strokeRect(cx - w / 2, cy - h / 2, w, h);
+    }
+  }, running);
+
+  return (
+    <div className={`pr-boocam ${shown ? 'on' : ''}`} aria-hidden={!shown}>
+      <div className="pr-boocam-head"><i />REC · 부우의 눈</div>
+      <canvas ref={canvasRef} />
+      {!stats.live && <div className="pr-boocam-empty">부우 카메라 연결 중…</div>}
+    </div>
+  );
+}
+
 // 벽 안내: 막힌 동안 계속 보이고, 풀리면 잠깐 뒤에 사라진다 (막혔다 풀렸다 할 때 깜빡이지 않게)
 function WallHint({ on }) {
   const [shown, setShown] = useState(false);
@@ -367,7 +458,7 @@ function Toast({ toast }) {
   return shown ? <div key={shown.n} className="pr-toast">{shown.text}</div> : null;
 }
 
-function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
+function Overlay({ snap, engine, total, collected, watching, onRestart, onLeaderboard }) {
   const [nickname, setNickname] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
@@ -375,7 +466,7 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
   const session = snap?.session;
     // 연결되면 3 → 2 → 1 → 시작
   const [count, setCount] = useState(null);
-  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error;
+  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error && !watching;
   useEffect(() => {
     if (!canStart) { setCount(null); return; }
     setCount(3);
@@ -397,6 +488,8 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
       </div>
     );
   }
+
+  if (watching) return <WatchOverlay game={game} total={total} collected={collected} onLeave={onRestart} />;
 
   if (game.s === 'ready') {
     return (
@@ -473,5 +566,36 @@ function Overlay({ snap, engine, total, collected, onRestart, onLeaderboard }) {
     );
   }
 
+  return null;
+}
+
+// 관전 화면의 안내: 진행 중에는 없음, 끝나면 결과만 (재시작·기록 저장은 플레이어 화면에서)
+function WatchOverlay({ game, total, collected, onLeave }) {
+  const leave = <button type="button" className="pr-button" onClick={onLeave}>직접 플레이하러 가기</button>;
+  if (game.s === 'ready') {
+    return (
+      <div className="pr-overlay">
+        <div>
+          <h1>👀 관전 모드</h1>
+          <p>게임이 끝났어요. 다음 판이 시작되면 이 화면에서 이어서 볼 수 있어요.</p>
+          {leave}
+        </div>
+      </div>
+    );
+  }
+  if (game.s === 'over' || game.s === 'clear') {
+    const el = game.el ?? 0;
+    return (
+      <div className={`pr-overlay ${game.s === 'clear' ? 'clear' : ''}`}>
+        <div>
+          <h1>{game.s === 'clear' ? '🎃 CANDY ESCAPE!' : game.r === 'timeout' ? 'TIME OVER' : game.r === 'caught' ? '잡혔다!' : 'GAME OVER'}</h1>
+          <p>달빛 사탕 {collected}/{total}</p>
+          {game.s === 'clear' && <p className="pr-record">기록 {Math.floor(el / 60)}:{(el % 60).toFixed(1).padStart(4, '0')}</p>}
+          <p className="pr-small">관전 중 · 플레이어가 다음 판을 준비하고 있어요</p>
+          {leave}
+        </div>
+      </div>
+    );
+  }
   return null;
 }

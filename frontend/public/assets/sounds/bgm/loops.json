@@ -23,5 +23,9 @@
   "clear_party": {
     "loopStart": 14.966,
     "loopEnd": 110.973
+  },
+  "over_oops": {
+    "loopStart": 17.7,
+    "loopEnd": 73.74
   }
 }

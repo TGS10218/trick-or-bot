@@ -75,6 +75,14 @@ def get_session(lv: int = 1):
     return public_session(cfg, cam=app.state.bridge.camera_info(), mock=MOCK)
 
 
+@app.get("/api/game")
+def game_status():
+    """첫 화면이 바로 관전으로 들어갈지 정한다. watch = 다른 화면이 플레이 중인 판이 있음."""
+    game = app.state.game
+    return {"state": game.state, "lv": game.lv,
+            "watch": app.state.teleop.owner is not None and game.in_progress}
+
+
 @app.post("/api/game/start")
 async def start_game(lv: int | None = None):
     """회차 시작 (운영자용). 플레이어 화면에서는 Enter로 시작한다."""

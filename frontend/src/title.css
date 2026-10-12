@@ -589,3 +589,46 @@ body,
   color: #ffae54;
 }
 
+
+/* 게임 시작 화면 로고: assets/source/trick-or-bot.ai를 SVG로 바꾼 일러스트 */
+.game-title.game-title-logo {
+  margin: 0;
+  text-shadow: none;
+  letter-spacing: normal;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.game-title-logo img {
+  display: block;
+  width: min(900px, 88vw);
+  height: auto;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 34px rgba(255, 110, 20, 0.35));
+}
+.game-title-logo .game-title-sub {
+  color: #ffd9a0;
+  font-size: clamp(22px, 3vw, 40px);
+  font-weight: 800;
+  letter-spacing: 6px;
+  text-shadow: 0 4px 0 #5a1d06, 0 8px 18px #000;
+}
+
+/* 인트로 · 레벨 선택 화면 로고 (게임 시작 화면과 같은 SVG) */
+.intro-logo img {
+  display: block;
+  width: min(1000px, 86vw);
+  height: auto;
+  filter: drop-shadow(0 0 28px rgba(255, 100, 0, 0.45));
+}
+.home-hero h1.home-logo {
+  margin: 14px 0;
+  text-shadow: none;
+  line-height: 0;
+}
+.home-logo img {
+  display: inline-block;
+  width: min(540px, 57vw);  /* 레벨 선택 화면은 .home.page { zoom: 1.5 } 라서 보이는 크기는 810px · 86vw */
+  height: auto;
+  filter: drop-shadow(0 8px 22px rgba(157, 53, 11, 0.55));
+}
