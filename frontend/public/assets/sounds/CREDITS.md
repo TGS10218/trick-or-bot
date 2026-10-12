@@ -34,6 +34,10 @@
 | `clear_fanfare.mp3` | Brass fanfare with timpani and winchimes, reverberated | u_ss015dykrt | [Pixabay 146260](https://pixabay.com/sound-effects/musical-brass-fanfare-with-timpani-and-winchimes-reverberated-146260/) | 클리어 팡파레 |
 | `ui_click.mp3` | Hard pop click | Mixkit | [Mixkit 2364](https://mixkit.co/free-sound-effects/funny/) | 버튼 클릭 |
 | `cctv_alert.mp3` | Police short whistle + Cartoon giggles (두 소리를 이어 붙임) | Mixkit | [Mixkit 615](https://mixkit.co/free-sound-effects/whistle/), [Mixkit 417](https://mixkit.co/free-sound-effects/cartoon/) | 망보는 친구(감시 호박등)가 펌킨을 발견: 호루라기 "삑!" → 만화 "킥킥" |
+| `treat_light_1.mp3` | Arcade bonus alert | Mixkit | [Mixkit 767](https://mixkit.co/free-sound-effects/arcade/) | Lv2 트릿존: "트릭 올 트릿"을 한 번 끝까지 외치면 트릿하우스 불빛 1 (도). **아직 코드 연결 전** |
+| `treat_light_2.mp3` | Arcade bonus alert (피치를 올림) | Mixkit | [Mixkit 767](https://mixkit.co/free-sound-effects/arcade/) | 불빛 2 (미). **아직 코드 연결 전** |
+| `treat_light_3.mp3` | Arcade bonus alert (피치를 올림) | Mixkit | [Mixkit 767](https://mixkit.co/free-sound-effects/arcade/) | 불빛 3 (솔). **아직 코드 연결 전** |
+| `treat_done.mp3` | Game bonus reached | Mixkit | [Mixkit 2065](https://mixkit.co/free-sound-effects/game/) | 불빛 3개가 다 켜짐 → 트릿존 완료 빵빠레. **아직 코드 연결 전** |
 
 ## 믹싱 기준 (2026-10-11 처리)
 
@@ -106,5 +110,11 @@ Mixkit 효과음의 원본 WAV(44.1 kHz, 16-bit)와 처리 전 mp3, 목소리 �
 | `boo_ending_1.mp3` | 클리어 엔딩 | 또 놓쳤네… 사탕 하나 (3) | 피치 +3 |
 | `pumpkin_phew_1.mp3` | 숨기 성공 | 휴우~ | 피치 +2 |
 | `pumpkin_phew_2.mp3` | 숨기 성공 | 휴우~ | 피치 +4 |
-| `pumpkin_tot_1.mp3` | Lv2 트릿존 완료 | 트릭 올 트릿 | 피치 +2 |
-| `pumpkin_tot_2.mp3` | Lv2 트릿존 완료 | 트릭 올 트릿 | 피치 +4 |
+| `pumpkin_tot_1.mp3` | Lv2 트릿존에서 외침 (끝까지 외쳐야 불빛 하나) | 트릭 올 트릿 | 피치 +2, 1.2배 빠르게 |
+| `pumpkin_tot_2.mp3` | Lv2 트릿존에서 외침 (끝까지 외쳐야 불빛 하나) | 트릭 올 트릿 | 피치 +4, 1.2배 빠르게 |
+
+## 트릿존 소리 흐름 (Lv2, 코드 연결 전)
+
+트릿존 안에 머무는 동안 "트릭 올 트릿"(voice/pumpkin_tot)을 세 번 외친다. 한 번 끝까지 외칠 때마다 불빛이 하나씩 켜지며 `treat_light_1` → `2` → `3`(도·미·솔), 세 개가 다 켜지면 `treat_done`.
+중간에 나가면 따로 소리를 내지 않고 외치던 목소리만 멈춘다. 켜진 불빛은 남아 있으므로(누적) 실패 소리를 내지 않는다.
+
