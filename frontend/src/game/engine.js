@@ -31,6 +31,7 @@ export class GameEngine {
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
+    this.treatDone = new Set();        // 이번 판에 다녀온 트릿존 id (화면이 알려 준다, 미니맵 표시용)
     this.gate = { op: null, dw: null, need: 0 };
     this.gateOpenAt = null;            // 문이 열리기 시작한 시각 (performance.now)
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
@@ -475,6 +476,11 @@ export class GameEngine {
     this.miniBase = base;
   }
 
+  setTreatDone(ids) {
+    this.treatDone = ids;
+    this.drawMinimap();
+  }
+
   drawMinimap() {
     if (!this.session || !this.miniBase) return;
     const c = this.minimap, g = c.getContext('2d'), m = this.session.map, dpr = devicePixelRatio || 1;
@@ -487,6 +493,19 @@ export class GameEngine {
       if (this.collected.has(cd.id)) continue;
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
+    }
+    for (const z of this.session.treatZones ?? []) {   // 트릿존: 반경 원 + 집. 다녀온 집은 노랗게 켜진다
+      const done = this.treatDone.has(z.id), [u, v] = toC(z.x, z.y), w = 18 * dpr;
+      g.fillStyle = done ? 'rgba(255, 210, 74, .22)' : 'rgba(255, 210, 74, .08)';
+      g.strokeStyle = done ? '#ffd24a' : 'rgba(255, 210, 74, .55)'; g.lineWidth = 1.5 * dpr;
+      g.beginPath(); g.arc(u, v, z.r * ppm, 0, 7); g.fill(); g.stroke();
+      g.save(); g.translate(u - w / 2, v - w / 2); g.scale(w / 24, w / 24);   // 집 모양은 HUD의 HouseIcon과 같은 24x24 도면
+      g.lineCap = g.lineJoin = 'round'; g.lineWidth = 2.2;
+      g.strokeStyle = g.fillStyle = done ? '#ffd24a' : '#9a8f78';
+      g.beginPath(); g.moveTo(3, 11.5); g.lineTo(12, 4); g.lineTo(21, 11.5); g.stroke();
+      g.fillRect(5.5, 10, 13, 9.5);
+      g.fillStyle = '#2a1a10'; g.fillRect(10, 13.5, 4, 6);
+      g.restore();
     }
     { // 실제 탈출 판정 중심·반경. 색상은 서버의 gt.op로 결정한다.
       const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR * ppm;

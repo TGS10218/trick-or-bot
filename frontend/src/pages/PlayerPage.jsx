@@ -6,6 +6,7 @@ import {
   isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
 } from '../game/audio.js';
+import { TREAT_STEPS, newTreatState, tickTreatZone } from '../game/treatZone.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import { useVideoFeed } from '../game/useVideoFeed.js';
 import '../game/game.css';
@@ -67,6 +68,9 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
 
   const remaining = engine && session ? Math.ceil(engine.remainingSec()) : null;
   useGameSounds(s, remaining);
+  const treats = useTreatZones(s);   // 이번 판에 다녀온 트릿존 id
+  const treatTotal = session?.treatZones?.length ?? 0;
+  useEffect(() => { engine?.setTreatDone(treats); }, [engine, treats]);   // 미니맵의 집 아이콘도 다녀온 집만 켠다
   const timerText = remaining == null ? '--:--' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
@@ -90,6 +94,12 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           {(session?.candies ?? []).map((c) => <CandyIcon key={c.id} on={collected.has(c.id)} />)}
           <span className="pr-candy-n">{collected.size}/{total}</span>
         </div>
+        {treatTotal > 0 && (
+          <div className="pr-treats" title="다녀온 트릿존">
+            {session.treatZones.map((z) => <HouseIcon key={z.id} on={treats.has(z.id)} />)}
+            <span className="pr-candy-n">{treats.size}/{treatTotal}</span>
+          </div>
+        )}
       </div>
       {game.s === 'run' && exitEnabled && <GateHint />}
 
@@ -145,6 +155,39 @@ function useHeartbeatSound(k) {
     loop();
     return () => clearTimeout(timer);
   }, []);
+}
+
+// 트릿존: 펌킨이 원 안에 머문 시간이 누적되어, 정해진 시각(treatZone.js의 TREAT_STEPS)에 닿을 때마다 소리가 난다.
+// 마지막 소리까지 나면 그 집을 다녀온 것으로 센다. 나갔다 다시 들어와도 머문 시간은 이어서 센다.
+// 위치는 5 Hz로 오지만, 가만히 서 있어도 시간이 흐르도록 0.1초마다 따로 잰다. 일시정지 동안은 시간이 멈춘다
+// 반환값: 이번 판에 다녀온 트릿존 id 집합 (새 판이 준비 상태가 되면 비움)
+function useTreatZones(s) {
+  const [cleared, setCleared] = useState(() => new Set());
+  const live = useRef(null);
+  live.current = { zones: s?.session?.treatZones ?? [], pose: s?.pose, game: s?.game?.s };
+  useEffect(() => {
+    const state = {};   // 존 id → { acc: 지금까지 머문 시간(ms), fired: 이번 판에 낸 소리 수 }
+    let last = performance.now();
+    let lastGame = null;
+    const timer = setInterval(() => {
+      const { zones, pose, game } = live.current;
+      if (game === 'ready' && lastGame !== 'ready') setCleared(new Set());   // 다시 하기: 집 개수 초기화
+      lastGame = game;
+      const now = performance.now();
+      const dt = now - last;   // 지난 확인 이후 흐른 시간
+      last = now;
+      for (const z of zones) {
+        const st = (state[z.id] ??= newTreatState());
+        const inside = !!pose && Math.hypot(pose[0] - z.x, pose[1] - z.y) <= z.r;
+        const step = tickTreatZone(st, dt, inside, game);
+        if (!step) continue;
+        playVoice('pumpkin_tot', 0, step.voice);   // 쿨타임 없음(0), 파일 번호는 step.voice
+        if (st.fired === TREAT_STEPS.length) setCleared((prev) => new Set(prev).add(z.id));
+      }
+    }, 100);
+    return () => clearInterval(timer);
+  }, []);
+  return cleared;
 }
 
 // 피격: "뽀잉" + 부우 "부!" + 화면 흔들림
@@ -300,6 +343,17 @@ function CandyIcon({ on }) {
     g.drawImage(candySprite, 0, 0, SPRITE, SPRITE, 0, 0, 68, 68);  // 후광이 잘리지 않게 스프라이트 전체를 넣는다
   }, []);
   return <canvas ref={ref} width={68} height={68} className={on ? 'on' : ''} />;
+}
+
+// 트릿존(집) 아이콘: 다녀오면 불이 켜진 노란 집, 아직이면 회색
+function HouseIcon({ on }) {
+  return (
+    <svg viewBox="0 0 24 24" className={on ? 'on' : ''} aria-hidden="true">
+      <path d="M3 11.5 12 4l9 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M5.5 10v9.5h13V10" fill="currentColor" />
+      <rect x="10" y="13.5" width="4" height="6" rx="1" fill="#2a1a10" />
+    </svg>
+  );
 }
 
 // 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.

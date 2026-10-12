@@ -3,22 +3,26 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { toWorld, yawToRotY } from './quarterProjection.js';
 
 // Exact server center/radius; yaw rotates door artwork only, never the ring.
+// 문 폭은 탈출존 반경에서 정한다. 원이 통로에 맞으면 문도 벽에 걸치지 않는다.
+const POST = 0.045;                         // 기둥 굵기 (m)
 export function createExitModel(gate, theme) {
   const group = new THREE.Group(), frame = new THREE.Group();
   frame.position.copy(toWorld(gate.x, gate.y));
   frame.rotation.y = yawToRotY(gate.yaw ?? 0);
+  const half = gate.zoneR - POST / 2;       // 기둥 중심까지 거리: 기둥 바깥면 = 원 테두리
+  const inner = 2 * (half - POST / 2);      // 기둥 사이 안쪽 폭 = 문짝 폭
   const material = new THREE.MeshStandardMaterial({ color: theme.trim, roughness: 0.95 });
-  const postGeometry = new RoundedBoxGeometry(0.045, 0.38, 0.045, 2, 0.012);
-  for (const z of [-0.275, 0.275]) {
+  const postGeometry = new RoundedBoxGeometry(POST, 0.38, POST, 2, 0.012);
+  for (const z of [-half, half]) {
     const post = new THREE.Mesh(postGeometry, material);
     post.position.set(0, 0.19, z); post.castShadow = true; frame.add(post);
   }
-  const top = new THREE.Mesh(new RoundedBoxGeometry(0.045, 0.05, 0.59, 2, 0.012), material);
+  const top = new THREE.Mesh(new RoundedBoxGeometry(POST, 0.05, 2 * half + POST, 2, 0.012), material);
   top.position.y = 0.40; frame.add(top);
-  const pivot = new THREE.Group(); pivot.position.z = -0.25;
-  const door = new THREE.Mesh(new RoundedBoxGeometry(0.025, 0.30, 0.50, 2, 0.008),
+  const pivot = new THREE.Group(); pivot.position.z = -inner / 2;
+  const door = new THREE.Mesh(new RoundedBoxGeometry(0.025, 0.30, inner, 2, 0.008),
     new THREE.MeshStandardMaterial({ color: theme.cloth, roughness: 1, transparent: true, opacity: 0.7 }));
-  door.position.set(0, 0.17, 0.25); pivot.add(door); frame.add(pivot); group.add(frame);
+  door.position.set(0, 0.17, inner / 2); pivot.add(door); frame.add(pivot); group.add(frame);
   const zone = new THREE.Group(); zone.position.copy(toWorld(gate.x, gate.y, 0.012));
   const ringMaterial = new THREE.MeshBasicMaterial({ color: 0xff5368, transparent: true, opacity: 0.9, depthWrite: false });
   const fillMaterial = ringMaterial.clone(); fillMaterial.opacity = 0.16;

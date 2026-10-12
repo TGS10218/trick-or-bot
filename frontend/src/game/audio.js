@@ -58,7 +58,7 @@ export function playBoo() {
 // 음원 파일 재생 (frontend/public/assets/sounds/, 목록과 출처는 CREDITS.md)
 //   playBgm(이름) / stopBgm()  배경음. 한 곡만 나오고 bgm/loops.json의 구간을 끊김 없이 반복
 //   playSfx(이름)              효과음
-//   playVoice(묶음)            대사. 묶음 안에서 무작위로 하나, 한 번에 하나만, 나오는 동안 배경음을 줄인다
+//   playVoice(묶음[, 최소간격초[, 번호]])  대사. 묶음 안에서 무작위로 하나(번호를 주면 그 파일), 한 번에 하나만, 나오는 동안 배경음을 줄인다
 //   stopGameSounds()           게임 중 효과음·대사를 한 번에 끈다 (게임 끝, 화면 나감)
 //   playClick()                버튼 클릭음 (화면이 바뀌어도 끊기지 않음)
 //   playDing(isStart)          카운트다운 "띵" (파일 없이 합성)
@@ -136,12 +136,13 @@ export async function playClick() {
 }
 
 // minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: 부우 인식이 깜빡여도 "뿌우?!"가 연달아 나오지 않게)
-export async function playVoice(group, minGapSec = 0) {
+// version: 묶음 안에서 재생할 파일 번호(1부터). 없으면 무작위. 번호만 정하고 싶으면 minGapSec에 0을 넘긴다
+export async function playVoice(group, minGapSec = 0, version) {
   const now = performance.now() / 1000;
   if (voiceTime[group] != null && now - voiceTime[group] < minGapSec) return;
   voiceTime[group] = now;
 
-  const n = pickVoice(group);
+  const n = version ?? pickVoice(group);
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
