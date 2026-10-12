@@ -89,28 +89,28 @@ map_points_02:
 
 cam_points_02:
   - id: p1
-    u: 529
-    v: 325
+    u: 543
+    v: 457
     role: calibration
   - id: p2
-    u: 328
-    v: 284
+    u: 323
+    v: 453
     role: calibration
   - id: p3
-    u: 160
-    v: 257
+    u: 116
+    v: 455
     role: calibration
   - id: p4
-    u: 174
-    v: 174
+    u: 137
+    v: 305
     role: calibration
   - id: p5
-    u: 363
-    v: 197
+    u: 331
+    v: 284
     role: calibration
   - id: p6
-    u: 553
-    v: 248
+    u: 540
+    v: 280
     role: calibration
 # webcam2는 실제 측정 후 map_points_02 / cam_points_02를 같은 형식으로 추가한다.
 # 별도 검증점은 두 목록 모두 role: validation으로 지정한다.
