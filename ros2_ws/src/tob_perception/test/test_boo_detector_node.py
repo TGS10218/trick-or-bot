@@ -255,7 +255,7 @@ def test_installed_config_is_applied_and_qos_matches_design(
     graph_factory, package_environment,
 ):
     graph = graph_factory(debug=True)
-    configured_model = package_environment / 'models/yolo11n_boo.pt'
+    configured_model = package_environment / 'models/boo.pt'
     assert Path(graph.loader.call_args.kwargs['model_path']) == configured_model
     assert configured_model.is_file()
     for topic in (graph.topics.detection, graph.topics.debug):

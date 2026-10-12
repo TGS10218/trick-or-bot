@@ -48,7 +48,7 @@ LEVEL = 'ros2_ws/src/tob_game/config/levels/level1.yaml'
 PARTS = {
     'localization': '두 로봇 AMCL·지도·robot_pose_node',
     'perception': 'Boo 카메라 탐지·target_localizer (GPU)',
-    'robot': '펌킨 velocity_gate',
+    'robot': '펌킨 velocity_gate·collision_monitor',
     'game': 'game_manager·pumpkin_controller',
     'navigation': 'Boo Nav2·boo_controller',
 }
@@ -82,7 +82,8 @@ def _setup(context):
         _include('localization', on['localization'], use_sim_time=use_sim_time),
         _include('perception', on['perception'], use_sim_time=use_sim_time,
                  debug=LaunchConfiguration('debug')),
-        _include('robot', on['robot'], use_sim_time=use_sim_time),
+        _include('robot', on['robot'], use_sim_time=use_sim_time,
+                 collision_monitor=LaunchConfiguration('collision_monitor')),
         _include('game', on['game'], use_sim_time=use_sim_time, level_path=level),
         _include('navigation', on['navigation'], namespace='robot1',
                  use_sim_time=use_sim_time),
@@ -115,6 +116,8 @@ def generate_launch_description():
                               description='비우면 TOB_LEVEL_PATH → 저장소 소스의 level1.yaml'),
         DeclareLaunchArgument('debug', default_value='false', choices=['true', 'false'],
                               description='탐지 디버그 영상 발행'),
+        DeclareLaunchArgument('collision_monitor', default_value='true', choices=['true', 'false'],
+                              description='펌킨 라이다 충돌 방지 (robot.launch.py)'),
         DeclareLaunchArgument('rviz', default_value='false', choices=['true', 'false'],
                               description='두 로봇 RViz (초기 위치 지정용)'),
         DeclareLaunchArgument('web', default_value='true', choices=['true', 'false'],

@@ -55,6 +55,10 @@ class Bridge(ABC):
         """map 프레임 부우 위치 (x, y, yaw). 아직 모르면 None."""
         return None
 
+    def pumpkin_blocked(self) -> bool:
+        """플레이어가 앞으로 가려는데 벽이 가까워 막히고 있으면 True (Collision Monitor 감속·정지)."""
+        return False
+
     @abstractmethod
     def set_video_sink(self, sink: VideoSink) -> None:
         """펌킨 카메라 JPEG를 받을 곳. start() 전에 호출한다."""

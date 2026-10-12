@@ -16,8 +16,15 @@ def _short(pose):
 
 
 async def _send_pose(ws: WebSocket, bridge) -> None:
-    """두 로봇 위치를 한 메시지로 5 Hz. a = 펌킨, b = 부우 (모르면 키 생략)."""
+    """두 로봇 위치를 한 메시지로 5 Hz. a = 펌킨, b = 부우 (모르면 키 생략).
+
+    벽 때문에 전진이 막히는지(Collision Monitor)는 바뀔 때만 {"t":"wall","on":bool}로 보낸다.
+    """
+    blocked = False
     while True:
+        if bridge.pumpkin_blocked() != blocked:
+            blocked = not blocked
+            await ws.send_text(json.dumps({"t": "wall", "on": blocked}))
         msg = {"t": "p"}
         if (a := bridge.pumpkin_pose()) is not None:
             msg["a"] = _short(a)

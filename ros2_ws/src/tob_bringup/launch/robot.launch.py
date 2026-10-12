@@ -26,7 +26,9 @@
 # 해당 로봇의 모든 이동 요청이 로컬 안전 경로를 거친다.
 #
 # [구현 메모]
-# - Pumpkin: velocity_gate만 실행한다. Collision Monitor 설정 전이라 게이트가 cmd_vel에 바로 발행한다.
+# - Pumpkin: velocity_gate → /robot2/cmd_vel_gate → collision_monitor(라이다) → /robot2/cmd_vel.
+#   collision_monitor는 lifecycle 노드라 nav2_lifecycle_manager로 활성화한다.
+#   collision_monitor:=false면 collision_monitor를 띄우지 않고 게이트가 /robot2/cmd_vel에 바로 발행한다.
 # - Boo: Nav2(navigation.launch.py)의 collision_monitor가 cmd_vel 앞단을 맡으므로 여기서 실행하지 않는다.
 
 from pathlib import Path
@@ -34,20 +36,40 @@ from pathlib import Path
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument
+from launch.conditions import IfCondition, UnlessCondition
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 from launch_ros.parameter_descriptions import ParameterValue
 
+PUMPKIN_NS = 'robot2'
+
 
 def generate_launch_description():
-    safety = Path(get_package_share_directory('tob_safety')) / 'config/safety.yaml'
+    share = Path(get_package_share_directory('tob_safety')) / 'config'
+    use_sim_time = {'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'), value_type=bool)}
+    with_cm = LaunchConfiguration('collision_monitor')
+
+    def gate(condition, extra):
+        # safety.yaml의 pumpkin_velocity_gate 항목과 이름이 맞아야 한다
+        return Node(package='tob_safety', executable='velocity_gate', name='pumpkin_velocity_gate',
+                    output='screen', condition=condition,
+                    parameters=[LaunchConfiguration('safety_params'), use_sim_time, *extra])
+
     return LaunchDescription([
         DeclareLaunchArgument('use_sim_time', default_value='false', choices=['true', 'false']),
-        DeclareLaunchArgument('safety_params', default_value=str(safety)),
-        # safety.yaml의 pumpkin_velocity_gate 항목과 이름이 맞아야 한다
-        Node(package='tob_safety', executable='velocity_gate', name='pumpkin_velocity_gate',
-             output='screen',
-             parameters=[LaunchConfiguration('safety_params'),
-                         {'use_sim_time': ParameterValue(LaunchConfiguration('use_sim_time'),
-                                                         value_type=bool)}]),
+        DeclareLaunchArgument('safety_params', default_value=str(share / 'safety.yaml')),
+        DeclareLaunchArgument('collision_monitor_params',
+                              default_value=str(share / 'collision_monitor.yaml')),
+        DeclareLaunchArgument('collision_monitor', default_value='true', choices=['true', 'false'],
+                              description='펌킨 라이다 충돌 방지 (false면 게이트가 cmd_vel에 바로 발행)'),
+        gate(IfCondition(with_cm), []),
+        gate(UnlessCondition(with_cm), [{'output_topic': f'/{PUMPKIN_NS}/cmd_vel'}]),
+        Node(package='nav2_collision_monitor', executable='collision_monitor', name='collision_monitor',
+             namespace=PUMPKIN_NS, output='screen', condition=IfCondition(with_cm),
+             parameters=[LaunchConfiguration('collision_monitor_params'), use_sim_time],
+             remappings=[('/tf', f'/{PUMPKIN_NS}/tf'), ('/tf_static', f'/{PUMPKIN_NS}/tf_static')]),
+        Node(package='nav2_lifecycle_manager', executable='lifecycle_manager',
+             name='lifecycle_manager_safety', namespace=PUMPKIN_NS, output='screen',
+             condition=IfCondition(with_cm),
+             parameters=[{'autostart': True, 'node_names': ['collision_monitor']}, use_sim_time]),
     ])
