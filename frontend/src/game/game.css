@@ -122,6 +122,7 @@
 
 /* 우측 하단: 키 표시 */
 .pr-keys { position: absolute; right: 16px; bottom: 16px; display: grid; grid-template-columns: repeat(3, 28px); gap: 3px; opacity: .8; }
+.pr-keys b { display: grid; place-items: center; font-size: 16px; }
 .pr-keys span { height: 28px; display: grid; place-items: center; border: 1px solid #555; border-radius: 5px;
                 color: #888; font: 600 .8rem system-ui; background: rgba(0,0,0,.35); }
 .pr-keys span.on { background: #f80; color: #000; border-color: #f80; }

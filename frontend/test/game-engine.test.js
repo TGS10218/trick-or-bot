@@ -124,6 +124,42 @@ test('video connects only in camera view and switching back to quarter view clos
   engine.destroy();
 });
 
+test('gamepad left stick and d-pad become the same W/A/S/D bits as the keyboard and combine with it', t => {
+  browserFixture(t);
+  const { engine } = fixture();
+  const sent = [];
+  engine.send = (m) => sent.push(m);
+  let pad = { id: 'Wireless Controller (STANDARD GAMEPAD Vendor: 054c)', connected: true, axes: [0, 0, 0, 0],
+              buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+  for (const [name, value] of Object.entries({
+    navigator: { getGamepads: () => [pad] }, document: { hidden: false, removeEventListener() {} },
+    HTMLInputElement: class {}, HTMLTextAreaElement: class {},
+  })) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => (before ? Object.defineProperty(globalThis, name, before) : delete globalThis[name]));
+  }
+  try {
+  engine.pollPad();
+  assert.equal(engine.pad, 'Wireless Controller');
+  pad.axes = [0, -0.9, 0, 0]; engine.pollPad();
+  assert.equal(engine.mask, 1);                     // 스틱 위 = W
+  pad.axes = [0.8, -0.9, 0, 0]; engine.pollPad();
+  assert.equal(engine.mask, 1 | 8);                 // 위 + 오른쪽 = W + D
+  pad.axes = [0.3, 0, 0, 0]; pad.buttons[13].pressed = true; engine.pollPad();
+  assert.equal(engine.mask, 4);                     // 데드존 안의 스틱은 무시, 방향키 아래 = S
+  engine.onKeyDown({ code: 'KeyA', repeat: false, target: {}, preventDefault() {} });
+  assert.equal(engine.mask, 4 | 2);                 // 키보드 A와 합쳐진다
+  pad.buttons[13].pressed = false; engine.pollPad();
+  assert.equal(engine.mask, 2);                     // 패드를 떼도 키보드 A는 유지
+  engine.spectator = true; pad.axes = [0, -1, 0, 0]; engine.pollPad();
+  assert.equal(engine.mask, 2);                     // 관전 중에는 패드 입력을 보내지 않는다
+  assert.ok(sent.every((m) => m.t === 'k' || m.t === 'h'));
+  } finally {
+    engine.destroy();  // 실패해도 heartbeat 타이머가 남지 않게
+  }
+});
+
 test('stale socket callbacks cannot replace or mutate the current connection', t => {
   const sockets = browserFixture(t), callbacks = [];
   t.mock.method(globalThis, 'setTimeout', callback => { callbacks.push(callback); return callbacks.length; });

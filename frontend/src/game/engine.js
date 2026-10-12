@@ -7,6 +7,10 @@ import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './s
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
 const HEARTBEAT_MS = 100;
+// 게임패드 (브라우저 Gamepad API, PS4 · Xbox 표준 배치): 왼쪽 스틱 또는 방향키 → W/A/S/D 비트
+const PAD_POLL_MS = 50;                // 게임패드는 이벤트가 없어 직접 읽는다 (20 Hz)
+const PAD_DEADZONE = 0.5;              // 스틱을 이만큼 이상 밀어야 누른 것으로 본다
+const PAD_UP = 12, PAD_DOWN = 13, PAD_LEFT = 14, PAD_RIGHT = 15;  // 표준 배치의 방향키 버튼 번호
 const HEADER = 44, FLAG_POSE = 1;
 const CANDY_R = 0.08;                  // 사탕 크기 기준 반지름 (m)
 const GATE_W = 0.5;                    // 탈출문 폭 (m)
@@ -51,6 +55,9 @@ export class GameEngine {
     this.ws = null; this.wsVideo = null;
     this.gameReconnect = null; this.videoReconnect = null;
     this.seq = 0; this.mask = 0; this.heartbeat = null;
+    this.keyMask = 0;                  // 키보드로 누른 비트
+    this.padMask = 0;                  // 게임패드로 누른 비트 (마지막으로 읽은 값)
+    this.pad = null;                   // 연결된 게임패드 이름, 없으면 null
     this.rtt = null; this.clockOffset = null; this.offsetSamples = [];
     this.pending = null; this.decoding = false; this.lastFrame = null;
     this.videoOn = false;              // 카메라 보기일 때만 /ws/video를 연다 (setVideo)
@@ -82,7 +89,7 @@ export class GameEngine {
 
     this.onKeyDown = this.onKeyDown.bind(this);
     this.onKeyUp = this.onKeyUp.bind(this);
-    this.onBlur = () => this.setMask(0);
+    this.onBlur = () => { this.keyMask = 0; this.setMask(this.padMask); };  // 창을 벗어나면 키보드 키는 뗀 것으로
     this.onVisibility = () => { if (document.hidden) this.setMask(0); };
     addEventListener('keydown', this.onKeyDown);
     addEventListener('keyup', this.onKeyUp);
@@ -93,6 +100,7 @@ export class GameEngine {
     if (this.videoOn) this.connectVideo();
     this.timers.push(setInterval(() => this.send({ t: 'ping', s: ++this.seq, c: performance.now() }), 2000));
     this.timers.push(setInterval(() => this.updateStats(), 1000));
+    if (navigator.getGamepads) this.timers.push(setInterval(() => this.pollPad(), PAD_POLL_MS));
     this.emit();
   }
 
@@ -119,7 +127,7 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
+      collected: [...this.collected], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
       pose: this.pose, boo: this.boo, wall: this.wall, det: this.det,
@@ -253,6 +261,7 @@ export class GameEngine {
 
   // ---- 키 입력: 상태가 바뀔 때만 보내고, 누르는 동안 100 ms heartbeat ----
   setMask(next) {
+    if (!next) this.keyMask = 0;       // 정지(창 숨김 · 일시정지 · 관전 등)되면 누르던 키도 뗀 것으로 본다
     if (next === this.mask) return;
     this.mask = next;
     this.send({ t: 'k', b: next, s: ++this.seq, c: performance.now() });
@@ -271,11 +280,35 @@ export class GameEngine {
     if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
     if (this.error || this.game.s === 'paused') return;
-    if (!e.repeat) this.setMask(this.mask | bit);
+    if (!e.repeat) { this.keyMask |= bit; this.setMask(this.keyMask | this.padMask); }
   }
   onKeyUp(e) {
     const bit = KEY_BITS[e.code];
-    if (bit) this.setMask(this.mask & ~bit);
+    if (bit) { this.keyMask &= ~bit; this.setMask(this.keyMask | this.padMask); }
+  }
+
+  // ---- 게임패드: 왼쪽 스틱 또는 방향키를 키보드와 같은 비트로 바꿔 합친다 ----
+  // 브라우저는 페이지를 연 뒤 게임패드 버튼을 한 번 눌러야 게임패드를 알려 준다
+  pollPad() {
+    const pad = [...navigator.getGamepads()].find((p) => p && p.connected) ?? null;
+    const name = pad ? pad.id.replace(/\s*\(.*$/, '') || '게임패드' : null;
+    if (name !== this.pad) {
+      this.pad = name;
+      this.showToast(name ? `🎮 ${name} 연결됨` : '🎮 게임패드 연결 끊김');
+      this.emit();
+    }
+    let bits = 0;
+    if (pad && !this.spectator && !this.error && this.game.s !== 'paused' && !document.hidden) {
+      const [x = 0, y = 0] = pad.axes;
+      const on = (i) => !!pad.buttons[i]?.pressed;
+      if (y < -PAD_DEADZONE || on(PAD_UP)) bits |= KEY_BITS.KeyW;
+      if (y > PAD_DEADZONE || on(PAD_DOWN)) bits |= KEY_BITS.KeyS;
+      if (x < -PAD_DEADZONE || on(PAD_LEFT)) bits |= KEY_BITS.KeyA;
+      if (x > PAD_DEADZONE || on(PAD_RIGHT)) bits |= KEY_BITS.KeyD;
+    }
+    if (bits === this.padMask) return;
+    this.padMask = bits;
+    this.setMask(this.keyMask | bits);
   }
 
   // ---- /ws/video ----
