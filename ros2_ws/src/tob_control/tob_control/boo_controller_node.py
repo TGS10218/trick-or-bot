@@ -2,8 +2,9 @@
 
 [입출력]
 입력: /tob/target/observation(TargetObservation), /tob/game/state(GameState),
-      /tob/boo/safety(SafetyState).
-출력: /tob/boo/state(BooState), Nav2 NavigateToPose 목표(노드 네임스페이스 기준).
+      /tob/boo/safety(SafetyState), /tob/game/event(GameEvent, HIT 확인용), <ns>/amcl_pose(AMCL 위치 확인용).
+출력: /tob/boo/state(BooState), Nav2 NavigateToPose 목표(노드 네임스페이스 기준),
+      <ns>/initialpose(PoseWithCovarianceStamped, auto_initial_pose가 참일 때만).
 [규칙]
 - detected와 map_valid가 모두 참이고, 허용한 출처이며, 만료되지 않은 관측만 추격에 쓴다.
 - 펌킨까지의 거리는 의심 시작 조건이 아니다(개발팀장 구두 지시 2026-10-11). 지도 어디에서든 유효한 관측이면
@@ -18,23 +19,34 @@
   ③ FSM(의심 게이지·마지막 관측·순찰 지점 번호)과 관측·목표 갱신 기록 초기화
   ④ 초기화 뒤에 새로 받은 안전 상태(필요하면)와 새 라운드의 게임 상태가 확인된 뒤에야 움직이고,
      초기화 전의 관측은 쓰지 않는다.
+- 초기 위치(개발팀장 요청 2026-10-11): auto_initial_pose가 참이면 시작할 때 initial_pose_xy_yaw를 AMCL에 알리고
+  (RViz의 2D Pose Estimate를 손으로 찍는 것과 같다), AMCL이 그 위치로 새 위치를 내놓을 때까지 이동하지 않는다.
+- 잡힘(피격): Boo는 하트를 깎는 메시지를 보내지 않는다. 판정은 게임 관리 노드가 관측만 보고 한다
+  (거리 capture.distance_m 이하 + 감지 유지 capture.hold_s → HIT, 이후 쿨다운). Boo는 그 조건을 채우는 자리에 서서
+  펌킨이 계속 보이게 하고, 같은 규칙을 Boo 쪽에서도 세어(capture_monitor.py) 조건이 충족됐는데 HIT가 안 오면 로그로 알린다.
+  정지한 자리가 잡힘 거리 밖이면 정지 거리를 조금씩 줄여(최소 chase_min_standoff_m) 한 번 더 접근한다.
 [범위]
 게임 승패 판정, 경로 계획, 최종 안전 속도 처리는 하지 않는다.
 """
 
 import math
+import os
 from typing import Optional, Tuple
 
 import rclpy
-from geometry_msgs.msg import PointStamped
+from geometry_msgs.msg import PointStamped, PoseWithCovarianceStamped
 from rclpy.node import Node
-from rclpy.qos import QoSProfile, QoSReliabilityPolicy
-from tob_interfaces.msg import BooState, GameState, SafetyState, TargetObservation
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+from tob_interfaces.msg import BooState, GameEvent, GameState, SafetyState, TargetObservation
 
 from tob_control.boo_fsm import Behavior, BooFsm, CmdKind, FsmConfig, Point
+from tob_control.capture_monitor import CaptureMonitor, load_capture_rule
 from tob_control.nav2_client import Nav2Client, Nav2State
 
 STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
+# AMCL의 initialpose·amcl_pose와 맞추는 QoS: 늦게 켜진 쪽도 마지막 메시지를 받도록 transient_local을 쓴다.
+POSE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
+                      durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
 
 
 def _dist(a: Point, b: Point) -> float:
@@ -64,6 +76,14 @@ class BooControllerNode(Node):
         self._need_game = p('require_game_state').value
         self._need_safety = p('require_safety').value
         self._frame = p('frame_id').value
+        self._min_standoff = min(p('chase_min_standoff_m').value, self._standoff)   # 정지 거리를 줄여도 이보다 가까이는 가지 않는다
+        self._creep_after = p('capture_creep_after_s').value
+        self._creep_step = p('capture_creep_step_m').value
+        self._report_s = p('capture_report_s').value
+        self._hit_grace = p('capture_hit_grace_s').value
+        self._round_confirm = max(1, int(p('round_confirm_msgs').value))   # 새 round_id를 이 횟수만큼 연속으로 받아야 라운드 변경으로 인정
+        self._round_cand, self._round_cand_n = None, 0                     # 아직 확정하지 못한 새 round_id와 연속 수신 횟수
+        self._round_flap_warned = False                                    # 번갈아 들어오는 round_id 경고를 이미 했는가
 
         # 순찰 지점은 [x1, y1, x2, y2, ...] 한 줄로 받으므로 (x, y) 쌍으로 묶는다.
         xy = list(p('patrol_points_xy').value)
@@ -97,16 +117,50 @@ class BooControllerNode(Node):
         self._hold: Optional[Point] = None           # 추격 정지 거리 안이라 멈춘 목표
         self._prev_behavior = Behavior.IDLE
         self._last_tick = self.get_clock().now()
+        self._standoff_now = self._standoff          # 지금 적용하는 정지 거리(접근 보정으로 줄어들 수 있다)
+
+        # --- 잡힘 감시: 게임 관리 노드와 같은 규칙으로 센다(rules.capture는 공통 레벨 YAML에서 읽는다) ---
+        self._cap_enabled = p('capture_monitor').value
+        level_path = p('level_path').value or os.environ.get('TOB_LEVEL_PATH', '')
+        rule, problem = load_capture_rule(level_path)
+        self._cap = CaptureMonitor(rule)
+        self._cap_hold_wait = None                   # 조건 충족 후 HIT를 기다리기 시작한 시각
+        self._cap_last_report = None
+        self._cap_out_s = 0.0                        # 정지했는데 잡힘 거리 밖인 상태가 이어진 시간
+        self._amcl_xy: Optional[Point] = None        # AMCL이 알려 준 Boo 위치(정지 중 펌킨과의 거리 계산용)
+
+        # --- 초기 위치 자동 지정 ---
+        self._auto_pose = p('auto_initial_pose').value
+        pose = list(p('initial_pose_xy_yaw').value)
+        self._pose_req = (pose[0], pose[1], pose[2]) if len(pose) >= 3 else (0.0, 0.0, 0.0)
+        self._pose_tol = p('initial_pose_tol_m').value
+        self._pose_timeout = p('initial_pose_timeout_s').value
+        self._pose_ok = not self._auto_pose          # 자동 지정이 꺼져 있으면 기다리지 않는다
+        self._pose_first_pub = None
+        self._pose_last_warn = None
 
         self.create_subscription(TargetObservation, '/tob/target/observation',
                                  self._on_obs, STATE_QOS)
         self.create_subscription(GameState, '/tob/game/state', self._on_game, STATE_QOS)
         self.create_subscription(SafetyState, '/tob/boo/safety', self._on_safety, STATE_QOS)
+        self.create_subscription(GameEvent, '/tob/game/event', self._on_event, STATE_QOS)
+        self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, POSE_QOS)
+        self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', POSE_QOS)
         self._state_pub = self.create_publisher(BooState, '/tob/boo/state', STATE_QOS)
         self.create_timer(self._period, self._tick)
+        if self._auto_pose:
+            self.create_timer(p('initial_pose_retry_s').value, self._pose_tick)
         self.get_logger().info(
             f'boo_controller 시작: 순찰 지점 {len(points)}개, 게임 상태 필요={self._need_game}, '
             f'안전 상태 필요={self._need_safety}')
+        if self._auto_pose:
+            self.get_logger().info(
+                f'초기 위치 자동 지정: ({self._pose_req[0]:.2f}, {self._pose_req[1]:.2f}), 방향 {math.degrees(self._pose_req[2]):.0f}° '
+                f'→ AMCL이 이 위치로 갱신될 때까지 이동하지 않는다')
+        if self._cap_enabled:
+            self.get_logger().info(
+                f'잡힘 감시: 거리 {rule.distance_m:.2f} m 이하 {rule.hold_s:.1f} s 유지 → 게임 관리 노드가 HIT, 쿨다운 {rule.cooldown_s:.1f} s'
+                + (f' [주의: {problem}]' if problem else ''))
 
     # ---- 파라미터 ----
     def _declare_params(self) -> None:
@@ -118,7 +172,7 @@ class BooControllerNode(Node):
             'accepted_sources': ['boo_camera'],
             'goal_update_dist_m': 0.2,
             'goal_min_interval_s': 0.5,
-            'chase_standoff_m': 0.45,
+            'chase_standoff_m': 0.67,
             'require_game_state': True,
             'require_safety': True,
             'frame_id': 'map',
@@ -132,6 +186,19 @@ class BooControllerNode(Node):
             'max_goal_failures': 3,
             'failure_hold_s': 5.0,
             'suspect_hold': True,
+            'auto_initial_pose': False,
+            'initial_pose_xy_yaw': [0.0, 0.0, 0.0],
+            'initial_pose_tol_m': 0.5,
+            'initial_pose_retry_s': 1.0,
+            'initial_pose_timeout_s': 60.0,
+            'capture_monitor': True,
+            'level_path': '',
+            'chase_min_standoff_m': 0.64,
+            'capture_creep_after_s': 1.0,
+            'capture_creep_step_m': 0.01,
+            'capture_report_s': 1.0,
+            'capture_hit_grace_s': 1.5,
+            'round_confirm_msgs': 3,
         }
         for name, value in defaults.items():
             self.declare_parameter(name, value)
@@ -143,7 +210,26 @@ class BooControllerNode(Node):
 
     def _on_game(self, msg: GameState) -> None:
         if self._round_id is not None and msg.round_id != self._round_id:
+            # 같은 새 round_id가 연속으로 와야 라운드 변경으로 본다. 게임 관리 노드와 손으로 낸 topic pub처럼
+            # 발행자가 둘이라 서로 다른 round_id가 번갈아 들어오면 연속이 끊겨 초기화하지 않는다
+            # (2026-10-11 실물 시험: 0.1초마다 528번 초기화되어 Boo가 삐걱거렸다).
+            if msg.round_id == self._round_cand:
+                self._round_cand_n += 1
+            else:
+                self._round_cand, self._round_cand_n = msg.round_id, 1
+            if self._round_cand_n < self._round_confirm:
+                self._game, self._game_rx = msg, self.get_clock().now()
+                return
+            self._round_cand, self._round_cand_n = None, 0
             self._reset_for_new_round(msg.round_id)
+        else:
+            if self._round_cand is not None and not self._round_flap_warned:
+                # 새 값이 확정되기 전에 현재 round_id가 다시 왔다 = 두 값이 번갈아 들어온다
+                self._round_flap_warned = True
+                self.get_logger().warn(
+                    '/tob/game/state에 서로 다른 round_id가 번갈아 들어온다: 발행자가 둘 이상이다'
+                    '(게임 관리 노드가 켜져 있는데 손으로 topic pub을 한 것은 아닌지 확인할 것). 확정되기 전에는 초기화하지 않는다')
+            self._round_cand, self._round_cand_n = None, 0
         self._round_id = msg.round_id
         self._game, self._game_rx = msg, self.get_clock().now()
 
@@ -162,11 +248,82 @@ class BooControllerNode(Node):
         self._last_target, self._last_send = None, None  # 목표 갱신 기록
         self._last_fail = False
         self._hold = None
+        self._standoff_now = self._standoff
+        self._cap.reset()                              # 잡힘 누적·쿨다운도 새 라운드에서는 처음부터
+        self._cap_hold_wait, self._cap_out_s = None, 0.0
         self._prev_behavior = Behavior.IDLE
         self._round_start = self.get_clock().now()
 
     def _on_safety(self, msg: SafetyState) -> None:
         self._safety, self._safety_rx = msg, self.get_clock().now()
+
+    # ---- 초기 위치 ----
+    def _pose_ready(self) -> bool:
+        """자동 초기 위치가 꺼져 있거나, AMCL이 요청한 위치 근처로 갱신된 것을 확인했으면 참."""
+        return self._pose_ok
+
+    def _pose_tick(self) -> None:
+        """AMCL이 위치를 받을 때까지 initial_pose_retry_s마다 초기 위치를 다시 발행한다(AMCL이 늦게 켜져도 받게 한다)."""
+        if self._pose_ok:
+            return
+        now = self.get_clock().now()
+        if self._pose_first_pub is None:
+            self._pose_first_pub = now
+        waited = (now - self._pose_first_pub).nanoseconds / 1e9
+        if waited > self._pose_timeout:
+            if self._pose_last_warn is None or (now - self._pose_last_warn).nanoseconds / 1e9 >= 10.0:
+                self._pose_last_warn = now
+                self.get_logger().error(
+                    f'초기 위치 확인 실패: {self._pose_timeout:.0f} s 동안 AMCL이 요청한 위치로 갱신되지 않았다. '
+                    'AMCL(localization)이 켜져 있는지, 지도가 맞는지 확인할 것. RViz 2D Pose Estimate로 직접 찍거나 '
+                    'auto_initial_pose:=false로 끄고 다시 시작할 것(그때까지 이동하지 않는다)')
+            return
+        x, y, yaw = self._pose_req
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self._frame
+        msg.header.stamp = now.to_msg()
+        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        # RViz의 2D Pose Estimate와 같은 불확실도(x·y 분산 0.25, 방향 분산 0.0685)
+        msg.pose.covariance[0] = 0.25
+        msg.pose.covariance[7] = 0.25
+        msg.pose.covariance[35] = 0.0685
+        self._pose_pub.publish(msg)
+
+    def _on_amcl(self, msg: PoseWithCovarianceStamped) -> None:
+        """AMCL 위치를 저장하고, 초기 위치를 발행한 뒤의 갱신이면 요청한 위치와 비교해 확인한다."""
+        p = msg.pose.pose.position
+        self._amcl_xy = (p.x, p.y)
+        if self._pose_ok or self._pose_first_pub is None:
+            return
+        if rclpy.time.Time.from_msg(msg.header.stamp) < self._pose_first_pub:
+            return   # 초기 위치를 알리기 전의 옛 위치(transient_local로 남아 있던 값)다
+        err = math.hypot(p.x - self._pose_req[0], p.y - self._pose_req[1])
+        if err <= self._pose_tol:
+            self._pose_ok = True
+            self.get_logger().info(
+                f'초기 위치 확인: AMCL ({p.x:.2f}, {p.y:.2f}), 요청과 {err:.2f} m 차이 → 이동을 시작한다')
+            return
+        now = self.get_clock().now()
+        if self._pose_last_warn is None or (now - self._pose_last_warn).nanoseconds / 1e9 >= 5.0:
+            self._pose_last_warn = now
+            self.get_logger().warn(
+                f'AMCL 위치 ({p.x:.2f}, {p.y:.2f})가 요청한 초기 위치와 {err:.2f} m 다르다(허용 {self._pose_tol:.2f} m). '
+                '지도가 다른 좌표계인지 확인할 것. 계속 다시 알린다')
+
+    # ---- 잡힘(피격) ----
+    def _on_event(self, msg: GameEvent) -> None:
+        """게임 관리 노드가 낸 HIT 이벤트를 확인한다(Boo가 보낸 것이 아니라 게임 관리 노드의 판정이다)."""
+        if msg.event_type != GameEvent.HIT:
+            return
+        expected = self._cap_hold_wait is not None
+        self._cap.confirm_hit()
+        self._cap_hold_wait = None
+        self.get_logger().info(
+            f'[피격 HIT 확인] 하트 {msg.hp}개 남음 ({msg.reason}). '
+            + ('Boo 쪽 추정과 일치.' if expected else
+               'Boo 쪽 추정은 아직 조건 전이었다(거리·감지 계산이 게임 관리 노드와 다르다. 관측의 distance_m과 두 로봇의 위치를 확인할 것).'))
 
     # ---- 유효성 ----
     def _age_s(self, rx_time, header_stamp=None) -> float:
@@ -230,7 +387,7 @@ class BooControllerNode(Node):
         dt = (now - self._last_tick).nanoseconds / 1e9
         self._last_tick = now
         # 게임이 진행 중이고 이동이 허용될 때만 움직인다. 아니면 진행 중인 이동을 취소하고 FSM을 IDLE로 둔다.
-        enabled = self._game_running() and self._motion_allowed()
+        enabled = self._game_running() and self._motion_allowed() and self._pose_ready()
         self._fsm.set_enabled(enabled)
         if not enabled:
             self._cancel_goal(reason='이동 금지')
@@ -241,7 +398,11 @@ class BooControllerNode(Node):
             self._cancel_goal(reason=cmd.reason)
         elif cmd.kind == CmdKind.GOTO and cmd.target is not None:
             self._maybe_send(cmd.target)
+        if self._fsm.behavior != Behavior.CHASE:
+            self._standoff_now = self._standoff      # 추격이 아니면 정지 거리를 원래대로
+            self._cap_out_s = 0.0
         self._check_standoff()
+        self._capture_tick(dt, seen)
 
         if self._fsm.behavior != self._prev_behavior:
             self.get_logger().info(
@@ -291,9 +452,59 @@ class BooControllerNode(Node):
         """추격 중 경로상 남은 거리가 정지 거리 안이면 목표를 취소하고 그 자리에서 기다린다."""
         remaining = self._nav.remaining_m
         if (self._fsm.behavior == Behavior.CHASE and self._nav.busy and remaining is not None
-                and remaining <= self._standoff and self._last_target is not None):
+                and remaining <= self._standoff_now and self._last_target is not None):
             self._hold = self._last_target
             self._nav.cancel()
+
+    def _target_distance(self, seen: Point) -> Optional[float]:
+        """게임 관리 노드가 쓰는 값과 같은 관측의 distance_m을 우선 쓴다. 비어 있으면(0 이하) AMCL 위치로 직접 잰다."""
+        obs = self._obs
+        if obs is not None and math.isfinite(obs.distance_m) and obs.distance_m > 0.0:
+            return float(obs.distance_m)
+        if self._amcl_xy is None:
+            return None
+        return _dist(seen, self._amcl_xy)
+
+    def _capture_tick(self, dt: float, seen: Optional[Point]) -> None:
+        """잡힘 규칙을 Boo 쪽에서 세고(로그), 정지했는데 잡힘 거리 밖이면 정지 거리를 줄여 한 번 더 접근한다."""
+        if not self._cap_enabled:
+            return
+        now = self.get_clock().now()
+        dist = self._target_distance(seen) if seen is not None else None
+        st = self._cap.update(dt, seen is not None, dist)
+        chase = self._fsm.behavior == Behavior.CHASE
+        rule = self._cap.rule
+        if st.satisfied:
+            self._cap_hold_wait = now
+            self.get_logger().info(
+                f'[잡힘 조건 충족] {st.reason}. 게임 관리 노드의 HIT 이벤트를 기다린다(쿨다운 {rule.cooldown_s:.1f} s)')
+        elif self._cap_hold_wait is not None and (now - self._cap_hold_wait).nanoseconds / 1e9 > self._hit_grace:
+            self._cap_hold_wait = None
+            self.get_logger().warn(
+                f'[HIT 없음] Boo 쪽 계산으로는 잡힘 조건을 채웠는데 {self._hit_grace:.1f} s 안에 게임 관리 노드의 HIT가 오지 않았다. '
+                '확인할 것: ① 게임이 RUNNING인지 ② 관측의 map_valid·distance_m·header.frame_id(camera_optical_frame)·출처 '
+                '③ 두 로봇 위치(/tob/boo/pose, /tob/pumpkin/pose)가 같은 좌표계(같은 지도)인지 ④ 게임 관리 노드 로그')
+        if chase and (self._cap_last_report is None
+                      or (now - self._cap_last_report).nanoseconds / 1e9 >= self._report_s):
+            self._cap_last_report = now
+            where = '정지 중' if self._hold is not None else '이동 중'
+            self.get_logger().info(f'[잡힘 감시] {where}: {st.reason}')
+        # 접근 보정: 멈춰 있는데 잡힘 거리 밖이면, 그 상태가 길어질 때 정지 거리를 줄여 한 번 더 다가간다.
+        # 최소 거리 보호: Boo 자신의 위치(AMCL)로 이미 chase_min_standoff_m 근처면 게임 쪽 거리가 멀다고 해도 더 가지 않는다
+        # (그보다 가까우면 호박 바구니가 안 보이고, 목표를 다시 보낼 때마다 정지 반응 지연만큼 더 밀려 한계를 넘는다)
+        own = _dist(seen, self._amcl_xy) if (seen is not None and self._amcl_xy is not None) else None
+        can_creep = own is not None and own > self._min_standoff + 0.005
+        stopped_out = (chase and self._hold is not None and seen is not None and can_creep
+                       and dist is not None and dist > rule.distance_m)
+        self._cap_out_s = self._cap_out_s + dt if stopped_out else 0.0
+        if stopped_out and self._cap_out_s >= self._creep_after and self._standoff_now > self._min_standoff:
+            old = self._standoff_now
+            self._standoff_now = max(self._min_standoff, self._standoff_now - self._creep_step)
+            self._cap_out_s = 0.0
+            self._hold, self._last_target = None, None   # 같은 목표를 새 정지 거리로 다시 보내게 한다
+            self.get_logger().info(
+                f'[접근 보정] 정지했지만 거리 {dist:.2f} m가 잡힘 기준 {rule.distance_m:.2f} m 밖이다. '
+                f'정지 거리 {old:.2f} → {self._standoff_now:.2f} m (최소 {self._min_standoff:.2f} m)로 한 번 더 접근한다')
 
     def _cancel_goal(self, reason: str) -> None:
         """진행 중인 Nav2 목표를 취소하고, 목표 기억(마지막 목표·정지 목표)을 지운다."""

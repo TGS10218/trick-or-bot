@@ -27,3 +27,560 @@
 # 비상정지를 임의로 해제하거나 무한 재시도를 하지 않는다.
 # [완료 기준]
 # 복귀 성공과 실패가 구분되고 준비되지 않은 펌킨 자동 복귀를 실행하지 않는다.
+
+"""회차 종료 후 시작 위치(도크 앞)로 복귀한 뒤 도킹하는 노드. Boo(/robot1)와 Pumpkin(/robot2)이 같은 노드를 네임스페이스만 바꿔 쓴다.
+
+[왜 필요한가]
+다음 레벨이나 새 게임을 시작하려면 로봇이 도크에 돌아와 있어야 한다(초기화 자동화). 위 지침의
+"회차 종료 후 시작 위치 복귀"를 아래처럼 구현했다.
+[입력]
+- 복귀 요청: ① 게임이 끝남(/tob/game/state의 phase가 CLEARED·FAILED, auto_on_game_end가 참일 때)
+  ② 명시적인 요청 서비스 <ns>/return_home(std_srvs/Trigger). 게임이 RUNNING·PAUSED이면 거절한다.
+- 로봇 시작 위치: 공통 레벨 YAML(layout.start_poses[robot_key])에서 읽는다. 시작 위치 = 도크에서 나온 자리이므로
+  그 자리에서 도크를 바라보는 방향(시작 방향 + 180°)이 "도크 앞"이다. stage_xy_yaw로 직접 줄 수도 있다.
+- 게임 상태, 안전 상태(require_safety), 위치추정(<ns>/amcl_pose), <ns>/dock_status.
+[출력]
+Nav2 목표(<ns>/navigate_to_pose), Dock 액션(<ns>/dock), 진행 상태 <ns>/return_home/status(std_msgs/String, 늦게 구독해도 마지막 값을 받음).
+[동작]
+1. 요청이 오고 start_delay_s가 지나면 시작한다(Boo 컨트롤러가 먼저 자기 목표를 취소할 시간). 이미 도킹되어 있으면 이동하지 않는다.
+   위치추정 값을 아직 못 받았으면(위치 무효) 시작하지 않고 사유를 알린다.
+2. (manage_nav2가 참이면) 이 로봇의 Nav2를 지금 켠다. 도크 앞으로 이동하고, 이동이 끝나면(도킹 단계부터는 Nav2가 필요 없으므로) 끈다.
+   Pumpkin은 평소 Nav2가 필요 없으므로 이 방식으로 복귀할 때만 Nav2를 쓴다.
+3. 도크 앞 도착 → Dock 액션. 실제 결과(is_docked)가 참일 때만 완료로 본다. 도착만으로 완료 처리하지 않는다.
+[중단]
+새 라운드가 시작되거나(round_id 변경·RUNNING) 이동 허용이 꺼지면 진행 중이던 이동·도킹을 취소하고 처음으로 돌아간다.
+비상정지를 임의로 풀지 않는다.
+[실패 처리]
+이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(무한 재시도 없음). Nav2가 nav2_ready_timeout_s 안에 준비되지
+않으면 이동 실패로 세어, 준비되지 않은 로봇은 움직이지 않는다.
+[주의]
+- Boo 컨트롤러를 require_game_state=false로 돌리는 시험 설정이면 게임이 끝나도 순찰을 계속하므로 이 노드와 충돌한다.
+- Nav2의 속도 명령은 velocity_gate를 거치지 않고 로봇으로 바로 나간다(Pumpkin의 복귀 때도 같다).
+- Lv1 범위 문서(docs/interfaces.md §2.2)는 "게임 종료 후 로봇 자동 복귀"를 제외 기능으로 적고 있으나, 운영 요청(2026-10-12)으로 구현했다.
+"""
+
+import math
+import os
+import signal
+import subprocess
+from enum import Enum
+from typing import Optional, Tuple
+
+import rclpy
+import yaml
+from ament_index_python.packages import get_package_share_directory
+from geometry_msgs.msg import PoseWithCovarianceStamped
+from irobot_create_msgs.action import Dock
+from irobot_create_msgs.msg import DockStatus
+from rclpy.action import ActionClient
+from rclpy.duration import Duration
+from rclpy.node import Node
+from rclpy.qos import (QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy,
+                       qos_profile_sensor_data)
+from std_msgs.msg import String
+from std_srvs.srv import Trigger
+from tob_interfaces.msg import GameState, SafetyState
+
+from tob_control.nav2_client import Nav2Client, Nav2State
+
+STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
+LATCH_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
+                       durability=QoSDurabilityPolicy.TRANSIENT_LOCAL)
+
+
+# ---- 절차 계산(ROS 없음, 단독 시험 가능) ----
+
+
+class DockPhase(str, Enum):
+    IDLE = 'IDLE'      # 할 일 없음(게임 진행 중이거나 시작 전)
+    NAV = 'NAV'        # 도크 앞까지 Nav2로 이동 중
+    DOCK = 'DOCK'      # 도킹 동작 중
+    DONE = 'DONE'      # 도킹 완료
+    FAILED = 'FAILED'  # 정해진 횟수 안에 못 끝냄
+
+
+class DockAct(str, Enum):
+    NONE = 'NONE'
+    SEND_NAV = 'SEND_NAV'      # 도크 앞 목표를 Nav2에 보낸다
+    SEND_DOCK = 'SEND_DOCK'    # 도킹 액션을 보낸다
+
+
+class DockSequence:
+    """도크 복귀 절차의 단계와 재시도 횟수를 관리한다."""
+
+    def __init__(self, nav_tries: int = 3, dock_tries: int = 2) -> None:
+        self.nav_tries = max(1, nav_tries)
+        self.dock_tries = max(1, dock_tries)
+        self.reset()
+
+    def reset(self) -> None:
+        """처음 상태(IDLE)로 돌린다. 새 라운드가 시작되거나 복귀를 중단할 때 부른다."""
+        self.phase = DockPhase.IDLE
+        self.reason = ''
+        self._nav_fail = 0
+        self._dock_fail = 0
+        self._want: DockAct = DockAct.NONE
+
+    def start(self) -> None:
+        """복귀를 시작한다. IDLE이 아닐 때는 아무것도 하지 않는다(이미 하는 중이거나 끝난 것을 다시 시작하지 않는다)."""
+        if self.phase != DockPhase.IDLE:
+            return
+        self.phase = DockPhase.NAV
+        self.reason = '도크 앞으로 이동'
+        self._want = DockAct.SEND_NAV
+
+    def take_action(self) -> DockAct:
+        """지금 해야 할 행동을 한 번만 돌려준다(돌려준 뒤에는 NONE)."""
+        act, self._want = self._want, DockAct.NONE
+        return act
+
+    def on_nav_result(self, success: bool) -> None:
+        """도크 앞 이동이 끝났을 때(성공 또는 실패) 알린다."""
+        if self.phase != DockPhase.NAV:
+            return
+        if success:
+            self.phase = DockPhase.DOCK
+            self.reason = '도크 앞 도착, 도킹 시작'
+            self._want = DockAct.SEND_DOCK
+            return
+        self._nav_fail += 1
+        if self._nav_fail >= self.nav_tries:
+            self.phase = DockPhase.FAILED
+            self.reason = f'도크 앞 이동이 {self._nav_fail}번 실패해 멈춘다'
+        else:
+            self.reason = f'도크 앞 이동 실패 {self._nav_fail}/{self.nav_tries}, 다시 시도'
+            self._want = DockAct.SEND_NAV
+
+    def on_dock_result(self, docked: bool) -> None:
+        """도킹 동작이 끝났을 때 알린다. docked는 결과의 is_docked 값이다."""
+        if self.phase != DockPhase.DOCK:
+            return
+        if docked:
+            self.phase = DockPhase.DONE
+            self.reason = '도킹 완료'
+            return
+        self._dock_fail += 1
+        if self._dock_fail >= self.dock_tries:
+            self.phase = DockPhase.FAILED
+            self.reason = f'도킹이 {self._dock_fail}번 실패해 멈춘다'
+        else:
+            self.reason = f'도킹 실패 {self._dock_fail}/{self.dock_tries}, 다시 시도'
+            self._want = DockAct.SEND_DOCK
+
+    def on_already_docked(self) -> None:
+        """이미 도크 위에 있다는 것을 알았을 때 알린다. 이동과 도킹을 하지 않고 끝낸다."""
+        if self.phase in (DockPhase.IDLE, DockPhase.NAV, DockPhase.DOCK):
+            self.phase = DockPhase.DONE
+            self.reason = '이미 도킹되어 있음'
+            self._want = DockAct.NONE
+
+    @property
+    def active(self) -> bool:
+        """이동이나 도킹이 진행 중인가."""
+        return self.phase in (DockPhase.NAV, DockPhase.DOCK)
+
+    @property
+    def last_reason(self) -> Optional[str]:
+        return self.reason or None
+
+
+
+def load_stage_pose(path: str, robot_key: str, offset_m: float = 0.0) -> Tuple[float, float, float]:
+    """레벨 YAML의 시작 위치에서 "도크 앞" 목표(x, y, 도크를 바라보는 방향[rad])를 계산한다.
+
+    시작 위치는 도크에서 나온 자리이고 시작 방향은 도크에서 멀어지는 쪽이다. 도크를 바라보려면 180° 돌린다.
+    offset_m > 0이면 시작 방향으로 그만큼 더 나와 선다(도크에서 더 멀리). 읽지 못하면 예외를 낸다.
+    """
+    with open(path, encoding='utf-8') as f:
+        pose = yaml.safe_load(f)['layout']['start_poses'][robot_key]
+    x, y, yaw = float(pose['x']), float(pose['y']), float(pose['yaw_rad'])
+    x += offset_m * math.cos(yaw)
+    y += offset_m * math.sin(yaw)
+    face = math.atan2(math.sin(yaw + math.pi), math.cos(yaw + math.pi))
+    return x, y, face
+
+
+class ReturnHomeNode(Node):
+    """게임 종료(또는 명시적 요청) → 도크 앞 이동 → 도킹을 한 번 수행한다(절차 계산은 DockSequence)."""
+
+    def __init__(self) -> None:
+        super().__init__('return_home')
+        defaults = {
+            'control_period_s': 0.2,
+            'game_timeout_s': 2.0,
+            'start_delay_s': 1.5,
+            'auto_on_game_end': True,
+            'robot_key': 'boo',
+            'level_path': '',
+            'stage_xy_yaw': [0.0],       # 비우지 않으면(3개 값) 레벨 YAML 대신 이 값을 쓴다. 빈 배열은 파라미터 형식상 못 쓰므로 길이 3이 아니면 무시한다
+            'stage_offset_m': 0.0,
+            'frame_id': 'map',
+            'nav2_action': 'navigate_to_pose',
+            'dock_action': 'dock',
+            'nav_tries': 3,
+            'dock_tries': 2,
+            'retry_wait_s': 3.0,
+            'nav_timeout_s': 180.0,
+            'dock_timeout_s': 90.0,
+            'require_safety': True,
+            'safety_topic': '/tob/boo/safety',
+            'manage_nav2': False,
+            'nav2_params_file': '',
+            'nav2_launch_cmd': [''],     # 길이 2 이상이면 Nav2를 켜는 명령을 이 값으로 대신한다(시험용)
+            'nav2_ready_timeout_s': 90.0,
+        }
+        for name, value in defaults.items():
+            self.declare_parameter(name, value)
+        p = self.get_parameter
+        self._auto = p('auto_on_game_end').value
+        self._game_timeout = p('game_timeout_s').value
+        self._start_delay = p('start_delay_s').value
+        self._retry_wait = p('retry_wait_s').value
+        self._nav_timeout = p('nav_timeout_s').value
+        self._dock_timeout = p('dock_timeout_s').value
+        self._need_safety = p('require_safety').value
+        self._manage_nav2 = p('manage_nav2').value
+        self._nav2_ready_timeout = p('nav2_ready_timeout_s').value
+        self._ns = self.get_namespace().strip('/')
+
+        override = list(p('stage_xy_yaw').value)
+        self._stage: Optional[Tuple[float, float, float]] = None
+        problem = ''
+        if len(override) >= 3:
+            self._stage = (override[0], override[1], override[2])
+        else:
+            level_path = p('level_path').value or os.environ.get('TOB_LEVEL_PATH', '')
+            try:
+                self._stage = load_stage_pose(level_path, p('robot_key').value, p('stage_offset_m').value)
+            except Exception as exc:   # 도크 앞 위치를 모르면 움직이지 않는다
+                problem = f'{level_path or "(경로 없음)"}: 시작 위치를 읽지 못했다 ({type(exc).__name__}: {exc})'
+
+        self._seq = DockSequence(int(p('nav_tries').value), int(p('dock_tries').value))
+        self._nav = Nav2Client(self, p('nav2_action').value, p('frame_id').value, self._on_nav_result)
+        self._dock_client = ActionClient(self, Dock, p('dock_action').value)
+
+        self._game: Optional[GameState] = None
+        self._game_rx = None
+        self._safety: Optional[SafetyState] = None
+        self._safety_rx = None
+        self._docked: Optional[bool] = None
+        self._pose_seen = False                       # 위치추정 값을 한 번이라도 받았는가
+        self._manual = False                          # 명시적 요청이 들어와 있는가
+        self._want_since = None                       # 복귀 요청을 처음 본 시각
+        self._round_id: Optional[str] = None
+        self._todo = DockAct.NONE
+        self._not_before = self.get_clock().now()
+        self._nav_token = -1
+        self._nav_sent = None
+        self._nav_timed_out = False
+        self._nav_wait_since = None                   # Nav2 서버가 준비되기를 기다리기 시작한 시각
+        self._dock_handle = None
+        self._dock_token = 0
+        self._dock_sent = None
+        self._last_phase = DockPhase.IDLE
+        self._last_pose_warn = None
+        self._proc: Optional[subprocess.Popen] = None  # manage_nav2가 켠 Nav2 프로세스
+        self._proc_stop_at = None
+        self._status_pub = self.create_publisher(String, 'return_home/status', LATCH_QOS)
+
+        self.create_subscription(GameState, '/tob/game/state', self._on_game, STATE_QOS)
+        self.create_subscription(SafetyState, p('safety_topic').value, self._on_safety, STATE_QOS)
+        self.create_subscription(DockStatus, 'dock_status', self._on_dock_status, qos_profile_sensor_data)
+        self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_pose, LATCH_QOS)
+        self.create_service(Trigger, 'return_home', self._on_request)
+        self.create_timer(p('control_period_s').value, self._tick)
+        if self._stage is None:
+            self.get_logger().error(f'return_home: 도크 앞 위치를 몰라 복귀하지 않는다. {problem}')
+            self._publish_status('FAILED: 도크 앞 위치를 모른다')
+        else:
+            self.get_logger().info(
+                f'return_home 시작({self._ns or "/"}): 도크 앞 ({self._stage[0]:.2f}, {self._stage[1]:.2f}), 방향 {math.degrees(self._stage[2]):.0f}°. '
+                f'게임 종료 자동 복귀={self._auto}, 이동 허용 확인={self._need_safety}, 이 노드가 Nav2 관리={self._manage_nav2}')
+            self._publish_status('IDLE: 복귀 요청 대기')
+
+    # ---- 구독·서비스 ----
+    def _on_game(self, msg: GameState) -> None:
+        self._game, self._game_rx = msg, self.get_clock().now()
+
+    def _on_safety(self, msg: SafetyState) -> None:
+        self._safety, self._safety_rx = msg, self.get_clock().now()
+
+    def _on_dock_status(self, msg: DockStatus) -> None:
+        self._docked = bool(msg.is_docked)
+
+    def _on_pose(self, msg: PoseWithCovarianceStamped) -> None:
+        self._pose_seen = True
+
+    def _on_request(self, request, response):
+        """명시적 복귀 요청. 게임이 진행 중이면 거절한다(진행 중인 게임을 방해하지 않는다)."""
+        if self._stage is None:
+            response.success, response.message = False, '도크 앞 위치를 몰라 복귀할 수 없다'
+        elif self._game is not None and self._age_s(self._game_rx) <= self._game_timeout \
+                and self._game.phase in (GameState.RUNNING, GameState.PAUSED):
+            response.success, response.message = False, '게임이 진행 중이라 복귀하지 않는다'
+        else:
+            self._manual = True
+            response.success, response.message = True, '복귀를 시작한다'
+            self.get_logger().info('명시적 복귀 요청을 받았다')
+        return response
+
+    # ---- 판단 ----
+    def _age_s(self, rx) -> float:
+        return float('inf') if rx is None else (self.get_clock().now() - rx).nanoseconds / 1e9
+
+    def _game_running(self) -> bool:
+        return (self._game is not None and self._age_s(self._game_rx) <= self._game_timeout
+                and self._game.phase in (GameState.RUNNING, GameState.PAUSED))
+
+    def _want_return(self) -> bool:
+        """복귀를 해야 하는 상태인가: 게임이 진행 중이 아니고, (종료 자동 복귀 중이거나 명시적 요청이 있음)."""
+        if self._game_running():
+            return False
+        ended = (self._auto and self._game is not None and self._age_s(self._game_rx) <= self._game_timeout
+                 and self._game.phase in (GameState.CLEARED, GameState.FAILED))
+        return ended or self._manual
+
+    def _motion_allowed(self) -> bool:
+        if not self._need_safety:
+            return True
+        msg = self._safety
+        if msg is None or not msg.motion_allowed:
+            return False
+        return self._age_s(self._safety_rx) <= max(msg.valid_for_s, 0.5)
+
+    # ---- 주기 처리 ----
+    def _tick(self) -> None:
+        now = self.get_clock().now()
+        self._poll_nav2_process(now)
+        round_id = self._game.round_id if self._game is not None else None
+        new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
+        if round_id is not None:
+            self._round_id = round_id
+        if new_round or self._game_running():
+            self._manual = False     # 새 라운드가 시작되면 이전 명시적 요청은 끝난 것이다
+        if self._stage is None:
+            return
+        if new_round or not self._want_return():
+            self._want_since = None
+            self._abort('새 라운드 또는 게임 진행 중' if self._seq.phase != DockPhase.IDLE else '')
+            return
+        if not self._motion_allowed():
+            self._want_since = None
+            self._abort('이동 허용이 꺼짐(허용이 다시 켜지면 처음부터 다시 한다)' if self._seq.phase != DockPhase.IDLE else '')
+            return
+        if self._want_since is None:
+            self._want_since = now
+            why = self._game.reason if (self._game is not None and not self._manual) else '명시적 요청'
+            self.get_logger().info(f'복귀 요청 확인({why!r}): {self._start_delay:.1f} s 뒤 도크로 복귀한다')
+        if (now - self._want_since).nanoseconds / 1e9 < self._start_delay:
+            return
+
+        if self._seq.phase == DockPhase.IDLE:
+            if not self._pose_seen:
+                if self._last_pose_warn is None or (now - self._last_pose_warn).nanoseconds / 1e9 > 10.0:
+                    self._last_pose_warn = now
+                    self.get_logger().warn('위치추정(amcl_pose) 값을 아직 못 받아 복귀를 시작하지 않는다. 위치추정이 켜져 있는지 확인할 것')
+                    self._publish_status('WAIT_POSE: 위치추정 값을 기다리는 중')
+                return
+            if self._docked:
+                self._seq.on_already_docked()
+            else:
+                self._seq.start()
+                self._start_nav2()
+        if self._seq.phase != DockPhase.NAV and self._proc is not None and self._proc_stop_at is None:
+            self._stop_nav2('도킹 단계부터는 Nav2가 필요 없다')
+        self._check_timeouts(now)
+        if self._todo == DockAct.NONE and now >= self._not_before:
+            self._todo = self._seq.take_action()
+        self._do(now)
+        if self._seq.phase != self._last_phase:
+            self._last_phase = self._seq.phase
+            self.get_logger().info(f'복귀 {self._seq.phase.value}: {self._seq.reason}')
+            self._publish_status(f'{self._seq.phase.value}: {self._seq.reason}')
+
+    def _do(self, now) -> None:
+        """미뤄 둔 행동을 보낸다. 서버가 준비되지 않았으면 미룬다. Nav2가 너무 오래 안 켜지면 이동 실패로 센다."""
+        if self._todo == DockAct.SEND_NAV:
+            if not self._nav.server_ready():
+                if self._nav_wait_since is None:
+                    self._nav_wait_since = now
+                elif (now - self._nav_wait_since).nanoseconds / 1e9 > self._nav2_ready_timeout:
+                    self.get_logger().warn(
+                        f'Nav2가 {self._nav2_ready_timeout:.0f} s 안에 준비되지 않았다. 이 로봇은 움직이지 않는다'
+                        + ('' if self._manage_nav2 else '(manage_nav2가 꺼져 있으니 Nav2를 먼저 켰는지 확인할 것)'))
+                    self._nav_wait_since = None
+                    self._todo = DockAct.NONE
+                    self._seq.on_nav_result(False)
+                    self._not_before = now + Duration(seconds=self._retry_wait)
+                    if self._seq.phase == DockPhase.NAV:
+                        self._seq.reason = 'Nav2가 준비되지 않아 다시 시도'
+                return
+            self._nav_wait_since = None
+            self._nav_timed_out = False
+            self._nav_sent = now
+            self._nav_token = self._nav.send_goal(*self._stage)
+            self.get_logger().info(
+                f'도크 앞으로 이동 목표 {self._nav_token} 전송: ({self._stage[0]:.2f}, {self._stage[1]:.2f}), 방향 {math.degrees(self._stage[2]):.0f}°')
+        elif self._todo == DockAct.SEND_DOCK:
+            if not self._dock_client.server_is_ready():
+                return
+            self._dock_token += 1
+            token = self._dock_token
+            self._dock_sent = now
+            self.get_logger().info(f'도킹 요청 {token} 전송')
+            future = self._dock_client.send_goal_async(Dock.Goal())
+            future.add_done_callback(lambda f, t=token: self._on_dock_response(t, f))
+        self._todo = DockAct.NONE
+
+    def _check_timeouts(self, now) -> None:
+        """이동이나 도킹이 너무 오래 걸리면 취소해 실패로 센다."""
+        if self._seq.phase == DockPhase.NAV and self._nav.busy and self._nav_sent is not None \
+                and (now - self._nav_sent).nanoseconds / 1e9 > self._nav_timeout:
+            self.get_logger().warn(f'도크 앞 이동이 {self._nav_timeout:.0f} s 안에 안 끝나 취소한다')
+            self._nav_timed_out = True
+            self._nav.cancel()
+        if self._seq.phase == DockPhase.DOCK and self._dock_sent is not None \
+                and (now - self._dock_sent).nanoseconds / 1e9 > self._dock_timeout:
+            self.get_logger().warn(f'도킹이 {self._dock_timeout:.0f} s 안에 안 끝나 취소한다')
+            self._dock_sent = None
+            self._cancel_dock()
+            self._finish_dock(False)
+
+    # ---- 결과 처리 ----
+    def _on_nav_result(self, token: int, state: Nav2State) -> None:
+        if token != self._nav_token or self._seq.phase != DockPhase.NAV:
+            return   # 우리가 취소한 이전 목표의 결과는 무시한다
+        self.get_logger().info(f'도크 앞 이동 목표 {token} 결과: {state.value}')
+        if state == Nav2State.SUCCEEDED:
+            self._seq.on_nav_result(True)
+        elif state == Nav2State.CANCELED and not self._nav_timed_out:
+            return   # 우리가 중단한 것(abort)이며 실패로 세지 않는다
+        else:
+            self._seq.on_nav_result(False)
+            self._not_before = self.get_clock().now() + Duration(seconds=self._retry_wait)
+
+    def _on_dock_response(self, token: int, future) -> None:
+        if token != self._dock_token or self._seq.phase != DockPhase.DOCK:
+            return
+        handle = future.result()
+        if handle is None or not handle.accepted:
+            self.get_logger().warn(f'도킹 요청 {token}이 거절됐다')
+            self._finish_dock(False)
+            return
+        self._dock_handle = handle
+        handle.get_result_async().add_done_callback(lambda f, t=token: self._on_dock_done(t, f))
+
+    def _on_dock_done(self, token: int, future) -> None:
+        if token != self._dock_token or self._seq.phase != DockPhase.DOCK:
+            return
+        result = future.result()
+        docked = bool(result is not None and result.result.is_docked)
+        self.get_logger().info(f'도킹 요청 {token} 결과: is_docked={docked}')
+        self._finish_dock(docked)
+
+    def _finish_dock(self, docked: bool) -> None:
+        self._dock_handle = None
+        self._seq.on_dock_result(docked)
+        if not docked:
+            self._not_before = self.get_clock().now() + Duration(seconds=self._retry_wait)
+
+    # ---- 중단 ----
+    def _cancel_dock(self) -> None:
+        if self._dock_handle is not None:
+            self._dock_handle.cancel_goal_async()
+            self._dock_handle = None
+
+    def _abort(self, why: str) -> None:
+        """진행 중인 이동·도킹을 취소하고 처음 상태로 돌린다. 끝난 결과(DONE·FAILED)도 이때 지워 다음 종료에서 다시 할 수 있게 한다."""
+        if self._proc is not None and self._proc_stop_at is None:
+            self._stop_nav2('복귀가 끝났거나 중단됐다')
+        if self._seq.phase == DockPhase.IDLE and self._todo == DockAct.NONE:
+            return
+        if self._seq.active and why:
+            self.get_logger().info(f'복귀 중단({self._seq.phase.value}): {why}')
+        self._nav.abandon()
+        self._dock_token += 1          # 늦게 오는 도킹 결과를 무시한다
+        self._cancel_dock()
+        self._seq.reset()
+        self._todo = DockAct.NONE
+        self._nav_wait_since = None
+        if self._last_phase != DockPhase.IDLE:
+            self._publish_status('IDLE: 복귀 요청 대기')
+        self._last_phase = DockPhase.IDLE
+
+    def _publish_status(self, text: str) -> None:
+        self._status_pub.publish(String(data=text))
+
+    # ---- 이 로봇의 Nav2를 필요할 때만 켜고 끈다(manage_nav2) ----
+    def _start_nav2(self) -> None:
+        if not self._manage_nav2 or self._proc is not None:
+            return
+        params = self.get_parameter('nav2_params_file').value or os.path.join(
+            get_package_share_directory('tob_control'), 'config', 'nav2.yaml')
+        cmd = ['ros2', 'launch', 'turtlebot4_navigation', 'nav2.launch.py',
+               f'namespace:={self._ns or "robot1"}', f'params_file:={params}']
+        custom = list(self.get_parameter('nav2_launch_cmd').value)
+        if len(custom) >= 2:
+            cmd = custom
+        log_path = f'/tmp/return_home_nav2_{self._ns or "root"}.log'
+        try:
+            with open(log_path, 'w', encoding='utf-8') as log:
+                # 새 프로세스 그룹으로 켠다: 끌 때 이 노드가 켠 Nav2 묶음만 정확히 끈다(이름으로 찾아 죽이지 않는다)
+                self._proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            self.get_logger().info(f'이 로봇의 Nav2를 켠다(pid {self._proc.pid}, 로그 {log_path})')
+        except OSError as exc:
+            self._proc = None
+            self.get_logger().error(f'Nav2를 켜지 못했다: {exc}')
+
+    def _stop_nav2(self, why: str) -> None:
+        """이 노드가 켠 Nav2 프로세스 그룹에 종료 신호(SIGINT)를 보낸다. 안 꺼지면 _poll_nav2_process가 강제로 끈다."""
+        if self._proc is None or self._proc_stop_at is not None:
+            return
+        self.get_logger().info(f'이 로봇의 Nav2를 끈다: {why}')
+        self._proc_stop_at = self.get_clock().now()
+        try:
+            os.killpg(self._proc.pid, signal.SIGINT)
+        except ProcessLookupError:
+            pass
+
+    def _poll_nav2_process(self, now) -> None:
+        if self._proc is None:
+            return
+        if self._proc.poll() is not None:
+            if self._proc_stop_at is None:
+                self.get_logger().warn('이 노드가 켠 Nav2가 예기치 않게 끝났다')
+            self._proc, self._proc_stop_at = None, None
+            return
+        if self._proc_stop_at is not None and (now - self._proc_stop_at).nanoseconds / 1e9 > 10.0:
+            self.get_logger().warn('Nav2가 10 s 안에 안 꺼져 강제로 끈다')
+            try:
+                os.killpg(self._proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def shutdown(self) -> None:
+        """노드를 끝낼 때: 켜 둔 Nav2가 있으면 끈다."""
+        if self._proc is not None:
+            self._stop_nav2('return_home 노드가 끝난다')
+            try:
+                self._proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                os.killpg(self._proc.pid, signal.SIGKILL)
+
+
+def main(args=None) -> None:
+    rclpy.init(args=args)
+    node = ReturnHomeNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.shutdown()
+        node.destroy_node()
+        if rclpy.ok():
+            rclpy.shutdown()
+
+
+if __name__ == '__main__':
+    main()
