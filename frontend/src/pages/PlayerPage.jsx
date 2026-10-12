@@ -151,8 +151,8 @@ function useHitShake(hit) {
   return shake;
 }
 
-// 레벨별 배경음 (게임 진행 중): Lv1·2 / Lv3 / Lv4·5. 부우가 쫓아오는 동안은 patrol_sneaky로 바꾼다
-function levelBgm(lv) {
+// 레벨별 추적 배경음 (부우가 쫓아오는 동안): Lv1·2 / Lv3 / Lv4·5. 그 밖의 게임 진행 중은 patrol_sneaky
+function chaseBgm(lv) {
   if (lv <= 2) return 'chase_lv1';
   if (lv === 3) return 'chase_lv3';
   return 'chase_lv4';
@@ -189,14 +189,14 @@ function useGameSounds(s, remaining) {
     prev.current = { game, bs, candies, gateOpen, cctv, remaining };
     if (p.game == null) {
       // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다. 진행 중인 판이면 배경음만 맞춘다
-      if (game === 'run') playBgm(bs === 'chase' ? 'patrol_sneaky' : levelBgm(lv));
+      if (game === 'run') playBgm(bs === 'chase' ? chaseBgm(lv) : 'patrol_sneaky');
       return;
     }
 
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'run') playBgm(levelBgm(lv));
+      if (game === 'run') playBgm('patrol_sneaky');
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
@@ -217,13 +217,13 @@ function useGameSounds(s, remaining) {
         if (bs === 'chase') {
           playSfx('chase_alert');
           later(300, () => playVoice('boo_angry'));
-          playBgm('patrol_sneaky');  // 의심 게이지가 차서 쫓아오는 동안
+          playBgm(chaseBgm(lv));  // 의심 게이지가 차서 쫓아오는 동안
         }
         if (bs === 'search') playVoice('boo_hmm');
         // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
         if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
           playVoice('pumpkin_phew');
-          playBgm(levelBgm(lv));
+          playBgm('patrol_sneaky');
         }
       }
       // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)

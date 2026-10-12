@@ -13,17 +13,17 @@
 | 파일 | 원본 제목 | 제작자 | 출처 | 사용 메모 |
 |---|---|---|---|---|
 | `lobby.mp3` | Halloween Kids Background Music | SigmaMusicArt | [Pixabay 417482](https://pixabay.com/music/scary-childrens-tunes-halloween-kids-background-music-417482/) | 로비·레벨 선택 |
-| `patrol_sneaky.mp3` | Sneaky Halloween | Tunetank | [Pixabay 348138](https://pixabay.com/music/happy-childrens-tunes-sneaky-halloween-348138/) | 부우가 의심 게이지가 차서 쫓아오는 동안 (모든 레벨) |
-| `chase_lv1.mp3` | Halloween Background Music | SigmaMusicArt | [Pixabay 597995](https://pixabay.com/music/scary-childrens-tunes-halloween-background-music-597995/) | 게임 진행 배경음 Lv1·Lv2 (파일 이름은 예전 용도) |
-| `chase_lv3.mp3` | Happy Halloween | SOULFULJAMTRACKS | [Pixabay 598625](https://pixabay.com/music/scary-childrens-tunes-happy-halloween-598625/) | 게임 진행 배경음 Lv3 |
-| `chase_lv4.mp3` | Crazy chase | Grand_Project | [Pixabay 126687](https://pixabay.com/music/chase-scene-crazy-chase-126687/) | 게임 진행 배경음 Lv4·Lv5. **0:05부터 끝까지 반복** |
+| `patrol_sneaky.mp3` | Sneaky Halloween | Tunetank | [Pixabay 348138](https://pixabay.com/music/happy-childrens-tunes-sneaky-halloween-348138/) | 순찰 중. 레벨별 템포 ×1.00~×1.20 |
+| `chase_lv1.mp3` | Halloween Background Music | SigmaMusicArt | [Pixabay 597995](https://pixabay.com/music/scary-childrens-tunes-halloween-background-music-597995/) | 추적 Lv1·Lv2 |
+| `chase_lv3.mp3` | Happy Halloween | SOULFULJAMTRACKS | [Pixabay 598625](https://pixabay.com/music/scary-childrens-tunes-happy-halloween-598625/) | 추적 Lv3 |
+| `chase_lv4.mp3` | Crazy chase | Grand_Project | [Pixabay 126687](https://pixabay.com/music/chase-scene-crazy-chase-126687/) | 추적 Lv4·Lv5. **0:05부터 끝까지 반복** |
 | `clear_party.mp3` | Halloween Dance Energetic Music | Tunetank | [Pixabay 385488](https://pixabay.com/music/scary-childrens-tunes-halloween-dance-energetic-music-385488/) | 클리어 → 결과·리더보드 |
 
 ## 효과음 (sfx/)
 
 | 파일 | 원본 제목 | 제작자 | 출처 | 쓰는 곳 |
 |---|---|---|---|---|
-| `countdown_start.mp3` | Children happy countdown | Mixkit | [Mixkit 923](https://mixkit.co/free-sound-effects/countdown/) | 레벨 선택에서 "게임 시작"을 누른 순간 (3·2·1 카운트다운은 코드 합성음 "띵") |
+| `countdown_start.mp3` | Children happy countdown | Mixkit | [Mixkit 923](https://mixkit.co/free-sound-effects/countdown/) | **지금은 안 씀** (카운트다운은 코드 합성음 "띵"으로 대체) |
 | `candy_get.mp3` | Video game treasure | Mixkit | [Mixkit 2066](https://mixkit.co/free-sound-effects/game/) | 사탕 획득 |
 | `gate_open.mp3` | Magic wand | freesound_community | [Pixabay 6214](https://pixabay.com/sound-effects/film-special-effects-magic-wand-6214/) | 사탕 3개 → Candy Gate 열림 |
 | `chase_alert.mp3` | Cartoon clarinet suspense | Mixkit | [Mixkit 742](https://mixkit.co/free-sound-effects/suspense/) | 부우 추적 시작 |
