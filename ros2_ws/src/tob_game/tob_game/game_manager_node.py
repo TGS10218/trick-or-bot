@@ -17,7 +17,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from tob_game.level_loader import config_path, LevelConfigError, load_requested_level
 from tob_game.round_logger import RoundLogger
-from tob_game.rules import break_capture, evaluate, Observation, RoundState
+from tob_game.rules import break_capture, evaluate, exit_enabled, Observation, RoundState
 from tob_interfaces.msg import GameEvent, GameState, SafetyState, TargetObservation
 from tob_interfaces.srv import GameCommand
 
@@ -337,6 +337,7 @@ class GameManagerNode(Node):
             return
         self._expire_resume_wait(now, received)
         self._advance_time(now)
+        treated_before = len(self.round.treated)
         events = evaluate(self.level, self.round, self.round.elapsed_s,
                           self._pose('pumpkin', self.level, now, received),
                           self._observation(now, received))
@@ -350,8 +351,8 @@ class GameManagerNode(Node):
             msg.hp, msg.candy_id = event.hp, event.candy_id
             msg.elapsed_s, msg.reason = self.round.elapsed_s, event.reason
             self._event_pub.publish(msg)
-        if events:
-            self._publish_state()
+        if events or len(self.round.treated) != treated_before:
+            self._publish_state()   # 트릿존 완료는 GameEvent가 없으므로 상태로 바로 알린다
         if self.round.outcome and not self._finished:
             self._finished = True
             try:
@@ -360,6 +361,7 @@ class GameManagerNode(Node):
                     'ended_at_ros_ns': now, 'phase': self.round.outcome,
                     'reason': self.round.reason, 'elapsed_s': self.round.elapsed_s,
                     'hp': self.round.hp, 'collected_candy_ids': list(self.round.collected),
+                    'completed_treat_ids': list(self.round.treated),
                 })
             except OSError as exc:
                 self.get_logger().error(str(exc))
@@ -374,8 +376,10 @@ class GameManagerNode(Node):
             msg.max_hp = self.level['rules']['initial_hp']
             msg.remaining_s = max(0.0, self.level['rules']['time_limit_s'] - self.round.elapsed_s)
             msg.candy_total = len(self.level['layout']['candies'])
-            msg.exit_enabled = len(self.round.collected) == msg.candy_total
+            msg.treat_total = len(self.level['layout'].get('treat_zones', []))
+            msg.exit_enabled = exit_enabled(self.level, self.round)
         msg.collected_candy_ids = list(self.round.collected)
+        msg.completed_treat_ids = list(self.round.treated)
         msg.reason = self.round.reason
         self._state_pub.publish(msg)
 

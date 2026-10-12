@@ -31,7 +31,7 @@ export class GameEngine {
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
-    this.treatDone = new Set();        // 이번 판에 다녀온 트릿존 id (화면이 알려 준다, 미니맵 표시용)
+    this.treatDone = new Set();        // 이번 판에 완료한 트릿존 id (서버 판정 tz·tzs)
     this.gate = { op: null, dw: null, need: 0 };
     this.gateOpenAt = null;            // 문이 열리기 시작한 시각 (performance.now)
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
@@ -45,6 +45,7 @@ export class GameEngine {
     this.pick = null;                  // 마지막 획득 측정 결과
     this.hud = { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };  // 하트·부우 상태·의심 게이지·CCTV 감지
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
+    this.treatHit = null;              // 마지막 트릿존 완료 {n, id} (완료 빵빠레용, 늦게 들어온 화면은 울리지 않는다)
     this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
     this.det = null;                   // 부우 카메라의 펌킨 감지 상자 [cx, cy, w, h] (0~1), 없으면 null
 
@@ -119,9 +120,9 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
+      collected: [...this.collected], treats: [...this.treatDone], busy: this.busy, spectator: this.spectator, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
-      hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
+      hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit, treatHit: this.treatHit,
       pose: this.pose, boo: this.boo, wall: this.wall, det: this.det,
     };
   }
@@ -233,6 +234,17 @@ export class GameEngine {
         this.collected = new Set(m.ids);
         this.pendingGone.clear();
         this.drawMinimap();
+        break;
+      case 'tzs':
+        this.treatDone = new Set(m.ids);
+        this.drawMinimap();
+        break;
+      case 'tz':
+        // 서버 판정으로 트릿존 완료. 탈출 조건(사탕 + 트릿존)은 서버가 gt로 알린다
+        this.treatDone.add(m.id);
+        this.treatHit = { n: (this.treatHit?.n ?? 0) + 1, id: m.id };
+        this.drawMinimap();
+        this.showToast(`🏠 트릿하우스 ${m.n}/${this.session?.treatZones?.length ?? m.n} 완료!`);
         break;
       case 'cd':
         // 서버 판정 결과만 따른다. 다음에 그리는 프레임부터 이 사탕을 빼고, 사라진 시각을 잰다
@@ -490,11 +502,6 @@ export class GameEngine {
       for (let col = 0; col < m.w; col++) if (this.occ[r * m.w + col]) g.fillRect(col * k, r * k, Math.ceil(k), Math.ceil(k));
     }
     this.miniBase = base;
-  }
-
-  setTreatDone(ids) {
-    this.treatDone = ids;
-    this.drawMinimap();
   }
 
   drawMinimap() {

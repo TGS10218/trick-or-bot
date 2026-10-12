@@ -23,6 +23,8 @@
 # - max_hp: 최대 체력
 # - candy_total: 현재 레벨에서 획득해야 하는 전체 사탕 수
 # - collected_candy_ids: 지금까지 획득한 사탕 ID 목록
+# - treat_total: 현재 레벨의 트릿존 수 (없는 레벨은 0)
+# - completed_treat_ids: 지금까지 완료한 트릿존 ID 목록
 # - exit_enabled: 탈출 가능 조건 충족 여부
 # - reason: 종료 또는 상태 변경 사유
 
@@ -60,7 +62,11 @@
 # 과거의 모든 이벤트를 저장하거나
 # 재생하는 시스템은 구현하지 않는다.
 #
-# 사탕을 모두 획득하면 exit_enabled = true가 된다.
+# 사탕을 모두 획득하고 트릿존(있는 레벨만)을 모두 완료하면
+# exit_enabled = true가 된다.
+#
+# 트릿존은 Pumpkin이 반경 안에 머문 시간을 존마다 누적하여
+# hold_s에 닿으면 완료된다. 존을 나갔다 들어와도 이어서 센다.
 #
 # exit_enabled = true인 상태에서 Pumpkin이
 # 탈출존에 진입하면 즉시 CLEARED로 변경된다.
@@ -104,7 +110,11 @@ uint16 max_hp
 uint32 candy_total
 string[] collected_candy_ids
 
-# 사탕을 모두 모아 탈출할 수 있는 상태인지 표시한다.
+# 전체 트릿존 수와 완료한 트릿존 식별자 목록. 트릿존이 없는 레벨은 0과 빈 목록.
+uint32 treat_total
+string[] completed_treat_ids
+
+# 사탕을 모두 모으고 트릿존을 모두 완료해 탈출할 수 있는 상태인지 표시한다.
 bool exit_enabled
 
 # 실패 사유. 사유가 없으면 빈 문자열.

@@ -1,4 +1,4 @@
-"""ROS와 실제 시계를 사용하지 않는 Level 1 판정 함수."""
+"""ROS와 실제 시계를 사용하지 않는 레벨 판정 함수 (사탕·트릿존·피격·결과)."""
 
 from dataclasses import dataclass, field
 import math
@@ -11,6 +11,8 @@ class RoundState:
     hp: int
     elapsed_s: float = 0.0
     collected: list = field(default_factory=list)
+    treat_s: dict = field(default_factory=dict)
+    treated: list = field(default_factory=list)
     hold_s: float = 0.0
     cooldown_until_s: float = 0.0
     last_capture_elapsed: float | None = None
@@ -66,6 +68,30 @@ def collect_candies(level, state, position):
     return events
 
 
+def accumulate_treats(level, state, position, dt_s):
+    """트릿존 안에 머문 시간을 존마다 누적하고 hold_s에 닿은 존을 완료한다.
+
+    존을 나갔다 들어와도 누적은 이어진다. 완료를 GameEvent로 내지 않으므로
+    (메시지에 종류가 없다) 상태의 treated 목록이 기록이다.
+    """
+    if (dt_s <= 0 or position is None
+            or not all(math.isfinite(v) for v in position)):
+        return
+    for zone in level['layout'].get('treat_zones', []):
+        if (zone['id'] in state.treated
+                or distance(position, zone['position']) > zone['radius_m']):
+            continue
+        state.treat_s[zone['id']] = state.treat_s.get(zone['id'], 0.0) + dt_s
+        if state.treat_s[zone['id']] >= zone['hold_s']:
+            state.treated.append(zone['id'])
+
+
+def exit_enabled(level, state):
+    """모든 사탕을 얻고 모든 트릿존을 완료했으면 탈출할 수 있다."""
+    return (len(state.collected) == len(level['layout']['candies'])
+            and len(state.treated) == len(level['layout'].get('treat_zones', [])))
+
+
 def apply_capture(level, state, observation):
     """새 관측으로만 누적하고, 쿨다운 경계 이후 누적을 새로 시작한다."""
     capture = level['rules']['capture']
@@ -106,7 +132,7 @@ def terminal_result(level, state, position):
     failure = ('하트 소진' if state.hp == 0 else
                '제한시간 초과' if state.elapsed_s >= level['rules']['time_limit_s'] else '')
     zone = level['layout']['exit_zone']
-    cleared = (len(state.collected) == len(level['layout']['candies'])
+    cleared = (exit_enabled(level, state)
                and position is not None
                and all(math.isfinite(v) for v in position)
                and distance(position, zone['position']) <= zone['radius_m'])
@@ -118,13 +144,14 @@ def terminal_result(level, state, position):
 
 
 def evaluate(level, state, elapsed_s, position=None, observation=None):
-    """사탕 → 피격 → 최종 결과 순서로 한 주기를 판정한다."""
+    """사탕 → 트릿존 → 피격 → 최종 결과 순서로 한 주기를 판정한다."""
     if state.outcome:
         return []
     if not math.isfinite(elapsed_s) or elapsed_s < state.elapsed_s:
         raise ValueError('경과시간은 유한하고 이전 값보다 작지 않아야 합니다')
-    state.elapsed_s = elapsed_s
+    dt_s, state.elapsed_s = elapsed_s - state.elapsed_s, elapsed_s
     events = collect_candies(level, state, position)
+    accumulate_treats(level, state, position, dt_s)
     events.extend(apply_capture(level, state, observation))
     state.outcome, state.reason = terminal_result(level, state, position)
     if state.outcome:

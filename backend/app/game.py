@@ -24,10 +24,12 @@ class Game:
     """ROS 판정 상태를 화면에 전달한다. mock 모드에서만 자체 판정한다.
 
     상태: ready(시작 전) → run(진행 중) ↔ paused(일시정지) → clear(탈출 성공) | over(실패)
-    사탕을 모두 모으면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
+    사탕을 모두 모으고 트릿존(있는 레벨만)을 모두 완료하면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
+    트릿존은 펌킨이 반경 안에 머문 시간을 존마다 누적해 hold초에 닿으면 완료한다 (나갔다 와도 이어서 센다).
 
     bridge.remote_game(ROS)이면 판정은 game_manager가 하고, 여기서는 GameState를 같은 화면 메시지로 옮긴다.
-    이때 탈출문은 사탕을 다 모으면 바로 열린다 (game_manager에는 문 앞 대기 규칙이 없다).
+    이때 탈출문은 game_manager의 exit_enabled(사탕 + 트릿존)를 따른다 (문 앞 대기 규칙은 없다).
+    트릿존 완료도 GameState.completed_treat_ids를 받아 같은 tz 메시지로 옮긴다.
     """
 
     def __init__(self, level: dict, bridge: Bridge, level_configs=None):
@@ -53,6 +55,8 @@ class Game:
         self.duration = float(level["time_limit_s"])
         self.radius = float(level["pick_radius_m"])
         self.candies = {c["id"]: (float(c["x"]), float(c["y"])) for c in level["candies"]}
+        self.treat_zones = {z["id"]: (float(z["x"]), float(z["y"]), float(z["r"]), float(z["hold"]))
+                            for z in level.get("treat_zones", [])}
         g = level["gate"]
         self.gate = (float(g["x"]), float(g["y"]))
         self.enter_r = float(level["gate_enter_r"])
@@ -60,6 +64,9 @@ class Game:
 
     def _reset_round(self) -> None:
         self.collected: dict[str, float] = {}  # id → 판정 시각 (서버 time.time())
+        self.treat_s: dict[str, float] = {}    # 트릿존 id → 지금까지 머문 시간 (초)
+        self.treated: dict[str, float] = {}    # 완료한 트릿존 id → 완료 시각
+        self._treat_tick: float | None = None  # 트릿존 누적용 직전 판정 시각
         self.t0: float | None = None           # 시작 시각
         self.t_end: float | None = None        # clear·over 시각
         self.paused_elapsed: float | None = None  # ROS PAUSED 경과시간 (브라우저 시계로 계산하지 않음)
@@ -87,6 +94,13 @@ class Game:
 
     def collected_msg(self) -> str:
         return json.dumps({"t": "cds", "ids": list(self.collected), "lv": self.lv})
+
+    def treated_msg(self) -> str:
+        return json.dumps({"t": "tzs", "ids": list(self.treated), "lv": self.lv})
+
+    def exit_ready(self) -> bool:
+        """모든 사탕 획득 + 모든 트릿존 완료 (rules.exit_enabled와 같은 조건)"""
+        return len(self.collected) == len(self.candies) and len(self.treated) == len(self.treat_zones)
 
     def state_msg(self) -> str:
         # 진행 중에는 t0으로 보간한다. 일시정지·종료 시에는 el에서 시간을 멈춘다.
@@ -190,6 +204,7 @@ class Game:
         self._reset_round()
         self.t0 = time.time()
         await self.broadcast(self.collected_msg())
+        await self.broadcast(self.treated_msg())
         await self.broadcast(self.gate_msg())
         await self.broadcast(self.hud_msg())
         await self._set_state("run")
@@ -205,6 +220,7 @@ class Game:
         self.bridge.reset_pumpkin()
         self._reset_round()
         await self.broadcast(self.collected_msg())
+        await self.broadcast(self.treated_msg())
         await self.broadcast(self.gate_msg())
         await self.broadcast(self.hud_msg())
         await self._set_state("ready")
@@ -227,11 +243,13 @@ class Game:
                 await self._set_state("over", "timeout")
                 continue
             pose = self.bridge.pumpkin_pose()
+            dt, self._treat_tick = now - (self._treat_tick or now), now
             if pose is None:
                 continue
             x, y, _ = pose
             await self._check_candies(x, y, now)
-            if len(self.collected) == len(self.candies):
+            await self._check_treats(x, y, dt, now)
+            if self.exit_ready():
                 await self._check_gate(x, y, now)
 
     async def _sync(self, gs: dict) -> None:
@@ -250,6 +268,7 @@ class Game:
             self.round_id = gs["round_id"]
             self._reset_round()
             await self.broadcast(self.collected_msg())
+            await self.broadcast(self.treated_msg())
             await self.broadcast(self.gate_msg())
             await self.broadcast(self.hud_msg())
         for cid in gs["collected"]:
@@ -258,6 +277,12 @@ class Game:
                 log.info("획득 %s (game_manager, %d/%d)", cid, len(self.collected), gs["candy_total"])
                 await self.broadcast(json.dumps(
                     {"t": "cd", "id": cid, "n": len(self.collected), "ts": round(now, 4)}))
+        for zid in gs.get("treats", []):
+            if zid not in self.treated:
+                self.treated[zid] = now
+                log.info("트릿존 완료 %s (game_manager, %d/%d)", zid, len(self.treated), gs.get("treat_total", 0))
+                await self.broadcast(json.dumps(
+                    {"t": "tz", "id": zid, "n": len(self.treated), "ts": round(now, 4)}))
         if gs["max_hp"] and (gs["max_hp"] != self.max_hearts or gs["hp"] != self.hud["hp"]):
             if gs["hp"] < self.hud["hp"]:
                 log.info("피격 (game_manager): 하트 %d/%d", gs["hp"], gs["max_hp"])
@@ -298,12 +323,23 @@ class Game:
                 await self.broadcast(json.dumps(
                     {"t": "cd", "id": cid, "n": len(self.collected), "ts": round(now, 4)}))
 
+    async def _check_treats(self, x: float, y: float, dt: float, now: float) -> None:
+        for zid, (zx, zy, r, hold) in self.treat_zones.items():
+            if zid in self.treated or math.hypot(x - zx, y - zy) > r:
+                continue
+            self.treat_s[zid] = self.treat_s.get(zid, 0.0) + dt
+            if self.treat_s[zid] >= hold:
+                self.treated[zid] = now
+                log.info("트릿존 완료 %s (%d/%d)", zid, len(self.treated), len(self.treat_zones))
+                await self.broadcast(json.dumps(
+                    {"t": "tz", "id": zid, "n": len(self.treated), "ts": round(now, 4)}))
+
     async def _check_gate(self, x: float, y: float, now: float) -> None:
-        if len(self.collected) != len(self.candies):
+        if not self.exit_ready():
             return
         if self.opened_at is None:
             self.opened_at = now
-            log.info("모든 사탕 획득: 탈출 가능")
+            log.info("모든 사탕·트릿존 완료: 탈출 가능")
             await self.broadcast(self.gate_msg())
         if math.hypot(x - self.gate[0], y - self.gate[1]) <= self.enter_r:
             await self._set_state("clear")

@@ -147,6 +147,25 @@ def validate_level(data, path):
         ids.add(candy_id)
         position(candy.get('position'), f'{key}.position')
 
+    # 트릿존은 선택 항목이다. 있으면 모두 완료해야 탈출할 수 있다.
+    treat_zones = data['layout'].get('treat_zones', [])
+    if not isinstance(treat_zones, list):
+        fail('layout.treat_zones', '목록이 필요합니다')
+    treat_ids = set()
+    for index, zone in enumerate(treat_zones):
+        key = f'layout.treat_zones[{index}]'
+        if not isinstance(zone, dict):
+            fail(key, '트릿존 딕셔너리가 필요합니다')
+        zone_id = zone.get('id')
+        if not isinstance(zone_id, str) or not zone_id.strip() or zone_id in treat_ids:
+            fail(f'{key}.id', '중복되지 않는 문자열 ID가 필요합니다')
+        treat_ids.add(zone_id)
+        position(zone.get('position'), f'{key}.position')
+        for field in ('radius_m', 'hold_s'):
+            if zone.get(field) is None:
+                fail(f'{key}.{field}', '필수 값이 없거나 null입니다')
+            number(zone[field], f'{key}.{field}', positive=True)
+
     # Optional visual-only placements share the actual map frame. They are never
     # consumed by the rule engine or robot control, and introduce no game policy.
     art_zones = data['layout'].get('art_zones', {})

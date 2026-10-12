@@ -285,6 +285,7 @@ class RosBridge(Bridge):
             "elapsed_s": float(msg.elapsed_s), "remaining_s": float(msg.remaining_s),
             "hp": msg.hp, "max_hp": msg.max_hp, "candy_total": msg.candy_total,
             "collected": list(msg.collected_candy_ids), "exit_enabled": msg.exit_enabled,
+            "treat_total": msg.treat_total, "treats": list(msg.completed_treat_ids),
             "reason": msg.reason,
         }
 
