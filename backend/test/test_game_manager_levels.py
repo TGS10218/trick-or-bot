@@ -52,7 +52,7 @@ def command(node, kind, level=1, round_id=''):
 
 @pytest.mark.parametrize('level', range(1, 6))
 def test_start_selects_requested_snapshot_and_immediate_exit_without_motion(level):
-    """다섯 레벨이 같은 규칙을 사용하며 실제 관리자도 즉시 성공을 발행한다."""
+    """다섯 레벨이 제한시간(레벨 2만 210초)을 빼고 같은 규칙을 사용하며 실제 관리자도 즉시 성공을 발행한다."""
     node = manager_fixture()
     pose_marker = object()
     node._samples['pumpkin_pose'] = pose_marker
@@ -60,7 +60,7 @@ def test_start_selects_requested_snapshot_and_immediate_exit_without_motion(leve
     assert response.accepted and node.phase == GameState.RUNNING
     assert node.level == load_level(LEVELS / f'level{level}.yaml')
     assert node.level['level'] == node.states[-1].level == level
-    assert node.states[-1].remaining_s == 240.0
+    assert node.states[-1].remaining_s == (210.0 if level == 2 else 240.0)  # 레벨 2만 3분 30초
     assert node._samples['pumpkin_pose'] is pose_marker  # 시작 위치를 재적용하지 않는다.
     assert node.settings['level_path'] == str(LEVELS / 'level1.yaml')
     center = node.level['layout']['exit_zone']['position']

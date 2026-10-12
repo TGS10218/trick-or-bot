@@ -24,7 +24,7 @@ def test_preview_catalog_contains_five_actual_levels_with_shared_layout(tmp_path
         assert item['session']['map'] == snapshot['session']['map']
         assert item['session']['candies'] == snapshot['session']['candies']
         assert item['session']['gate'] == snapshot['session']['gate']
-        assert item['session']['time'] == 240
+        assert item['session']['time'] == (210 if item['session']['lv'] == 2 else 240)
 
 
 def test_preview_reuses_session_boundary_and_shared_start_poses(config_files, tmp_path, monkeypatch):
