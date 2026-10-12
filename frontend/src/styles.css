@@ -202,3 +202,6 @@
 
 @media(max-width:900px){.rc-cards{grid-template-columns:1fr}.admin-topbar.rc-topbar{gap:16px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px}.admin-topbar ~ .page{padding-top:150px}}
 @media(max-width:600px){.rc-info{grid-template-columns:repeat(2,minmax(0,1fr))}.rc-manual{flex-direction:column;align-items:flex-start}.rc-head-right{margin-bottom:0}}
+
+/* 레벨 선택 화면 전체 확대 */
+.home.page { zoom: 1.5; }

@@ -106,7 +106,7 @@ export default function App() {
       {page === 'warning' && (
         <div className="warning-screen">
           <div className="warning-ratings">
-            <img src="/assets/rating/violence.png" alt="폭력성" />
+            <img src="/assets/rating/all.png" alt="전체이용가" />
             <img src="/assets/rating/horror.png" alt="공포" />
             <img src="/assets/rating/test-rating.png" alt="시험용" />
           </div>
