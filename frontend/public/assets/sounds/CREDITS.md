@@ -13,10 +13,10 @@
 | 파일 | 원본 제목 | 제작자 | 출처 | 사용 메모 |
 |---|---|---|---|---|
 | `lobby.mp3` | Halloween Kids Background Music | SigmaMusicArt | [Pixabay 417482](https://pixabay.com/music/scary-childrens-tunes-halloween-kids-background-music-417482/) | 로비·레벨 선택 |
-| `patrol_sneaky.mp3` | Sneaky Halloween | Tunetank | [Pixabay 348138](https://pixabay.com/music/happy-childrens-tunes-sneaky-halloween-348138/) | 순찰 중. 레벨별 템포 ×1.00~×1.20 |
-| `chase_lv1.mp3` | Halloween Background Music | SigmaMusicArt | [Pixabay 597995](https://pixabay.com/music/scary-childrens-tunes-halloween-background-music-597995/) | 추적 Lv1·Lv2 |
-| `chase_lv3.mp3` | Happy Halloween | SOULFULJAMTRACKS | [Pixabay 598625](https://pixabay.com/music/scary-childrens-tunes-happy-halloween-598625/) | 추적 Lv3 |
-| `chase_lv4.mp3` | Crazy chase | Grand_Project | [Pixabay 126687](https://pixabay.com/music/chase-scene-crazy-chase-126687/) | 추적 Lv4·Lv5. **0:05부터 끝까지 반복** |
+| `patrol_sneaky.mp3` | Sneaky Halloween | Tunetank | [Pixabay 348138](https://pixabay.com/music/happy-childrens-tunes-sneaky-halloween-348138/) | 부우가 의심 게이지가 차서 쫓아오는 동안 (모든 레벨) |
+| `chase_lv1.mp3` | Halloween Background Music | SigmaMusicArt | [Pixabay 597995](https://pixabay.com/music/scary-childrens-tunes-halloween-background-music-597995/) | 게임 진행 배경음 Lv1·Lv2 (파일 이름은 예전 용도) |
+| `chase_lv3.mp3` | Happy Halloween | SOULFULJAMTRACKS | [Pixabay 598625](https://pixabay.com/music/scary-childrens-tunes-happy-halloween-598625/) | 게임 진행 배경음 Lv3 |
+| `chase_lv4.mp3` | Crazy chase | Grand_Project | [Pixabay 126687](https://pixabay.com/music/chase-scene-crazy-chase-126687/) | 게임 진행 배경음 Lv4·Lv5. **0:05부터 끝까지 반복** |
 | `clear_party.mp3` | Halloween Dance Energetic Music | Tunetank | [Pixabay 385488](https://pixabay.com/music/scary-childrens-tunes-halloween-dance-energetic-music-385488/) | 클리어 → 결과·리더보드 |
 
 ## 효과음 (sfx/)
