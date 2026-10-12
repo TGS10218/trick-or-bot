@@ -1,5 +1,5 @@
 # 레벨 3 표시 설정. 두 상대경로는 이 파일의 부모 기준이다.
-# 게임 규칙·배치는 공통 YAML에서만 읽고 레벨 1과 동일하게 공유한다.
+# 게임 규칙·배치·모래시계 효과는 공통 YAML에서만 읽는다.
 level_config_path: ../../ros2_ws/src/tob_game/config/levels/level3.yaml
 map_yaml: ../maps/holloween_pumpkin.yaml
 

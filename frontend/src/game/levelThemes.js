@@ -54,6 +54,7 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
       treat: { houseOffset: [.63, 0], houseYawRad: -Math.PI / 2, houseScale: .60,
         fence: { minX: -.36, maxX: .96, z: .40, height: .12 } },
       watcher: { modelScale: .65 },
+      hourglass: { modelScale: .42 },
     }),
     exterior: Object.freeze({ ...theme.exterior,
       // Art spacing only. These never become colliders or game YAML objects.

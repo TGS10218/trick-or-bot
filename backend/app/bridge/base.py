@@ -50,6 +50,9 @@ class Bridge(ABC):
     def configure_level(self, level: dict) -> None:
         """mock의 다음 회차 표시·지도 스냅샷 갱신. 실물에는 위치 명령을 보내지 않는다."""
 
+    def set_boo_frozen(self, frozen: bool) -> None:
+        """Mock movement freeze. Real Boo uses authoritative GameState directly."""
+
     def pumpkin_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 펌킨 위치 (x, y, yaw). 아직 모르면 None."""
         return None

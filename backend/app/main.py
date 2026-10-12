@@ -145,6 +145,25 @@ def leaderboard(lv: int = 1, limit: int = 10):
     return {"lv": lv, "records": app.state.records.top(lv, max(1, min(limit, 100)))}
 
 
+class WebcamPreview(BaseModel):
+    id: str
+    detected: bool
+    target: dict[str, float] | None = None
+
+
+@app.post('/api/debug/webcam')
+async def debug_webcam(body: WebcamPreview):
+    """ID-keyed mock inputs; a target is the observed pumpkin, never the camera."""
+    if not MOCK:
+        raise HTTPException(403, 'mock 모드에서만 쓸 수 있습니다')
+    game = app.state.game
+    try:
+        await game.mock_webcam(body.id, body.detected, body.target)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {'round': game.round_id, 'webcams': list(game.webcams.values()), 'tracking': 'unlinked'}
+
+
 # API 라우트 뒤에 마운트해야 /api가 가려지지 않는다
 # /proto = 백엔드 단독 시험용 화면, / = React 앱 빌드 결과 (frontend/dist, 없으면 시험용 화면)
 FRONTEND_DIST = BACKEND_DIR.parent / "frontend" / "dist"

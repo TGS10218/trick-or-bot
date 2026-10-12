@@ -18,6 +18,7 @@ from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPo
 from tob_game.level_loader import config_path, LevelConfigError, load_requested_level
 from tob_game.round_logger import RoundLogger
 from tob_game.rules import break_capture, evaluate, exit_enabled, Observation, RoundState
+from tob_game.interactions import timer_elapsed
 from tob_interfaces.msg import GameEvent, GameState, SafetyState, TargetObservation
 from tob_interfaces.srv import GameCommand
 
@@ -371,16 +372,22 @@ class GameManagerNode(Node):
         msg.stamp = self.get_clock().now().to_msg()
         msg.round_id, msg.phase = self.round_id, self.phase
         msg.level = self.level['level'] if self.level else 0
-        msg.elapsed_s, msg.hp = self.round.elapsed_s, self.round.hp
+        msg.elapsed_s, msg.hp = timer_elapsed(self.round.interactions, self.round.elapsed_s), self.round.hp
         if self.level:
             msg.max_hp = self.level['rules']['initial_hp']
-            msg.remaining_s = max(0.0, self.level['rules']['time_limit_s'] - self.round.elapsed_s)
+            msg.remaining_s = max(0.0, self.level['rules']['time_limit_s'] - msg.elapsed_s)
             msg.candy_total = len(self.level['layout']['candies'])
             msg.treat_total = len(self.level['layout'].get('treat_zones', []))
             msg.exit_enabled = exit_enabled(self.level, self.round)
         msg.collected_candy_ids = list(self.round.collected)
         msg.completed_treat_ids = list(self.round.treated)
         msg.reason = self.round.reason
+        msg.treat_zone_ids = [zone['id'] for zone in self.level['layout'].get('treat_zones', [])] if self.level else []
+        msg.treat_elapsed_ms = [self.round.interactions['treat_ms'].get(zid, 0) for zid in msg.treat_zone_ids]
+        msg.collected_item_ids = list(self.round.interactions['collected_items'])
+        msg.freeze_remaining_s = self.round.interactions['freeze_remaining_s']
+        msg.boo_frozen = (self.phase in (GameState.RUNNING, GameState.PAUSED)
+                          and msg.freeze_remaining_s > 0)
         self._state_pub.publish(msg)
 
 

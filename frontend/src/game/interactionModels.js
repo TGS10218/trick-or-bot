@@ -83,6 +83,23 @@ function face(k, group, y, z, size = 1, sleepy = false) {
   k.ball(group, dark, [0, y - 0.085 * size, z + 0.008], [0.023 * size, 0.016 * size, 0.017 * size]);
 }
 
+function softThread(k, parent, material, points, radius = 0.006) {
+  const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point)));
+  return k.mesh(parent, new THREE.TubeGeometry(curve, Math.max(8, points.length * 5), radius, 5, false), material, [0, 0, 0]);
+}
+
+function workshopGear(k, parent, material, position, radius) {
+  const gear = new THREE.Group(); gear.position.set(...position); parent.add(gear);
+  k.mesh(gear, new THREE.TorusGeometry(radius * 0.62, radius * 0.19, 6, 20), material, [0, 0, 0]);
+  for (let i = 0; i < 10; i++) {
+    const a = i * Math.PI / 5;
+    const tooth = k.box(gear, material, [Math.sin(a) * radius * 0.83, Math.cos(a) * radius * 0.83, 0],
+      [radius * 0.32, radius * 0.36, radius * 0.32]);
+    tooth.rotation.z = -a;
+  }
+  return gear;
+}
+
 /**
  * Origin = authoritative pad center. Only the building/fence use art offsets.
  * appearance coordinates are local Three.js X/Z; +X east, +Z map south.
@@ -167,13 +184,40 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
     }
   }
   if (themeLevel === 3) {
-    const clock = k.cylinder(house, k.material(p.accent), [0, 1.00, 0.48], 0.13, 0.035);
+    const brass = k.material(p.accent);
+    const clock = k.cylinder(house, brass, [0, 1.00, 0.48], 0.13, 0.035);
+    clock.name = 'workshop-roof-clock';
     clock.rotation.x = Math.PI / 2;
     const dial = k.cylinder(house, ivory, [0, 1.00, 0.505], 0.105, 0.02);
     dial.rotation.x = Math.PI / 2;
     k.box(house, trim, [0, 1.035, 0.52], [0.012, 0.07, 0.012]);
     const hand = k.box(house, trim, [0.035, 1.005, 0.52], [0.075, 0.012, 0.012]);
     hand.rotation.z = 0.45;
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      k.ball(house, trim, [Math.sin(a) * 0.084, 1 + Math.cos(a) * 0.084, 0.521], [0.006, 0.006, 0.004]);
+    }
+    for (const [x, y, radius] of [[-0.32, 0.18, 0.082], [0.37, 0.21, 0.067], [0.36, 0.72, 0.065]]) {
+      const gear = workshopGear(k, house, brass, [x, y, 0.424], radius);
+      gear.name = 'workshop-brass-gear';
+    }
+    // Fine yarn webs sit against the side walls, clear of the door and window.
+    const web = new THREE.Group(); web.name = 'workshop-soft-thread-web'; house.add(web);
+    for (const side of [-1, 1]) {
+      const x = side * 0.516;
+      const anchor = [x, 0.85, -0.30];
+      for (const endpoint of [[x, 0.46, -0.30], [x, 0.52, -0.08], [x, 0.68, 0.16], [x, 0.85, 0.22]]) {
+        softThread(k, web, ivory, [anchor, endpoint], 0.005);
+      }
+      for (const amount of [0.38, 0.70, 1]) {
+        softThread(k, web, ivory, [
+          [x, 0.85 - 0.39 * amount, -0.30],
+          [x, 0.85 - 0.31 * amount, -0.30 + 0.20 * amount],
+          [x, 0.85 - 0.18 * amount, -0.30 + 0.42 * amount],
+          [x, 0.85, -0.30 + 0.52 * amount],
+        ], 0.004);
+      }
+    }
   } else if (themeLevel === 5) {
     const gold = k.material(p.accent), star = starGeometry(0.11);
     for (const x of [-0.32, 0.29]) k.mesh(house, star, gold, [x, 1.035, 0.47]);
@@ -227,10 +271,43 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
     pad.visible = enabled;
     group.userData.visualStage = steps;
   };
+
+  // Caller triggers this only for an authoritative completion transition. This
+  // brief visual clock has no effect on zone timing, rewards or game state.
+  const celebration = new THREE.Group();
+  celebration.name = 'treat-completion-sparkles'; celebration.visible = false;
+  house.add(celebration);
+  const sparkleMaterial = new THREE.MeshBasicMaterial({ color: 0xffd887, transparent: true, depthWrite: false });
+  const sparkles = [];
+  for (let i = 0; i < 16; i++) {
+    const a = i * Math.PI * 2 / 16;
+    const sparkle = k.ball(celebration, sparkleMaterial, [Math.cos(a) * 0.1, 1.38, Math.sin(a) * 0.1], [0.023, 0.023, 0.023]);
+    sparkle.castShadow = sparkle.receiveShadow = false;
+    sparkles.push(sparkle);
+  }
+  let celebrationTime = 0;
+  const resetCelebration = () => { celebration.visible = false; celebrationTime = 0; };
+  const celebrate = () => {
+    celebrationTime = 0; celebration.visible = true; sparkleMaterial.opacity = 1;
+    for (const sparkle of sparkles) sparkle.position.set(0, 1.38, 0);
+  };
+  const update = (deltaSeconds = 0) => {
+    if (!celebration.visible) return;
+    celebrationTime += Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
+    const progress = Math.min(1, celebrationTime / 1.2);
+    for (let i = 0; i < sparkles.length; i++) {
+      const a = i * Math.PI * 2 / sparkles.length, reach = progress * (0.34 + (i % 3) * 0.035);
+      sparkles[i].position.set(Math.cos(a) * reach,
+        1.38 + Math.sin(progress * Math.PI) * (0.28 + (i % 4) * 0.045), Math.sin(a) * reach);
+    }
+    sparkleMaterial.opacity = 1 - progress;
+    if (progress === 1) resetCelebration();
+  };
   setVisualState();
   group.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(group);
-  return { group, pad, house, door, fence: fenceGroup, lamps, window, bounds, padRadius, setVisualState };
+  return { group, pad, house, door, fence: fenceGroup, lamps, window, bounds, padRadius,
+    celebration, celebrate, resetCelebration, update, setVisualState };
 }
 
 /**
@@ -248,11 +325,21 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   group.name = 'watcher-art';
   const body = new THREE.Group(); body.name = 'watcher-pedestal-and-figure';
   body.scale.setScalar(modelScale); group.add(body);
-  const figure = new THREE.Group(); figure.name = themeLevel === 2 ? 'binocular-crow' : 'binocular-watcher';
+  const figure = new THREE.Group();
+  figure.name = themeLevel === 2 ? 'binocular-crow' : themeLevel === 3 ? 'binocular-spider' : 'binocular-watcher';
   body.add(figure);
   const ivory = k.material(0xf1e5d3), roof = k.material(p.roof), dark = k.material(0x272839), gold = k.material(0xc8a060);
   k.cylinder(body, k.material(p.trim), [0, 0.25, 0], 0.22, 0.48);
   for (const y of [0.06, 0.45]) k.cylinder(body, ivory, [0, y, 0], 0.28, 0.1);
+  if (themeLevel === 3) {
+    const yarn = k.material(0x59968c), winding = new THREE.TorusGeometry(0.219, 0.009, 5, 24);
+    const spool = new THREE.Group(); spool.name = 'watcher-teal-thread-spool'; body.add(spool);
+    for (let i = 0; i < 14; i++) {
+      const thread = k.mesh(spool, winding, yarn, [0, 0.11 + i * 0.023, 0]);
+      thread.rotation.x = Math.PI / 2 + (i % 3 - 1) * 0.016;
+    }
+    for (const y of [0.055, 0.465]) k.cylinder(spool, gold, [0, y, 0], 0.282, 0.012);
+  }
   let bell = null, alertWing = null;
   if (themeLevel === 2) {
     const feathers = k.material(0x605b85), featherEdge = k.material(0x8e81ab);
@@ -283,23 +370,47 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     k.ball(bell, gold, [0, -0.049, 0], [0.067, 0.065, 0.067]);
     k.cylinder(bell, gold, [0, -0.10, 0], 0.081, 0.025);
     k.ball(bell, dark, [0, -0.122, 0], [0.025, 0.023, 0.025]);
+  } else if (themeLevel === 3) {
+    const plush = k.material(0xf4ebdf), cheek = k.material(0xe6b3b0);
+    k.ball(figure, plush, [0, 0.74, -0.055], [0.245, 0.205, 0.25]);
+    k.ball(figure, ivory, [0, 0.805, 0.135], [0.215, 0.195, 0.155]);
+    for (const side of [-1, 1]) {
+      k.ball(figure, dark, [side * 0.095, 0.84, 0.276], [0.046, 0.061, 0.029]);
+      k.ball(figure, plush, [side * 0.095 - 0.014, 0.859, 0.301], [0.012, 0.017, 0.006]);
+      k.ball(figure, cheek, [side * 0.16, 0.772, 0.265], [0.038, 0.023, 0.012]);
+      k.ball(figure, plush, [side * 0.135, 0.66, 0.23], [0.065, 0.065, 0.067]);
+      for (let i = 0; i < 4; i++) {
+        const z = -0.19 + i * 0.105;
+        const leg = new THREE.Group(); leg.name = `spider-leg-${side < 0 ? 'left' : 'right'}-${i + 1}`;
+        figure.add(leg);
+        softThread(k, leg, plush, [
+          [side * 0.16, 0.73, z], [side * 0.275, 0.69, z - 0.014],
+          [side * 0.33, 0.60, z + 0.014], [side * 0.34, 0.53, z + 0.06],
+        ], 0.027);
+        k.ball(leg, plush, [side * 0.34, 0.53, z + 0.06], [0.033, 0.033, 0.037]);
+      }
+    }
+    // Slightly fluffy felt silhouette rather than hair transparency layers.
+    for (const [x, y, z] of [[-0.15, 0.92, 0.065], [-0.05, 0.99, 0.075], [0.085, 0.975, 0.075], [0.18, 0.915, 0.09]]) {
+      k.ball(figure, plush, [x, y, z], [0.069, 0.040, 0.057]);
+    }
+    k.ball(figure, dark, [0, 0.752, 0.283], [0.024, 0.012, 0.011]);
+    softThread(k, body, gold, [[0.255, 0.48, -0.055], [0.35, 0.64, -0.035], [0.43, 0.63, 0.015]], 0.015);
+    bell = new THREE.Group(); bell.name = 'watcher-little-bell';
+    bell.position.set(0.43, 0.615, 0.015); body.add(bell);
+    k.ball(bell, gold, [0, -0.045, 0], [0.061, 0.065, 0.061]);
+    k.cylinder(bell, gold, [0, -0.093, 0], 0.073, 0.02);
+    k.ball(bell, dark, [0, -0.114, 0], [0.022, 0.022, 0.022]);
   } else {
     k.ball(figure, themeLevel === 1 ? k.material(0xe18c42) : ivory, [0, 0.72, 0], [0.26, 0.26, 0.22]);
     face(k, figure, 0.79, 0.196, 1);
     for (const side of [-1, 1]) k.ball(figure, ivory, [side * 0.23, 0.58, 0.08], [0.1, 0.07, 0.07]);
-    if (themeLevel === 3) {
-      for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-        const leg = k.box(figure, ivory, [side * (0.25 + i * 0.035), 0.55, -0.13 + i * 0.1], [0.22, 0.06, 0.06]);
-        leg.rotation.z = side * 0.6;
-      }
-    } else {
-      k.cylinder(figure, roof, [0, 0.94, 0], 0.29, 0.045);
-      const hat = k.mesh(figure, new THREE.ConeGeometry(0.19, 0.35, 16), roof, [0.035, 1.08, 0]);
-      hat.rotation.z = -0.15;
-      k.mesh(figure, starGeometry(0.055), gold, [0.035, 1.075, 0.15]);
-    }
+    k.cylinder(figure, roof, [0, 0.94, 0], 0.29, 0.045);
+    const hat = k.mesh(figure, new THREE.ConeGeometry(0.19, 0.35, 16), roof, [0.035, 1.08, 0]);
+    hat.rotation.z = -0.15;
+    k.mesh(figure, starGeometry(0.055), gold, [0.035, 1.075, 0.15]);
   }
-  const binocularY = themeLevel === 2 ? 0.81 : 0.61;
+  const binocularY = themeLevel === 2 ? 0.81 : themeLevel === 3 ? 0.68 : 0.61;
   k.box(figure, gold, [0, binocularY, 0.30], [0.15, 0.035, 0.07]);
   for (const side of [-1, 1]) {
     const barrel = k.cylinder(figure, gold, [side * 0.09, binocularY, 0.31], 0.075, 0.17);
@@ -331,21 +442,34 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   const border = new THREE.Line(new THREE.BufferGeometry().setFromPoints(borderPoints), new THREE.LineDashedMaterial({ color: 0xf79a89, dashSize: 0.07, gapSize: 0.035, transparent: true, opacity: 0.7 }));
   border.name = 'watcher-fan-outline';
   border.computeLineDistances(); group.add(border);
+  let alertTime = 0;
   const setVisualState = ({ detected = false, visible = true } = {}) => {
     group.visible = visible;
     fan.material.color.setHex(detected ? 0xff604c : 0xef786a);
-    fan.material.opacity = detected ? 0.23 : 0.10;
+    fan.material.opacity = detected ? 0.23 : themeLevel === 3 ? 0.13 : 0.10;
     border.material.color.setHex(detected ? 0xff755c : 0xf79a89);
-    border.material.opacity = detected ? 0.95 : 0.60;
+    border.material.opacity = detected ? 0.95 : themeLevel === 3 ? 0.78 : 0.60;
     // Discrete reactions consume only server/mock detection state; no position test.
     if (bell) bell.rotation.z = detected ? -0.28 : 0;
     if (alertWing) alertWing.rotation.z = detected ? 0.82 : 0.40;
+    if (themeLevel === 3) {
+      figure.position.y = detected ? 0.035 : 0;
+      figure.rotation.x = detected ? -0.075 : 0;
+    }
+    if (!detected) alertTime = 0;
     group.userData.detected = Boolean(detected);
+  };
+  const update = (deltaSeconds = 0) => {
+    if (themeLevel !== 3 || !group.userData.detected || !group.visible) return;
+    alertTime += Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
+    bell.rotation.z = Math.sin(alertTime * 12) * 0.28;
+    figure.position.y = 0.035 + Math.sin(alertTime * 7) * 0.012;
+    border.material.opacity = 0.85 + Math.sin(alertTime * 8) * 0.1;
   };
   setVisualState();
   group.updateMatrixWorld(true);
   const bodyBounds = new THREE.Box3().setFromObject(body);
-  return { group, fan, border, body, figure, bell, bodyBounds, setVisualState };
+  return { group, fan, border, body, figure, bell, bodyBounds, setVisualState, update };
 }
 
 export function createHourglassModel() {
@@ -369,6 +493,16 @@ export function createHourglassModel() {
   k.box(group, gold, [0, 0.13, 0.231], [0.09, 0.035, 0.025]); crossV.name = 'time-item-symbol';
   const star = k.mesh(group, starGeometry(0.065), gold, [0, 0.89, 0]); star.rotation.x = -Math.PI / 2;
   ring(group, 0xffd981, 0.28, 0.012, 0.02, 0.7);
+  // Concentric additive discs create a soft local halo without changing scene
+  // exposure, adding shadow lights, or affecting visibility/detection rules.
+  const floorGlow = new THREE.Group(); floorGlow.name = 'hourglass-floor-glow'; group.add(floorGlow);
+  for (let i = 0; i < 7; i++) {
+    const halo = new THREE.Mesh(new THREE.CircleGeometry(0.22 + i * 0.038, 40),
+      new THREE.MeshBasicMaterial({ color: 0xffcc6d, transparent: true, opacity: 0.045 - i * 0.005,
+        blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false }));
+    halo.rotation.x = -Math.PI / 2; halo.position.y = 0.008 + i * 0.0003;
+    floorGlow.add(halo);
+  }
   return { group, setVisualState: ({ visible = true } = {}) => { group.visible = visible; } };
 }
 

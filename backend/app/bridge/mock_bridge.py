@@ -92,6 +92,19 @@ def _segs_cross(a, b, c, d) -> bool:
     return (d1 * d2 <= 0) and (d3 * d4 <= 0) and not (d1 == d2 == 0)
 
 
+def _draw_pumpkin_body(draw, bounds):
+    """Rasterize tiny projected bodies without Pillow's inverted inner rectangle."""
+    x0, y0, x1, y1 = (round(value) for value in bounds)
+    width, height = x1 - x0, y1 - y0
+    colors = {'fill': (255, 136, 46), 'outline': (150, 70, 10), 'width': 2}
+    if min(width, height) < 4:
+        draw.rectangle((x0, y0, x1, y1), **colors)
+    else:
+        # Integer coordinates and a radius capped by BOTH dimensions leave room
+        # for the two-pixel outline even when the object is clipped at the edge.
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=min(width, height) // 3, **colors)
+
+
 class _MockBooBrain:
     """boo_fsm.py의 상태 전환을 줄여 흉내 낸다 (게이지와 상태만. mock 부우는 순찰선을 계속 돈다).
 
@@ -198,6 +211,7 @@ class MockBridge(Bridge):
         self._patrol = [(p["x"], p["y"]) for p in level["boo_patrol"]]
         self._boo_speed = float(ROBOT["boo"]["mock_speed"])
         self._t_start = time.monotonic()
+        self._boo_frozen_at = None
         m = level["map"]
         self._walls = _wall_segments(m)
         self._blocked = False
@@ -248,6 +262,7 @@ class MockBridge(Bridge):
             self._walls = walls
             self._bounds = (m['ox'], m['oy'], m['ox'] + m['w'] * m['res'], m['oy'] + m['h'] * m['res'])
             self._t_start = time.monotonic()
+            self._boo_frozen_at = None
             self._boo_brain.reset()
 
     def send_cmd(self, lin: float, ang: float) -> None:
@@ -280,6 +295,8 @@ class MockBridge(Bridge):
 
     def send_boo_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
+            if self._boo_frozen_at is not None:
+                return
             if self._boo_body is not None:  # 회수 중이 아니면 자율(순찰) 중이므로 무시한다
                 self._boo_body.set_cmd(lin, ang)
 
@@ -313,10 +330,23 @@ class MockBridge(Bridge):
         return None
 
     # ---- 가짜 부우 의심 게이지 ----
+    def set_boo_frozen(self, frozen: bool) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if frozen and self._boo_frozen_at is None:
+                self._boo_frozen_at = now
+                self._boo_brain._t = now
+                if self._boo_body is not None:
+                    self._boo_body.set_cmd(0.0, 0.0)
+            elif not frozen and self._boo_frozen_at is not None:
+                self._t_start += now - self._boo_frozen_at
+                self._boo_frozen_at = None
+                self._boo_brain._t = now
+
     def boo_state(self, active: bool) -> dict | None:
         if not active:
             self._boo_brain.reset()
-        else:
+        elif self._boo_frozen_at is None:
             self._boo_brain.step(self._in_boo_light())
         return {"bs": self._boo_brain.bs, "sg": round(self._boo_brain.sg, 3), "round": None}
 
@@ -358,7 +388,8 @@ class MockBridge(Bridge):
         total = sum(lengths)
         if total == 0:
             return None
-        s = (time.monotonic() - self._t_start) * self._boo_speed % total
+        now = self._boo_frozen_at if self._boo_frozen_at is not None else time.monotonic()
+        s = (now - self._t_start) * self._boo_speed % total
         for ((ax, ay), (bx, by)), length in zip(legs, lengths):
             if length == 0:
                 continue
@@ -408,7 +439,7 @@ class MockBridge(Bridge):
             x1, y1 = min(float(w), max(u for u, _ in uv)), min(float(h), max(v for _, v in uv))
             if x1 - x0 < 2 or y1 - y0 < 2:
                 return None
-            d.rounded_rectangle([x0, y0, x1, y1], radius=(x1 - x0) / 3, fill=(255, 136, 46), outline=(150, 70, 10), width=2)
+            _draw_pumpkin_body(d, (x0, y0, x1, y1))
             ew, ey = (x1 - x0) / 7, y0 + (y1 - y0) * 0.38  # 눈 두 개
             for ex in (x0 + (x1 - x0) * 0.32, x0 + (x1 - x0) * 0.68):
                 d.polygon([(ex - ew, ey + ew), (ex + ew, ey + ew), (ex, ey - ew)], fill=(60, 25, 5))

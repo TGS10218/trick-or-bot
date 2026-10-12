@@ -209,9 +209,10 @@ def test_mock_server_lifespan_and_websocket(config_files, monkeypatch, tmp_path)
         assert isinstance(api.app.state.bridge, MockBridge)
         original = client.get('/api/session').json()
         with client.websocket_connect('/ws/game') as ws:
-            messages = [ws.receive_json() for _ in range(4)]
-            assert [m['t'] for m in messages] == ['st', 'cds', 'gt', 'hud']
-            assert messages[2] == {'t': 'gt', 'op': None, 'dw': None, 'need': 0.0, 'lv': 1}
+            messages = [ws.receive_json() for _ in range(6)]
+            assert [m['t'] for m in messages] == ['st', 'cds', 'tzs', 'gt', 'hud', 'interactions']
+            assert messages[2] == {'t': 'tzs', 'ids': [], 'lv': 1}
+            assert messages[3] == {'t': 'gt', 'op': None, 'dw': None, 'need': 0.0, 'lv': 1}
         assert client.post('/api/game/start').json() == {'state': 'run'}
         common['layout']['exit_zone']['radius_m'] = 0.8
         path.write_text(yaml.safe_dump(common), encoding='utf-8')
@@ -302,7 +303,7 @@ def test_remote_pause_preserves_elapsed_and_resume_clock(config_files, monkeypat
         clock['now'] = 102.0
         await game._sync(snapshot)
         paused = json.loads(game.state_msg())
-        assert paused == {'t': 'st', 's': 'paused', 'dur': 20.0, 't0': 95.0, 'el': 7.0, 'lv': 1}
+        assert paused == {'t': 'st', 's': 'paused', 'dur': 20.0, 't0': 95.0, 'el': 7.0, 'lv': 1, 'round': 'paused-round'}
         clock['now'] = 142.0
         await game._sync(snapshot)
         assert json.loads(game.state_msg()) == paused
@@ -311,7 +312,7 @@ def test_remote_pause_preserves_elapsed_and_resume_clock(config_files, monkeypat
         snapshot['phase'] = 1
         await game._sync(snapshot)
         resumed = json.loads(game.state_msg())
-        assert resumed == {'t': 'st', 's': 'run', 'dur': 20.0, 't0': 135.0, 'lv': 1}
+        assert resumed == {'t': 'st', 's': 'run', 'dur': 20.0, 't0': 135.0, 'lv': 1, 'round': 'paused-round'}
         snapshot.update(phase=3, elapsed_s=8.0, remaining_s=12.0,
                         collected=['first-id', 'last-id'], exit_enabled=True)
         clock['now'] = 143.0

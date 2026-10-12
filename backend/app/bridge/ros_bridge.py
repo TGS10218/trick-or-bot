@@ -285,8 +285,16 @@ class RosBridge(Bridge):
             "elapsed_s": float(msg.elapsed_s), "remaining_s": float(msg.remaining_s),
             "hp": msg.hp, "max_hp": msg.max_hp, "candy_total": msg.candy_total,
             "collected": list(msg.collected_candy_ids), "exit_enabled": msg.exit_enabled,
-            "treat_total": msg.treat_total, "treats": list(msg.completed_treat_ids),
+            "treat_total": getattr(msg, 'treat_total', 0), "treats": list(getattr(msg, 'completed_treat_ids', [])),
             "reason": msg.reason,
+            # Old installed interfaces are explicitly unlinked until rebuilt.
+            "interactions_linked": all(hasattr(msg, key) for key in
+                                       ('treat_zone_ids', 'treat_elapsed_ms', 'collected_item_ids',
+                                        'boo_frozen', 'freeze_remaining_s')),
+            "treat_ms": dict(zip(getattr(msg, 'treat_zone_ids', []), getattr(msg, 'treat_elapsed_ms', []))),
+            "collected_items": list(getattr(msg, 'collected_item_ids', [])),
+            "freeze_remaining_s": float(getattr(msg, 'freeze_remaining_s', 0.0)),
+            "boo_frozen": bool(getattr(msg, 'boo_frozen', False)),
         }
 
     def game_state(self) -> dict | None:

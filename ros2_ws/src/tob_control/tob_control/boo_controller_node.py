@@ -12,6 +12,8 @@
 - confidence는 보지 않는다(탐지 노드가 detected를 정할 때 이미 반영했다고 본다. 탐지 담당 팀원 설명: 먼 거리에서도 0.7 안팎).
 - 펌킨의 실제 위치(/tob/pumpkin/pose)는 구독하지 않는다. 추격 정보는 관측뿐이다.
 - 게임이 RUNNING이 아니거나 이동이 허용되지 않으면 진행 중인 목표를 취소하고 IDLE로 둔다.
+- 모래시계의 GameState.boo_frozen이 참이면 주행·회전 액션을 취소하고 FSM 시간을 동결한다.
+  효과 시간은 게임 관리자가 센다. 해제되어도 RUNNING·안전 허가가 확인된 경우에만 다시 움직인다.
 - 같은 목표를 매 주기 다시 보내지 않는다(목표가 goal_update_dist_m 이상 움직였을 때만 교체).
 - 이동 실패·취소는 도착으로 취급하지 않는다(FSM에 실패/취소로 전달).
 - GameState.round_id가 바뀌면(개발팀장 지시 2026-10-11) 새 라운드를 처음부터 시작한다:
@@ -113,6 +115,12 @@ class BooControllerNode(Node):
         self._look_pending = False      # 두리번거림을 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
         self._moving_enabled = False    # 직전 주기에서 이동이 허용됐는지
         self._shake_pending = False     # 피격 흔들기를 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
+        self._hourglass_active = False
+        self._frozen_target = None
+        self._frozen_hold = None
+        self._frozen_behavior = None
+        self._frozen_look = False
+        self._resume_after_freeze = False
 
         # --- 최근에 받은 메시지와 받은 시각(만료 판단용). 아직 못 받았으면 None ---
         self._obs: Optional[TargetObservation] = None
@@ -240,6 +248,7 @@ class BooControllerNode(Node):
                 self._round_cand, self._round_cand_n = msg.round_id, 1
             if self._round_cand_n < self._round_confirm:
                 self._game, self._game_rx = msg, self.get_clock().now()
+                self._set_hourglass(bool(getattr(msg, 'boo_frozen', False)))
                 return
             self._round_cand, self._round_cand_n = None, 0
             self._reset_for_new_round(msg.round_id)
@@ -253,6 +262,32 @@ class BooControllerNode(Node):
             self._round_cand, self._round_cand_n = None, 0
         self._round_id = msg.round_id
         self._game, self._game_rx = msg, self.get_clock().now()
+        self._set_hourglass(bool(getattr(msg, 'boo_frozen', False)))
+
+    def _set_hourglass(self, frozen: bool) -> None:
+        """서버 효과의 전환만 적용한다. 취소된 액션의 늦은 성공도 순찰을 진행시키지 않는다."""
+        if frozen == self._hourglass_active:
+            return
+        self._hourglass_active = frozen
+        if not frozen:
+            self._last_tick = self.get_clock().now()
+            self._resume_after_freeze = True
+            return
+        self._resume_after_freeze = False
+        self._frozen_target = self._last_target
+        self._frozen_hold = self._hold
+        self._frozen_behavior = self._fsm.behavior
+        self._frozen_look = self._look_pending or (
+            self._gesture.active and self._gesture.name == 'look')
+        # abandon invalidates pending goal callbacks as well as cancelling an
+        # accepted goal; a late SUCCEEDED cannot advance the patrol while frozen.
+        self._nav.abandon()
+        self._gesture.cancel()
+        self._moving_enabled = False
+        self._look_pending = self._shake_pending = False
+        self._last_target = self._last_send = None
+        self._hold = None
+        self.get_logger().info('모래시계: Boo 주행·회전 취소, 행동 시간 동결')
 
     def _reset_for_new_round(self, new_round_id: str) -> None:
         """round_id가 바뀌었을 때 이전 라운드의 목표·기억을 모두 지우고 처음부터 시작할 준비를 한다.
@@ -264,7 +299,10 @@ class BooControllerNode(Node):
             f'라운드 변경 {self._round_id!r} → {new_round_id!r}: 이전 Nav2 목표와 FSM·관측·목표 기록을 초기화한다')
         self._nav.abandon()           # ① 이전 목표 취소 + ② 그 목표의 늦은 결과 무시
         self._gesture.cancel()        # 두리번거림·흔들기도 중단
-        self._shake_pending = False
+        self._look_pending = self._shake_pending = False
+        self._hourglass_active = self._resume_after_freeze = False
+        self._frozen_target = self._frozen_hold = self._frozen_behavior = None
+        self._frozen_look = False
         self._fsm.reset()             # ③ 의심 게이지·마지막 관측·순찰 지점 번호 등
         self._obs, self._obs_rx = None, None            # 이전 라운드의 마지막 관측
         self._safety, self._safety_rx = None, None      # ④ 새 안전 상태를 받아야 이동한다
@@ -415,6 +453,13 @@ class BooControllerNode(Node):
         now = self.get_clock().now()
         dt = (now - self._last_tick).nanoseconds / 1e9
         self._last_tick = now
+        if self._hourglass_active:
+            # Keep receiving observations, but do not advance patrol/search,
+            # suspicion, capture-monitor or gesture timers during the effect.
+            # The authoritative effect also stays frozen during user PAUSED.
+            self._moving_enabled = False
+            self._publish_state(False)
+            return
         # 게임이 진행 중이고 이동이 허용될 때만 움직인다. 아니면 진행 중인 이동을 취소하고 FSM을 IDLE로 둔다.
         enabled = self._game_running() and self._motion_allowed() and self._pose_ready()
         self._moving_enabled = enabled
@@ -428,12 +473,29 @@ class BooControllerNode(Node):
         seen = self._seen_point() if enabled else None
 
         cmd = self._fsm.step(dt, seen)
+        if (self._resume_after_freeze and enabled
+                and self._fsm.behavior == self._frozen_behavior):
+            # A chase already held at standoff must keep that hold. A genuinely
+            # moved target is still released by the existing _maybe_send rule.
+            self._hold = self._frozen_hold
         if cmd.kind == CmdKind.STOP:
             self._cancel_goal(reason=cmd.reason)
         elif cmd.kind == CmdKind.GOTO and cmd.target is not None:
             self._maybe_send(cmd.target)
         elif cmd.kind == CmdKind.LOOK:
             self._start_look()
+        if self._resume_after_freeze:
+            # SEARCH and a briefly unseen CHASE can return NONE while retaining
+            # a target. Restore only that interrupted action, never a stopped
+            # phase or a different behavior selected by a fresh observation.
+            if enabled and cmd.kind == CmdKind.NONE and self._fsm.behavior == self._frozen_behavior:
+                if self._frozen_look and self._fsm.behavior == Behavior.SEARCH:
+                    self._start_look()
+                elif self._frozen_target is not None:
+                    self._maybe_send(self._frozen_target)
+            self._resume_after_freeze = False
+            self._frozen_target = self._frozen_hold = self._frozen_behavior = None
+            self._frozen_look = False
         self._gesture_tick()
         if self._fsm.behavior != Behavior.CHASE:
             self._standoff_now = self._standoff      # 추격이 아니면 정지 거리를 원래대로
@@ -625,7 +687,7 @@ class BooControllerNode(Node):
                 point.header.stamp = self._obs.header.stamp
             point.point.x, point.point.y = seen
             msg.last_seen_target = point
-        msg.reason = self._fsm.reason
+        msg.reason = '모래시계 효과로 정지' if self._hourglass_active else self._fsm.reason
         self._state_pub.publish(msg)
 
 

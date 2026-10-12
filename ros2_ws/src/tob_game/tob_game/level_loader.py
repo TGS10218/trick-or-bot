@@ -155,16 +155,39 @@ def validate_level(data, path):
     for index, zone in enumerate(treat_zones):
         key = f'layout.treat_zones[{index}]'
         if not isinstance(zone, dict):
-            fail(key, '트릿존 딕셔너리가 필요합니다')
-        zone_id = zone.get('id')
-        if not isinstance(zone_id, str) or not zone_id.strip() or zone_id in treat_ids:
+            fail(key, '구역 딕셔너리가 필요합니다')
+        zid = zone.get('id')
+        if not isinstance(zid, str) or not zid.strip() or zid in treat_ids:
             fail(f'{key}.id', '중복되지 않는 문자열 ID가 필요합니다')
-        treat_ids.add(zone_id)
+        treat_ids.add(zid)
         position(zone.get('position'), f'{key}.position')
-        for field in ('radius_m', 'hold_s'):
-            if zone.get(field) is None:
-                fail(f'{key}.{field}', '필수 값이 없거나 null입니다')
-            number(zone[field], f'{key}.{field}', positive=True)
+        number(zone.get('radius_m'), f'{key}.radius_m', positive=True)
+        number(zone.get('hold_s'), f'{key}.hold_s', positive=True)
+
+    items = data['layout'].get('items', [])
+    if not isinstance(items, list):
+        fail('layout.items', '목록이 필요합니다')
+    item_ids = set()
+    for index, item in enumerate(items):
+        key = f'layout.items[{index}]'
+        if not isinstance(item, dict):
+            fail(key, '아이템 딕셔너리가 필요합니다')
+        iid = item.get('id')
+        if not isinstance(iid, str) or not iid.strip() or iid in item_ids:
+            fail(f'{key}.id', '중복되지 않는 문자열 ID가 필요합니다')
+        item_ids.add(iid)
+        position(item.get('position'), f'{key}.position')
+        if item.get('kind') != 'hourglass':
+            fail(f'{key}.kind', '지원하는 아이템은 hourglass입니다')
+        if type(item.get('enabled')) is not bool:
+            fail(f'{key}.enabled', '확정된 획득 규칙의 활성 여부(bool)가 필요합니다')
+        for name in ('pickup_radius_m',):
+            if item['enabled'] or item.get(name) is not None:
+                number(item.get(name), f'{key}.{name}', positive=True)
+        effect = item.get('effect')
+        if not isinstance(effect, dict) or effect.get('kind') != 'freeze':
+            fail(f'{key}.effect', 'freeze 효과 딕셔너리가 필요합니다')
+        number(effect.get('duration_s'), f'{key}.effect.duration_s', positive=True)
 
     # Optional visual-only placements share the actual map frame. They are never
     # consumed by the rule engine or robot control, and introduce no game policy.
@@ -187,6 +210,13 @@ def validate_level(data, path):
             position(zone.get('position'), f'{key}.position')
             if kind == 'treat':
                 number(zone.get('radius_m'), f'{key}.radius_m', positive=True)
+                if 'rule_id' in zone:
+                    rules_zone = next((z for z in treat_zones if z['id'] == zone['rule_id']), None)
+                    if rules_zone is None:
+                        fail(f'{key}.rule_id', '기존 트릿존 ID를 참조해야 합니다')
+                    if (zone['position'] != rules_zone['position']
+                            or zone['radius_m'] != rules_zone['radius_m']):
+                        fail(key, '아트 발판과 판정 중심·반경이 같아야 합니다')
             else:
                 number(zone.get('yaw_rad'), f'{key}.yaw_rad')
                 number(zone.get('range_m'), f'{key}.range_m', positive=True)

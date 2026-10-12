@@ -119,3 +119,13 @@ bool exit_enabled
 
 # 실패 사유. 사유가 없으면 빈 문자열.
 string reason
+
+# Server-owned optional interactions; matching index pairs use the same zone ID.
+# Three stages are derived from each zone's configured hold_s.
+string[] treat_zone_ids
+uint32[] treat_elapsed_ms
+string[] collected_item_ids
+# Hourglass freezes the countdown and Boo, while phase remains RUNNING.
+# This effect clock advances during RUNNING, freezes during user PAUSED.
+bool boo_frozen
+float32 freeze_remaining_s
