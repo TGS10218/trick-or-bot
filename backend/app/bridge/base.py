@@ -55,6 +55,14 @@ class Bridge(ABC):
         """map 프레임 부우 위치 (x, y, yaw). 아직 모르면 None."""
         return None
 
+    def boo_state(self, active: bool) -> dict | None:
+        """부우 상태와 의심 게이지: {"bs": patrol|suspect|chase|search, "sg": 0~1, "round": 회차 ID 또는 None}.
+
+        active는 게임 진행 중인지 (mock은 진행 중이 아니면 게이지를 비운다). 모르면 None.
+        ROS에서는 boo_controller가 계산한 /tob/boo/state를 그대로 옮긴다 (웹에서 따로 판정하지 않는다).
+        """
+        return None
+
     def pumpkin_blocked(self) -> bool:
         """플레이어가 앞으로 가려는데 벽이 가까워 막히고 있으면 True (Collision Monitor 감속·정지)."""
         return False

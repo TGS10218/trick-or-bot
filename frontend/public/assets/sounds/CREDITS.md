@@ -33,6 +33,7 @@
 | `game_over.mp3` | Fairytale game over | Mixkit | [Mixkit 1945](https://mixkit.co/free-sound-effects/game-over/) | 게임오버 |
 | `clear_fanfare.mp3` | Brass fanfare with timpani and winchimes, reverberated | u_ss015dykrt | [Pixabay 146260](https://pixabay.com/sound-effects/musical-brass-fanfare-with-timpani-and-winchimes-reverberated-146260/) | 클리어 팡파레 |
 | `ui_click.mp3` | Hard pop click | Mixkit | [Mixkit 2364](https://mixkit.co/free-sound-effects/funny/) | 버튼 클릭 |
+| `cctv_alert.mp3` | Police short whistle + Cartoon giggles (두 소리를 이어 붙임) | Mixkit | [Mixkit 615](https://mixkit.co/free-sound-effects/whistle/), [Mixkit 417](https://mixkit.co/free-sound-effects/cartoon/) | 망보는 친구(감시 호박등)가 펌킨을 발견: 호루라기 "삑!" → 만화 "킥킥" |
 
 ## 믹싱 기준 (2026-10-11 처리)
 
