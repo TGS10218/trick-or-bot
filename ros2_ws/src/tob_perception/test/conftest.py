@@ -21,11 +21,23 @@ def pytest_addoption(parser):
     """Keep hardware validation explicit, with independent labelled images."""
     parser.addoption('--run-gpu', action='store_true', default=False)
     parser.addoption('--gpu-cases', help='JSON manifest with images and GT boxes')
+    parser.addoption('--run-webcam', action='store_true', default=False,
+                     help='Measure the real USB webcam and CUDA detector')
+    parser.addoption('--webcam-camera', choices=('webcam1', 'webcam2'), default='webcam1',
+                     help='Namespaced camera settings selected from detectors.yaml')
+    parser.addoption('--webcam-seconds', type=float, default=30.0)
+    parser.addoption('--webcam-capture-seconds', type=float, default=10.0)
+    parser.addoption('--webcam-warmup', type=int, default=20)
+    parser.addoption('--webcam-inference-samples', type=int, default=200)
+    parser.addoption('--webcam-output', help='Directory for timing CSV and summary JSON')
+    parser.addoption('--webcam-min-fps', type=float, default=0.0,
+                     help='Optional live throughput acceptance threshold; 0 records only')
 
 
 def pytest_configure(config):
     """Register the marker for hardware acceptance tests."""
     config.addinivalue_line('markers', 'gpu: real CUDA/model/image validation')
+    config.addinivalue_line('markers', 'webcam: real USB/CUDA timing experiment')
 
 
 @pytest.fixture(scope='session')
