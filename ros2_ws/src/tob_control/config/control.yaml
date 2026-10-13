@@ -66,6 +66,8 @@
       suspect_hold: true           # 의심 중 이동을 멈추고 서서 관찰한다. false이면 의심 중에도 순찰을 계속한다
 
       # --- 레벨 2 전용 값 (안 적은 항목은 위의 Lv1 값을 그대로 씀) ---
+      # 컨트롤러가 GameState.level이 2로 바뀌면 이 순찰 경로를 적용한다(2026-10-13 구현: 이전에는 이 블록을 아무도 읽지 않았다).
+      # levelN: 블록(N = 2~5)에는 patrol_points_xy만 읽는다. 다른 값(의심 시간 등)은 레벨 YAML이 확정되면 같은 방식으로 늘린다.
       # 순찰 지점 [x1, y1, x2, y2, ...] (map 좌표 [m]). MOCK(backend/config/level2.yaml boo_patrol)과 같은 순서
       level2:
         patrol_points_xy: [-3.11, 0.895,    # 중간 사탕 있는 곳
@@ -139,6 +141,13 @@
     retry_wait_s: 3.0                      # 실패 뒤 다시 시도하기까지 기다리는 시간 [s]
     nav_timeout_s: 180.0                   # 이동이 이 시간 안에 안 끝나면 취소하고 실패로 센다 [s]
     dock_timeout_s: 90.0                   # 도킹이 이 시간 안에 안 끝나면 취소하고 실패로 센다 [s]
+    # --- 다음 레벨 준비 (Lv1 종료 → 두 로봇 도킹 확인 → Lv2 시작 절차, 2026-10-13) ---
+    # 게임이 끝나 Boo가 도크로 돌아와 도킹을 마치면, 이 로봇과 상대 로봇(Pumpkin)이 모두 도킹 상태인지 확인한 뒤에야 시작 절차(언도킹 → 위치 검증 → start_ready)를 다시 연다.
+    # 확인이 안 되면 start_ready는 꺼진 채 남아 Boo는 움직이지 않는다(상태 PAIR_DOCK_FAILED, 문제없으면 start_override로 지정).
+    rearm_after_dock: true
+    peer_dock_status_topic: /robot2/dock_status   # 상대 로봇의 도킹 상태. 비우면 이 로봇만 확인한다
+    pair_dock_hold_s: 3.0                  # 두 로봇이 이 시간 계속 도킹 상태여야 통과한다 [s]
+    pair_dock_timeout_s: 90.0              # 이 시간 안에 두 로봇의 도킹을 확인하지 못하면 FAILED [s]
 /robot2/return_home:
   ros__parameters:
     robot_key: pumpkin

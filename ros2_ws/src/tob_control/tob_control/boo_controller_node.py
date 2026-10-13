@@ -48,7 +48,7 @@
 
 import math
 import os
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import rclpy
 from geometry_msgs.msg import PointStamped, PoseStamped, PoseWithCovarianceStamped
@@ -69,6 +69,22 @@ POSE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
 
 def _dist(a: Point, b: Point) -> float:
     return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+
+LEVELS_WITH_OWN_PATROL = (2, 3, 4, 5)   # control.yaml에 levelN.patrol_points_xy를 둘 수 있는 레벨(Lv1은 기본 patrol_points_xy)
+
+
+def parse_points(xy) -> List[Point]:
+    """[x1, y1, x2, y2, ...]를 (x, y) 쌍 목록으로 묶는다. 짝이 안 맞는 끝 값은 버린다."""
+    xy = list(xy)
+    return [(float(xy[i]), float(xy[i + 1])) for i in range(0, len(xy) - 1, 2)]
+
+
+def pick_patrol(level: int, by_level: Dict[int, List[Point]], default: List[Point]) -> List[Point]:
+    """레벨에 맞는 순찰 지점. 그 레벨 전용 목록이 점 2개 이상이면 그것을, 아니면 기본(Lv1) 목록을 쓴다."""
+    own = by_level.get(level, [])
+    return own if len(own) >= 2 else default
 
 
 class BooControllerNode(Node):
@@ -108,8 +124,11 @@ class BooControllerNode(Node):
         self._round_flap_warned = False                                    # 번갈아 들어오는 round_id 경고를 이미 했는가
 
         # 순찰 지점은 [x1, y1, x2, y2, ...] 한 줄로 받으므로 (x, y) 쌍으로 묶는다.
-        xy = list(p('patrol_points_xy').value)
-        points = [(xy[i], xy[i + 1]) for i in range(0, len(xy) - 1, 2)]
+        points = parse_points(p('patrol_points_xy').value)
+        self._patrol_default: List[Point] = points
+        self._patrol_by_level: Dict[int, List[Point]] = {
+            n: parse_points(p(f'level{n}.patrol_points_xy').value) for n in LEVELS_WITH_OWN_PATROL}
+        self._level = 0                      # 지금 적용한 레벨(GameState.level). 0이면 아직 모른다
         cfg = FsmConfig(
             suspicion_fill_s=p('suspicion_fill_s').value,
             suspicion_decay_s=p('suspicion_decay_s').value,
@@ -216,6 +235,7 @@ class BooControllerNode(Node):
             'frame_id': 'map',
             'nav2_action': 'navigate_to_pose',
             'patrol_points_xy': [0.0, 0.0],
+            **{f'level{n}.patrol_points_xy': [0.0] for n in LEVELS_WITH_OWN_PATROL},   # 길이 4 미만이면 "그 레벨 전용 경로 없음"
             'suspicion_fill_s': 3.0,
             'suspicion_decay_s': 3.0,
             'lost_timeout_s': 1.0,
@@ -328,6 +348,22 @@ class BooControllerNode(Node):
         self._set_cloak(bool(getattr(msg, 'pumpkin_cloaked', False)),
                         bool(getattr(msg, 'cloak_blocks_webcams', False)))
         self._set_hourglass(bool(getattr(msg, 'boo_frozen', False)))
+        self._apply_level(int(getattr(msg, 'level', 0) or 0))
+
+    def _apply_level(self, level: int) -> None:
+        """GameState.level이 바뀌면 그 레벨의 순찰 경로로 바꾼다. 레벨은 새 회차 시작(START) 때만 바뀌므로 이동 중에는 호출되지 않는다.
+
+        level이 0(회차가 없는 READY)이면 이전 값을 유지한다. 그 레벨 전용 경로(control.yaml의 levelN.patrol_points_xy)가 없으면 기본 경로를 쓴다.
+        """
+        if level <= 0 or level == self._level:
+            return
+        points = pick_patrol(level, self._patrol_by_level, self._patrol_default)
+        own = points is not self._patrol_default
+        self._level = level
+        self._fsm.set_patrol_points(points)
+        self.get_logger().info(
+            f'레벨 {level}: 순찰 경로 {len(points)}개 지점 적용({"레벨 전용" if own else "기본 경로"}): '
+            + ' → '.join(f'({x:.2f}, {y:.2f})' for x, y in points))
 
     def _set_cloak(self, active: bool, blocks_webcams: bool) -> None:
         """게임 권위 상태를 감지·목표 선택 경계에 적용한다. 안전 허가나 원시 인식은 건드리지 않는다."""
@@ -540,7 +576,8 @@ class BooControllerNode(Node):
         # 게임이 진행 중이고 이동이 허용될 때만 움직인다. 아니면 진행 중인 이동을 취소하고 FSM을 IDLE로 둔다.
         enabled = self._game_running() and self._motion_allowed() and self._pose_ready()
         if self._game_running() and self._motion_allowed() and not self._pose_ready():
-            if self._start_warn_at is None or (now - self._start_warn_at).nanoseconds / 1e9 >= 15.0:
+            warned = getattr(self, '_start_warn_at', None)     # 속성이 없는 최소 객체(시험)에서도 안전하게 읽는다
+            if warned is None or (now - warned).nanoseconds / 1e9 >= 15.0:
                 self._start_warn_at = now
                 self.get_logger().warn('게임이 진행 중이지만 시작 준비 신호(start_ready)를 못 받아 이동하지 않는다. return_home_node 로그의 '
                                        '"시작 절차" 줄을 확인할 것(FAILED이면 RViz 2D Pose Estimate로 위치를 잡고 start_override 서비스 호출)')
