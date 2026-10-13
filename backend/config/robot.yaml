@@ -56,14 +56,14 @@ boo:
   battery_topic: /robot1/battery_state       # [확인 필요]
 
 # 카메라 내부 파라미터 자리표시 값. camera_info 구독은 이후 단계 [확인 필요]
-# 704×704는 팀원 기억 기준, fx/fy는 임의 값
+# 512×512는 로봇 oakd 설정(rgb.i_width/i_height) 기준, fx/fy는 임의 값(704일 때 500을 같은 비율로 줄임)
 camera_placeholder:
-  w: 704
-  h: 704
-  fx: 500.0
-  fy: 500.0
-  cx: 352.0
-  cy: 352.0
+  w: 512
+  h: 512
+  fx: 363.6
+  fy: 363.6
+  cx: 256.0
+  cy: 256.0
   frame: "[확인 필요]"
 
 admin_video_fps: 10   # [확인 필요] 관리자 화면 부우 영상 최대 fps
