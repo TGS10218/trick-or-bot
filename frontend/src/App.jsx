@@ -103,7 +103,7 @@ export default function App() {
       {page === 'intro' && (
         <div className="intro-screen">
           <h1 className="intro-logo">
-            <img src="/assets/logo/trick-or-bot.svg" alt="Trick or Bot" />
+            <img src="/assets/logo/trick-or-bot.png" alt="Trick or Bot" />
           </h1>
         </div>
       )}
@@ -128,7 +128,7 @@ export default function App() {
           <div className="title-content">
             <div className="title-pumpkin">🎃</div>
             <h1 className="game-title game-title-logo">
-              <img src="/assets/logo/trick-or-bot.svg" alt="Trick or Bot" />
+              <img src="/assets/logo/trick-or-bot.png" alt="Trick or Bot" />
               <span className="game-title-sub">Candy Escape</span>
             </h1> 
             <button
