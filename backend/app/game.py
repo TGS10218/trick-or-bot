@@ -184,6 +184,30 @@ class Game:
         if self.interactions_msg() != before:
             await self.broadcast(self.interactions_msg())
 
+    async def use_item(self) -> bool:
+        """먹어 둔 아이템(모래시계)을 쓴다. 진행 중이 아니거나 가진 게 없거나 효과가 이미 진행 중이면 조용히 무시한다.
+
+        ROS 모드에서는 game_manager가 판정하고 결과는 다음 GameState로 돌아온다.
+        """
+        if self.state != 'run' or not self.interactions['held_items']:
+            return False
+        if self.bridge.remote_game:
+            if not self.interactions_linked or not interaction_rules.can_use_item(self.interactions):
+                return False
+            accepted, message = await self.bridge.request_use_item(self.round_id)
+            if not accepted:
+                log.info('아이템 사용 거절: %s', message)
+            return accepted
+        was_frozen = self._freeze_active()
+        if interaction_rules.use_item(self.level['_common_level']['layout'], self.interactions,
+                                      time.time() - self.t0) is None:
+            return False
+        self._sync_mock_freeze()
+        if was_frozen != self._freeze_active():
+            await self.broadcast(self.state_msg())
+        await self.broadcast(self.interactions_msg())
+        return True
+
     async def set_hud(self, **changes) -> None:
         """바뀐 값이 있을 때만 보낸다. bs = patrol|suspect|chase|search|return, sg = 의심 0~1, cc = CCTV 감지 0/1"""
         if "sg" in changes:
@@ -230,6 +254,7 @@ class Game:
         self._sync_mock_freeze()
         self._start_wait = 0.0
         if state in ("clear", "over"):
+            self.interactions['held_items'].clear()  # 쓰지 않은 아이템은 회차와 함께 사라진다
             self.t_end = time.time()
             if state == "clear":
                 self.last_clear = {"lv": self.lv, "time": round(self.t_end - self.t0 -
@@ -350,6 +375,7 @@ class Game:
         if self.interactions_linked:
             self.interactions['treat_ms'] = dict(gs.get('treat_ms', {}))
             self.interactions['collected_items'] = list(gs.get('collected_items', []))
+            self.interactions['held_items'] = list(gs.get('held_items', []))
             self.interactions['freeze_remaining_s'] = float(gs.get('freeze_remaining_s', 0))
         self._remote_timer_elapsed = gs['elapsed_s']
         self._remote_frozen = bool(gs.get('boo_frozen', False))

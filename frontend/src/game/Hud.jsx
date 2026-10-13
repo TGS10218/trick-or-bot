@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { hourglassIconUrl } from './hourglassIcon.js';
 
 // 데드 바이 데이라이트(생존자 상태 아이콘·공포 반경 심장박동)와 제5인격(감지 경고·화면 가장자리 연출)을 참고한 HUD.
 // 값은 모두 서버가 준다: hud = {hp, max, bs(부우 상태), sg(의심 0~1), cc(CCTV 감지)}, heartbeat = 부우와의 거리로 계산한 0~1
@@ -47,6 +48,12 @@ const EyeIcon = ({ open }) => (
   </svg>
 );
 
+// 맵 위의 3D 모래시계를 그대로 찍은 이미지 (hourglassIcon.js). WebGL을 못 쓰면 글자 아이콘
+const HourglassIcon = () => {
+  const [src] = useState(hourglassIconUrl);
+  return src ? <img className="pr-item-img" src={src} alt="" draggable="false" /> : <span className="pr-item-fallback" aria-hidden="true">⌛</span>;
+};
+
 // SVG 그라데이션 정의 (한 번만)
 export const HudDefs = () => (
   <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true">
@@ -57,8 +64,9 @@ export const HudDefs = () => (
   </svg>
 );
 
-// ---- 왼쪽 하단 상태 바: 초상화 + 하트 + 추적 / 두근두근 / CCTV ----
-export function StatusBar({ hud, heartbeat, showCctv }) {
+// ---- 왼쪽 하단 상태 바: 초상화 + 하트 + 추적 / 두근두근 / CCTV, 그 오른쪽에 먹어 둔 모래시계 칸 ----
+// item = {held: 먹고 아직 안 쓴 개수, frozen: 효과 중, remaining: 효과 남은 초}. 모두 서버가 준 값이다
+export function StatusBar({ hud, heartbeat, showCctv, item = { held: 0, frozen: false, remaining: 0 } }) {
   const hpRatio = hud.max ? hud.hp / hud.max : 1;
   const chase = hud.bs === 'chase';
   const search = hud.bs === 'search';
@@ -78,9 +86,12 @@ export function StatusBar({ hud, heartbeat, showCctv }) {
     return undefined;
   }, [hud.hp]);
 
+  useEffect(() => { hourglassIconUrl(); }, []);  // 먹는 순간에 멈칫하지 않게 미리 만들어 둔다
+
   const beatSec = heartbeat > 0 ? 60 / (70 + 90 * heartbeat) : 1;
 
   return (
+    <div className="pr-bottom-left">
     <div className="pr-status-bar">
       <div className={`pr-portrait ring-${ring}`}><PumpkinFace /></div>
       <div className="pr-status-right">
@@ -104,6 +115,16 @@ export function StatusBar({ hud, heartbeat, showCctv }) {
           )}
         </div>
       </div>
+    </div>
+    {(item.held > 0 || item.frozen) && (
+      <div className={`pr-item-slot ${item.frozen ? 'active' : 'ready'}`}
+        title={item.frozen ? '모래시계 사용 중: 타이머와 부우 정지' : '모래시계: 1 키로 사용'}>
+        <HourglassIcon />
+        <small>{item.frozen ? `${Math.ceil(item.remaining)}초` : '모래시계'}</small>
+        {!item.frozen && <kbd className="pr-item-key">1</kbd>}
+        {item.held > 1 && <b className="pr-item-count">×{item.held}</b>}
+      </div>
+    )}
     </div>
   );
 }

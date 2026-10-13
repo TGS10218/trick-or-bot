@@ -1,5 +1,9 @@
 """Shared, server-owned treat progress and hourglass freeze effect.
 
+An hourglass is picked up by walking over it and kept in ``held_items``; the
+freeze starts only when the player uses it (``use_item``). Unused items vanish
+with the round.
+
 This module has no ROS, motion, perception, capture, or rendering dependencies.
 Call only during RUNNING, using elapsed game time (which excludes PAUSED).
 """
@@ -9,7 +13,8 @@ import math
 
 def new_state():
     return {'elapsed_s': 0.0, 'treat_ms': {}, 'inside': set(),
-            'collected_items': [], 'freeze_remaining_s': 0.0, 'frozen_total_s': 0.0}
+            'collected_items': [], 'held_items': [],
+            'freeze_remaining_s': 0.0, 'frozen_total_s': 0.0}
 
 
 def treat_stage(elapsed_ms, hold_s):
@@ -26,7 +31,10 @@ def timer_elapsed(state, active_elapsed_s=None):
 
 
 def advance(layout, state, elapsed_s, position, *, time_limit_s=math.inf):
-    """Keep progress outside; cap once complete; collect an item ID only once."""
+    """Keep progress outside; cap once complete; collect an item ID only once.
+
+    Picking an item up only moves it into ``held_items``; ``use_item`` starts the effect.
+    """
     delta_ms = max(0, round(elapsed_s * 1000) - round(state['elapsed_s'] * 1000))
     # Treat speech keeps its existing millisecond thresholds. The countdown and
     # effect share nanosecond arithmetic so uneven ticks cannot make a frozen
@@ -57,7 +65,28 @@ def advance(layout, state, elapsed_s, position, *, time_limit_s=math.inf):
         center = item['position']
         if math.hypot(position[0] - center['x'], position[1] - center['y']) <= item['pickup_radius_m']:
             state['collected_items'].append(item['id'])
-            state['freeze_remaining_s'] = item['effect']['duration_s']
+            state['held_items'].append(item['id'])
+
+
+def can_use_item(state):
+    """Return whether a held item can be used now (none is running yet)."""
+    return bool(state['held_items']) and state['freeze_remaining_s'] <= 0
+
+
+def use_item(layout, state, elapsed_s=None):
+    """Start the effect of the oldest held item; return its ID, or None if it cannot be used now.
+
+    Pass the current game time so the freeze starts at the moment of use instead of at
+    the previous tick (the countdown never steps back).
+    """
+    if not can_use_item(state):
+        return None
+    item_id = state['held_items'].pop(0)
+    item = next(item for item in layout.get('items', []) if item['id'] == item_id)
+    if elapsed_s is not None:
+        state['elapsed_s'] = max(state['elapsed_s'], elapsed_s)
+    state['freeze_remaining_s'] = item['effect']['duration_s']
+    return item_id
 
 
 def snapshot(layout, state):
@@ -66,7 +95,8 @@ def snapshot(layout, state):
                    'stage': treat_stage(state['treat_ms'].get(zone['id'], 0), zone['hold_s']),
                    'completed': state['treat_ms'].get(zone['id'], 0) >= round(zone['hold_s'] * 1000)}
                   for zone in layout.get('treat_zones', [])],
-        'items': [{'id': item['id'], 'collected': item['id'] in state['collected_items']}
+        'items': [{'id': item['id'], 'collected': item['id'] in state['collected_items'],
+                   'held': item['id'] in state['held_items']}
                   for item in layout.get('items', [])],
     }
 

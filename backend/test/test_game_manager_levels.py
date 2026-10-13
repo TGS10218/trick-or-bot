@@ -69,8 +69,12 @@ def test_hourglass_freezes_only_countdown_and_boo_with_manual_pause_remaining():
     node._tick()
     node._publish_state()
     assert node.phase == GameState.RUNNING
+    # 먹기만 해서는 정지하지 않는다. 가지고 있다가 USE_ITEM으로 쓴다.
+    assert not node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 0
+    assert node.states[-1].collected_item_ids == node.states[-1].held_item_ids == [item['id']]
+    assert command(node, GameCommand.Request.USE_ITEM, round_id=node.round_id).accepted
     assert node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 10
-    assert node.states[-1].collected_item_ids == [item['id']]
+    assert node.states[-1].collected_item_ids == [item['id']] and not node.states[-1].held_item_ids
     for _ in range(4):
         timeline['now'] += 500_000_000
         node._tick()
@@ -95,6 +99,35 @@ def test_hourglass_freezes_only_countdown_and_boo_with_manual_pause_remaining():
     node._tick()
     node._publish_state()
     assert node.states[-1].remaining_s == 239.5
+
+
+def test_use_item_command_needs_a_running_round_and_an_unused_item():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    use = GameCommand.Request.USE_ITEM
+    assert not command(node, use).accepted  # READY
+    assert command(node, GameCommand.Request.START, 3).accepted
+    round_id = node.round_id
+    assert not command(node, use, round_id='other-round').accepted
+    nothing = command(node, use, round_id=round_id)
+    assert not nothing.accepted and '아이템' in nothing.message
+    item = node.level['layout']['items'][0]
+    node._pose = lambda *_: tuple(item['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    assert command(node, GameCommand.Request.PAUSE, round_id=round_id).accepted
+    paused = command(node, use, round_id=round_id)
+    assert not paused.accepted and node.round.interactions['held_items'] == [item['id']]  # 일시정지 중에는 못 쓴다
+    assert command(node, GameCommand.Request.RESUME, round_id=round_id).accepted
+    assert command(node, use, round_id=round_id).accepted
+    again = command(node, use, round_id=round_id)
+    assert not again.accepted and node.round.interactions['freeze_remaining_s'] == 10
+    for _ in range(21):
+        timeline['now'] += 500_000_000
+        node._tick()
+    assert node.round.interactions['freeze_remaining_s'] == 0
+    assert not command(node, use, round_id=round_id).accepted  # 한 번 쓴 아이템은 없다
 
 
 def test_ros_treat_elapsed_and_completed_ids_use_the_same_clock():

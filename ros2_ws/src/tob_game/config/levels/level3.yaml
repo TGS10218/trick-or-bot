@@ -5,6 +5,10 @@ extends: level1.yaml
 level: 3
 name: "멈춰 보기"
 
+rules:
+  time_limit_s: 180.0
+
+
 layout:
   treat_zones:
     - id: t1

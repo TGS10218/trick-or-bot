@@ -34,7 +34,8 @@
               border-radius: 8px; background: rgba(10, 6, 20, .7); }
 
 /* ---- 왼쪽 하단 상태 바 (데바데 생존자 상태 칸 느낌) ---- */
-.pr-status-bar { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 12px;
+.pr-bottom-left { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: stretch; gap: 10px; }
+.pr-status-bar { display: flex; align-items: center; gap: 12px;
                  padding: 10px 22px 10px 10px; background: linear-gradient(100deg, rgba(14,8,22,.88), rgba(30,14,34,.72));
                  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); border-left: 3px solid #ff7a00; }
 .pr-portrait { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #1c1024;
@@ -68,6 +69,19 @@
 .pr-tile.cctv.on { color: #ffe066; border-color: #ff4d4d; background: rgba(90,0,0,.55); box-shadow: 0 0 16px #ff4d4d; }
 .pr-tile.cctv.on svg { animation: pr-eye .8s ease-in-out infinite; }
 @keyframes pr-eye { 50% { transform: scale(1.18); filter: drop-shadow(0 0 6px #ff4d4d); } }
+/* 먹어 둔 모래시계 칸 (상태 바 오른쪽): 가지고 있으면 금빛(1 키로 사용), 효과가 도는 동안은 하늘색과 남은 초 */
+.pr-item-slot { position: relative; min-width: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+                padding: 5px 10px 6px; border: 1px solid #3d2b47; border-radius: 8px; background: rgba(14,8,22,.82); }
+.pr-item-img { height: 60px; width: auto; user-select: none; pointer-events: none; }
+.pr-item-fallback { font-size: 36px; line-height: 60px; }
+.pr-item-slot small { font-size: 11px; font-weight: 700; white-space: nowrap; }
+.pr-item-slot.ready { color: #ffe08a; border-color: #d4a017; background: rgba(70,48,0,.72); box-shadow: 0 0 12px rgba(255,204,77,.55); animation: pr-item-pulse 1.4s ease-in-out infinite; }
+.pr-item-slot.active { color: #bcefff; border-color: #82dfff; background: rgba(11,49,75,.78); box-shadow: 0 0 12px rgba(130,223,255,.55); }
+.pr-item-slot.active small { font-size: 13px; }
+@keyframes pr-item-pulse { 50% { box-shadow: 0 0 20px rgba(255,204,77,.9); } }
+.pr-item-key { position: absolute; top: 4px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 3px; background: #ffe08a; color: #3a2a06;
+               font: 800 11px/15px ui-monospace, monospace; text-align: center; }
+.pr-item-count { position: absolute; bottom: 3px; right: 6px; font-size: 11px; color: #fff; }
 
 /* ---- 중앙 하단 의심 게이지 (0이면 숨김) ---- */
 .pr-gauge { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(14px); display: flex; align-items: center; gap: 10px;

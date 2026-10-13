@@ -227,8 +227,10 @@ def test_freeze_item_uses_active_effect_clock_once_and_keeps_failure_priority():
     state = RoundState(hp=3)
     p = (item['position']['x'], item['position']['y'])
     evaluate(level, state, 5, p)
-    assert state.interactions['freeze_remaining_s'] == 10
-    assert state.interactions['collected_items'] == [item['id']]
+    assert state.interactions['freeze_remaining_s'] == 0  # 줍기만으로는 시작하지 않는다
+    assert state.interactions['collected_items'] == state.interactions['held_items'] == [item['id']]
+    assert interaction_rules.use_item(level['layout'], state.interactions, 5) == item['id']
+    assert state.interactions['freeze_remaining_s'] == 10 and state.interactions['held_items'] == []
     evaluate(level, state, 6, p)
     assert state.interactions['freeze_remaining_s'] == 9
     assert interaction_rules.timer_elapsed(state.interactions) == 5
@@ -254,17 +256,27 @@ def test_freeze_item_uses_active_effect_clock_once_and_keeps_failure_priority():
     assert zero_hp.outcome == 'FAILED'
 
 
-def test_mock_item_freezes_countdown_not_duration_and_clear_does_not_resume_boo():
+def test_mock_item_freezes_countdown_not_duration_and_clear_does_not_resume_boo(monkeypatch):
+    from backend.app import game as game_module
+    clock = {'now': 101.0}
+    monkeypatch.setattr(game_module.time, 'time', lambda: clock['now'])
     game = mock_game()
+    game.t0 = 100.0
     item = game.level['_common_level']['layout']['items'][0]
     frozen = []
     game.bridge.set_boo_frozen = frozen.append
     async def run():
         await game._check_interactions(tuple(item['position'].values()), 1)
+        # 먹어도 정지하지 않고 가지고만 있는다
+        assert 'frozen' not in json.loads(game.state_msg())
+        assert game.interactions['freeze_remaining_s'] == 0
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True, 'held': True}]
+        assert await game.use_item() is True
+        assert await game.use_item() is False  # 효과 중이거나 가진 게 없으면 무시한다
         assert json.loads(game.state_msg())['dur'] == 240
         assert json.loads(game.state_msg())['frozen'] is True
         assert json.loads(game.state_msg())['el'] == 1
-        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True}]
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True, 'held': False}]
         await game._check_interactions(tuple(item['position'].values()), 2)
         assert game.duration == 240
         assert json.loads(game.state_msg())['el'] == 1
@@ -288,6 +300,7 @@ def test_freeze_keeps_capture_rules_active_and_does_not_pause_game():
     p = tuple(item['position'].values())
     state = RoundState(hp=3)
     evaluate(level, state, 5, p, Observation(5_000_000_000, .5))
+    interaction_rules.use_item(level['layout'], state.interactions, 5)
     events = evaluate(level, state, 7, p, Observation(7_000_000_000, .5))
     assert state.hp == 2 and any(event.kind == 'HIT' for event in events)
     assert interaction_rules.timer_elapsed(state.interactions) == 5
@@ -301,6 +314,7 @@ def test_freeze_uneven_ticks_never_change_countdown_or_whole_second_display(pick
     state = interaction_rules.new_state()
     position = tuple(layout['items'][0]['position'].values())
     interaction_rules.advance(layout, state, pickup_time, position)
+    interaction_rules.use_item(layout, state, pickup_time)
     frozen_countdown = interaction_rules.timer_elapsed(state)
     displayed = math.ceil(240 - frozen_countdown)
     for elapsed in (1.1006, 1.19991, 2.004321, 4.444444444, 8.0004999, 10.99999):
@@ -312,6 +326,146 @@ def test_freeze_uneven_ticks_never_change_countdown_or_whole_second_display(pick
     assert interaction_rules.timer_elapsed(state) == frozen_countdown
     interaction_rules.advance(layout, state, pickup_time + 10.123456789, position)
     assert interaction_rules.timer_elapsed(state) == pytest.approx(pickup_time + .123456789)
+
+
+def test_pickup_only_holds_the_item_until_it_is_used():
+    layout = configured()['_common_level']['layout']
+    state = interaction_rules.new_state()
+    item = layout['items'][0]
+    position = tuple(item['position'].values())
+    assert interaction_rules.use_item(layout, state, 0) is None  # 가진 게 없으면 쓸 수 없다
+    interaction_rules.advance(layout, state, 1, position)
+    interaction_rules.advance(layout, state, 4, None)  # 쓰기 전까지는 시간이 그대로 흐른다
+    assert state['held_items'] == [item['id']] and state['freeze_remaining_s'] == 0
+    assert interaction_rules.timer_elapsed(state) == 4
+    assert interaction_rules.snapshot(layout, state)['items'] == [
+        {'id': item['id'], 'collected': True, 'held': True}]
+    assert interaction_rules.use_item(layout, state, 4.02) == item['id']
+    assert interaction_rules.timer_elapsed(state, 4.02) == pytest.approx(4.02)  # 사용 순간부터 멈춘다 (소급 없음)
+    interaction_rules.advance(layout, state, 5.02, None)
+    assert interaction_rules.timer_elapsed(state) == pytest.approx(4.02)
+    assert interaction_rules.snapshot(layout, state)['items'][0]['held'] is False
+    assert interaction_rules.use_item(layout, state, 5.02) is None  # 한 번 쓴 아이템은 다시 쓸 수 없다
+
+
+def test_second_held_item_cannot_be_used_while_an_effect_is_running():
+    layout = deepcopy(configured()['_common_level']['layout'])
+    second = deepcopy(layout['items'][0])
+    second['id'] = 'hourglass-extra'
+    layout['items'].append(second)
+    position = tuple(layout['items'][0]['position'].values())
+    state = interaction_rules.new_state()
+    interaction_rules.advance(layout, state, 1, position)
+    assert state['held_items'] == ['hourglass-3-1', 'hourglass-extra']
+    assert interaction_rules.use_item(layout, state, 1) == 'hourglass-3-1'
+    assert interaction_rules.use_item(layout, state, 3) is None  # 효과 중에는 무시하고 아이템은 그대로 남는다
+    assert state['held_items'] == ['hourglass-extra'] and state['freeze_remaining_s'] == 10
+    interaction_rules.advance(layout, state, 11, position)
+    assert state['freeze_remaining_s'] == 0
+    assert interaction_rules.use_item(layout, state, 11) == 'hourglass-extra'
+
+
+def test_unused_item_vanishes_when_the_round_ends():
+    level = configured()['_common_level']
+    position = tuple(level['layout']['items'][0]['position'].values())
+    state = RoundState(hp=3)
+    evaluate(level, state, 5, position)
+    assert state.interactions['held_items']
+    evaluate(level, state, level['rules']['time_limit_s'], position)
+    assert state.outcome == 'FAILED' and state.interactions['held_items'] == []
+    assert state.interactions['freeze_remaining_s'] == 0
+
+
+def test_mock_use_item_is_ignored_unless_running_and_unused_item_vanishes_at_the_end(monkeypatch):
+    from backend.app import game as game_module
+    monkeypatch.setattr(game_module.time, 'time', lambda: 101.0)
+    game = mock_game()
+    game.t0 = 100.0
+    item = game.level['_common_level']['layout']['items'][0]
+    position = tuple(item['position'].values())
+    async def run():
+        assert await game.use_item() is False  # 가진 게 없다
+        await game._check_interactions(position, 1)
+        for state in ('ready', 'paused', 'clear', 'over'):
+            game.state = state
+            assert await game.use_item() is False
+            assert game.interactions['held_items'] == [item['id']]
+            assert game.interactions['freeze_remaining_s'] == 0
+        game.state = 'run'
+        await game._set_state('over', 'timeout')  # 쓰지 않고 끝나면 사라진다
+        assert game.interactions['held_items'] == []
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True, 'held': False}]
+    asyncio.run(run())
+
+
+def test_remote_use_item_asks_game_manager_only_when_it_could_be_accepted():
+    cfg = configured()
+    calls = []
+
+    async def request_use_item(round_id):
+        calls.append(round_id)
+        return True, ''
+
+    bridge = SimpleNamespace(remote_game=True, reset_pumpkin=lambda: None, request_use_item=request_use_item)
+    game = Game(cfg, bridge)
+    game.state, game.round_id, game.interactions_linked = 'run', 'ros-round', True
+    item_id = game.level['_common_level']['layout']['items'][0]['id']
+    async def run():
+        assert await game.use_item() is False  # 가진 게 없다
+        game.interactions['held_items'] = [item_id]
+        game.interactions_linked = False
+        assert await game.use_item() is False  # 예전 빌드의 메시지라 보유 상태를 알 수 없다
+        game.interactions_linked = True
+        game.interactions['freeze_remaining_s'] = 5
+        assert await game.use_item() is False  # 이미 효과 중
+        game.interactions['freeze_remaining_s'] = 0
+        game.state = 'paused'
+        assert await game.use_item() is False
+        assert calls == []
+        game.state = 'run'
+        assert await game.use_item() is True
+        assert calls == ['ros-round']
+    asyncio.run(run())
+
+
+def test_ros_game_state_held_items_reach_the_screen_message():
+    cfg = configured()
+    level_number = cfg['lv']
+    bridge = SimpleNamespace(remote_game=True, reset_pumpkin=lambda: None)
+    game = Game(cfg, bridge)
+    game.broadcast = lambda message: asyncio.sleep(0)
+    item_id = game.level['_common_level']['layout']['items'][0]['id']
+    packet = {
+        'round_id': 'ros-round-1', 'level': level_number, 'phase': 1,
+        'elapsed_s': 10.0, 'remaining_s': cfg['time_limit_s'] - 10.0,
+        'hp': cfg['hearts'], 'max_hp': cfg['hearts'], 'candy_total': len(cfg['candies']),
+        'collected': [], 'treat_total': 1, 'treats': [], 'exit_enabled': False, 'reason': '',
+        'interactions_linked': True, 'treat_ms': {}, 'collected_items': [item_id], 'held_items': [item_id],
+        'boo_frozen': False, 'freeze_remaining_s': 0.0,
+    }
+    async def run():
+        await game._sync(packet)
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item_id, 'collected': True, 'held': True}]
+        packet.update(held_items=[], boo_frozen=True, freeze_remaining_s=10.0)
+        await game._sync(packet)
+        message = json.loads(game.interactions_msg())
+        assert message['items'] == [{'id': item_id, 'collected': True, 'held': False}]
+        assert message['effects'] == {'freeze_remaining_s': 10.0, 'boo_frozen': True}
+    asyncio.run(run())
+
+
+def test_ros_bridge_copies_held_item_ids_and_marks_old_messages_unlinked():
+    pytest.importorskip('rclpy', reason='ROS Python이 없는 환경에서는 브리지 변환 시험 생략')
+    from backend.app.bridge.ros_bridge import RosBridge
+    base = dict(round_id='r', level=3, phase=1, elapsed_s=1.0, remaining_s=2.0, hp=3, max_hp=3, candy_total=3,
+                collected_candy_ids=[], exit_enabled=False, reason='', treat_total=1, completed_treat_ids=[],
+                treat_zone_ids=['t1'], treat_elapsed_ms=[0], collected_item_ids=['i'], boo_frozen=False,
+                freeze_remaining_s=0.0)
+    current, old = SimpleNamespace(), SimpleNamespace()
+    RosBridge._on_game_state(current, SimpleNamespace(**base, held_item_ids=['i']))
+    RosBridge._on_game_state(old, SimpleNamespace(**base))  # held_item_ids가 없는 예전 빌드
+    assert current._game_state['interactions_linked'] is True and current._game_state['held_items'] == ['i']
+    assert old._game_state['interactions_linked'] is False and old._game_state['held_items'] == []
 
 
 def test_mock_freeze_stops_boo_translation_yaw_and_brain_but_not_pumpkin(monkeypatch):
