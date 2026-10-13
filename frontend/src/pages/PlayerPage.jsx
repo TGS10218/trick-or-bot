@@ -14,7 +14,8 @@ import '../game/game.css';
 // 도망자(펌킨) 플레이 화면: 3D 쿼터뷰 또는 펌킨 카메라(AMR) 영상 + HUD. 실시간 처리는 GameEngine, 여기서는 HUD와 화면 전환만 그린다.
 //   V = 쿼터뷰 ↔ 카메라 전환 (화면마다 따로, 마지막 선택을 기억). 카메라 보기에서만 영상을 받고 쿼터뷰는 멈춘다
 //   ready → (Enter/시작) → run → clear: 닉네임 입력 → 리더보드
-//                              → over : 재시작 → 레벨 선택
+//                              → over : 레벨 선택으로
+//                   run ↔ (ESC) paused : 재개(3초 카운트다운) 또는 종료 → 레벨 선택
 //   관전 모드(spectator): 다른 화면이 플레이 중인 판에 들어오면 서버가 watch로 알린다.
 //   같은 쿼터뷰·HUD를 보여 주되 키 입력·시작·재시작·기록 저장은 하지 않는다.
 export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) {
@@ -580,14 +581,13 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
   }
 
   if (game.s === 'over') {
-    const restart = quit;
     return (
       <div className="pr-overlay">
         <div>
           <h1>{game.r === 'timeout' ? 'TIME OVER' : game.r === 'caught' ? '잡혔다!' : 'GAME OVER'}</h1>
           {game.r === 'caught' && <p>부우: “축제 시작 전에는 사탕 금지야!”</p>}
           <p>달빛 사탕 {collected}/{total}</p>
-          <button type="button" className="pr-button" onClick={restart}>재시작</button>
+          <button type="button" className="pr-button" onClick={quit}>레벨 선택으로</button>
         </div>
       </div>
     );
