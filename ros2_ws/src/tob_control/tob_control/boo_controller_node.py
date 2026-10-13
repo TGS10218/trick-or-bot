@@ -25,6 +25,8 @@
      초기화 전의 관측은 쓰지 않는다.
 - 초기 위치(개발팀장 요청 2026-10-11): auto_initial_pose가 참이면 시작할 때 initial_pose_xy_yaw를 AMCL에 알리고
   (RViz의 2D Pose Estimate를 손으로 찍는 것과 같다), AMCL이 그 위치로 새 위치를 내놓을 때까지 이동하지 않는다.
+  단, 로봇이 도크 위에 있거나 언도킹 동작(후진·180° 회전) 중이면 알리지 않고 기다린다(initial_pose_wait_undock, dock_gate.py).
+  도크 위에서 알리면 방향이 180° 틀려 AMCL이 0.7 m 어긋난 위치를 믿고 Nav2 planner가 계획에 계속 실패한다(2026-10-13 실측 bag_real44_261013_173808).
 - 잡힘(피격): Boo는 하트를 깎는 메시지를 보내지 않는다. 판정은 게임 관리 노드가 관측만 보고 한다
   (거리 capture.distance_m 이하 + 감지 유지 capture.hold_s → HIT, 이후 쿨다운). Boo는 그 조건을 채우는 자리에 서서
   펌킨이 계속 보이게 하고, 같은 규칙을 Boo 쪽에서도 세어(capture_monitor.py) 조건이 충족됐는데 HIT가 안 오면 로그로 알린다.
@@ -48,12 +50,15 @@ from typing import Optional, Tuple
 
 import rclpy
 from geometry_msgs.msg import PointStamped, PoseStamped, PoseWithCovarianceStamped
+from irobot_create_msgs.msg import DockStatus
+from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy, qos_profile_sensor_data
 from tob_interfaces.msg import BooState, GameEvent, GameState, SafetyState, TargetObservation
 
 from tob_control.boo_fsm import Behavior, BooFsm, CmdKind, FsmConfig, Point
 from tob_control.capture_monitor import CaptureMonitor, load_capture_rule
+from tob_control.dock_gate import UndockGate
 from tob_control.nav2_client import GestureClient, Nav2Client, Nav2State
 
 STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
@@ -174,6 +179,12 @@ class BooControllerNode(Node):
         self._pose_ok = not self._auto_pose          # 자동 지정이 꺼져 있으면 기다리지 않는다
         self._pose_first_pub = None
         self._pose_last_warn = None
+        # 도크 위·언도킹 중에는 초기 위치를 알리지 않는다(dock_gate.py). 끄면 시작 즉시 알린다(도크 밖에서 시작하는 시험용).
+        self._gate = (UndockGate(self.get_clock().now().nanoseconds / 1e9,
+                                 status_wait_s=p('initial_pose_dock_status_wait_s').value,
+                                 settle_s=p('initial_pose_settle_s').value)
+                      if self._auto_pose and p('initial_pose_wait_undock').value else None)
+        self._gate_warn_at = None
 
         self.create_subscription(TargetObservation, '/tob/target/observation',
                                  self._on_obs, STATE_QOS)
@@ -182,6 +193,9 @@ class BooControllerNode(Node):
         self.create_subscription(GameEvent, '/tob/game/event', self._on_event, STATE_QOS)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, POSE_QOS)
         self.create_subscription(PoseStamped, '/tob/boo/pose', self._on_boo_pose, 10)
+        if self._gate is not None:
+            self.create_subscription(DockStatus, 'dock_status', self._on_dock_status, qos_profile_sensor_data)
+            self.create_subscription(Odometry, 'odom', self._on_odom, qos_profile_sensor_data)
         self._obs_stat = {'n': 0, 'det': 0, 'ok': 0, 'why': {}}   # 최근 5초 관측 통계(감지·무시 이유)
         self._obs_report_at = None
         self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', POSE_QOS)
@@ -230,6 +244,9 @@ class BooControllerNode(Node):
             'initial_pose_tol_m': 0.5,
             'initial_pose_retry_s': 1.0,
             'initial_pose_timeout_s': 60.0,
+            'initial_pose_wait_undock': True,
+            'initial_pose_dock_status_wait_s': 5.0,
+            'initial_pose_settle_s': 2.0,
             'capture_monitor': True,
             'level_path': '',
             'chase_min_standoff_m': 0.64,
@@ -397,6 +414,8 @@ class BooControllerNode(Node):
             return
         now = self.get_clock().now()
         if self._pose_first_pub is None:
+            if not self._undock_done(now):
+                return
             self._pose_first_pub = now
         waited = (now - self._pose_first_pub).nanoseconds / 1e9
         if waited > self._pose_timeout:
@@ -419,6 +438,26 @@ class BooControllerNode(Node):
         msg.pose.covariance[7] = 0.25
         msg.pose.covariance[35] = 0.0685
         self._pose_pub.publish(msg)
+
+    def _on_dock_status(self, msg: DockStatus) -> None:
+        self._gate.update_docked(bool(msg.is_docked))
+
+    def _on_odom(self, msg: Odometry) -> None:
+        v, w = msg.twist.twist.linear, msg.twist.twist.angular
+        self._gate.update_motion(math.hypot(v.x, v.y), w.z, self.get_clock().now().nanoseconds / 1e9)
+
+    def _undock_done(self, now) -> bool:
+        """초기 위치를 알려도 되는가: 도크 밖이고 언도킹 동작이 끝나 가만히 서 있을 때만 참. 기다리는 이유는 10초마다 알린다."""
+        if self._gate is None:
+            return True
+        ok, why = self._gate.ready(now.nanoseconds / 1e9)
+        if not ok and (self._gate_warn_at is None or (now - self._gate_warn_at).nanoseconds / 1e9 >= 10.0):
+            self._gate_warn_at = now
+            self.get_logger().info(f'초기 위치 알림을 미룬다: {why}')
+        if ok and self._gate_warn_at is not None:
+            self._gate_warn_at = None
+            self.get_logger().info('도크 밖에서 정지했다: 초기 위치를 알린다')
+        return ok
 
     def _on_boo_pose(self, msg: PoseStamped) -> None:
         self._boo_xy = (msg.pose.position.x, msg.pose.position.y)

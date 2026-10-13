@@ -6,6 +6,7 @@ control_params(tob_control/config/control.yaml).
 [구성]
 - turtlebot4_navigation의 nav2.launch.py (플래너·컨트롤러·속도 평활기·충돌 감시)
 - boo_controller_node (FSM 결정을 Nav2 목표로 실행)
+- nav2_watchdog (기본 켬. Nav2 lifecycle manager가 시작에 실패하거나 active가 안 되면 RESET → STARTUP을 다시 요청한다. nav2_watchdog:=false로 끈다)
 - return_home_node (기본 켬. 시작 때 자동 언도킹·처음 위치 알림, 게임 종료 뒤 도크 앞 이동·도킹. return_home:=false로 끈다)
 [통신 환경]
 이 launch가 켜는 모든 프로세스는 ROS_SUPER_CLIENT=False로 실행한다. 터미널이 /etc/turtlebot4_discovery/setup.bash의 기본값(True)을 그대로 쓰면
@@ -78,6 +79,16 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('return_home')),
         output='screen')
 
+    # lifecycle manager가 한 번 시작에 실패하면(2026-10-13 실측: base_link→odom TF 지연으로 controller_server bond 실패) 다시 시도하지 않아
+    # bt_navigator가 inactive로 남고 모든 이동 목표가 거절된다. 이 노드가 active가 될 때까지 최대 5번 다시 시작한다.
+    watchdog = Node(
+        package='tob_control',
+        executable='nav2_watchdog',
+        namespace=namespace,
+        parameters=[{'use_sim_time': use_sim_time}],
+        condition=IfCondition(LaunchConfiguration('nav2_watchdog')),
+        output='screen')
+
     return LaunchDescription([
         OpaqueFunction(function=_super_client_guard),       # 값을 바꾸기 전에 원래 값을 보고 안내한다
         SetEnvironmentVariable('ROS_SUPER_CLIENT', 'False'),
@@ -94,9 +105,13 @@ def generate_launch_description():
         DeclareLaunchArgument('return_home', default_value='true',
                               choices=['true', 'false'],
                               description='복귀 노드를 함께 실행할지. 이 노드가 시작 때 자동 언도킹·처음 위치 알림, 게임 종료 뒤 도크 복귀·도킹을 맡는다'),
+        DeclareLaunchArgument('nav2_watchdog', default_value='true',
+                              choices=['true', 'false'],
+                              description='Nav2 lifecycle manager가 active가 안 되면 다시 시작하는 감시 노드를 함께 실행할지'),
         DeclareLaunchArgument('level_path', default_value=_default_level(),
                               description='레벨 YAML(시작 위치·도크 앞 계산). 기본: 환경변수 TOB_LEVEL_PATH 또는 level1.yaml'),
         nav2,
+        watchdog,
         controller,
         return_home,
     ])
