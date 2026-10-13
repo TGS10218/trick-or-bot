@@ -5,6 +5,7 @@ import {
   createTreatHouseModel, createWatcherModel, createHourglassModel,
   createCloakModel, disposeArtObject,
 } from '../src/game/interactionModels.js';
+import { getLevelTheme } from '../src/game/levelThemes.js';
 
 test('all five house skins have exactly three lamps and show only explicit visual stages', () => {
   for (let themeLevel = 1; themeLevel <= 5; themeLevel++) {
@@ -257,4 +258,71 @@ test('hourglass floor glow is local artwork with no real light and disappears wi
     item.setVisualState({ visible: false });
     assert.equal(item.group.visible, false);
   } finally { disposeArtObject(item.group); }
+});
+
+test('blanket houses preserve the final garden house, threshold, pad and fence world transforms', () => {
+  const garden = getLevelTheme(4).interactions, fortress = getLevelTheme(5).interactions;
+  const before = JSON.stringify(garden);
+  assert.notEqual(garden.treatById, fortress.treatById);
+  assert.notEqual(garden.treatById['treat-4-2'].houseOffset, fortress.treatById['treat-4-2'].houseOffset);
+  for (const [id, mapPosition] of [['treat-2-1', [-1.29, -1.539]], ['treat-4-2', [-3.64, .811]]]) {
+    const models = [4, 5].map(themeLevel => {
+      const settings = getLevelTheme(themeLevel).interactions;
+      const model = createTreatHouseModel({ themeLevel, padRadius: .30,
+        appearance: { ...settings.treat, ...settings.treatById[id] } });
+      model.group.position.set(mapPosition[0], 0, -mapPosition[1]);
+      model.group.updateMatrixWorld(true);
+      return model;
+    });
+    const [old, current] = models;
+    try {
+      assert.ok(current.house.getObjectByName('fortress-low-quilt-roof'));
+      assert.ok(current.house.getObjectByName('fortress-cream-cushion-walls'));
+      assert.ok(current.house.getObjectByName('fortress-star-moon-embroidery'));
+      assert.ok(current.house.getObjectByName('fortress-little-ghost-badge'));
+      assert.ok(!current.house.getObjectByName('mushroom-house-berry-cap'));
+      assert.deepEqual(current.house.matrixWorld.elements, old.house.matrixWorld.elements);
+      assert.deepEqual(current.door.matrixWorld.elements, old.door.matrixWorld.elements);
+      const threshold = model => model.house.localToWorld(new THREE.Vector3(.1, .025, .45)).toArray();
+      assert.deepEqual(threshold(current), threshold(old));
+      assert.deepEqual(new THREE.Box3().setFromObject(current.house), new THREE.Box3().setFromObject(old.house),
+        'normalization preserves the actual envelope, not merely the scale number');
+      assert.deepEqual(new THREE.Box3().setFromObject(current.fence), new THREE.Box3().setFromObject(old.fence));
+      assert.deepEqual(current.pad.matrixWorld.elements, old.pad.matrixWorld.elements);
+      assert.equal(current.pad.getObjectByName('authoritative-treat-pad').geometry.parameters.radius, .30);
+      assert.equal(current.house.scale.x, id === 'treat-4-2' ? .552 : .60);
+      current.setVisualState({ stage: 3 }); current.celebrate(); current.update(.1);
+      assert.equal(current.celebration.visible, false, 'completion must not introduce fireworks');
+      assert.ok(current.lamps.every(lamp => lamp.material.emissiveIntensity > 0));
+      assert.ok(current.window.material.emissiveIntensity > 0);
+      assert.ok(old.lamps.every(lamp => lamp.material.emissiveIntensity === 0));
+      assert.equal(old.window.material.emissiveIntensity, 0, 'theme instances have independent state');
+    } finally { models.forEach(model => disposeArtObject(model.group)); }
+  }
+  assert.equal(JSON.stringify(garden), before, 'constructing and completing level 5 cannot mutate level 4 settings');
+});
+
+test('sleep-cap watcher preserves the garden fan and binoculars inside the former visual envelope', () => {
+  const watchers = [4, 5].map(themeLevel => createWatcherModel({ themeLevel,
+    fanRadius: 2.2, fanAngleRad: 25 * Math.PI / 180, appearance: { modelScale: .65 } }));
+  const [old, current] = watchers;
+  try {
+    assert.equal(current.figure.name, 'binocular-sleepy-cat');
+    assert.ok(current.body.getObjectByName('watcher-cushion-pedestal'));
+    assert.ok(current.figure.getObjectByName('watcher-starry-sleep-cap'));
+    assert.deepEqual(current.fan.geometry.attributes.position.array, old.fan.geometry.attributes.position.array);
+    assert.deepEqual(current.bell.matrixWorld.elements, old.bell.matrixWorld.elements);
+    for (const axis of ['x', 'z']) {
+      assert.ok(current.bodyBounds.min[axis] >= old.bodyBounds.min[axis] - 1e-6);
+      assert.ok(current.bodyBounds.max[axis] <= old.bodyBounds.max[axis] + 1e-6);
+    }
+    assert.ok(current.bodyBounds.min.y >= 0);
+    assert.ok(current.bodyBounds.max.y <= old.bodyBounds.max.y);
+    current.setVisualState({ detected: true }); current.update(.12);
+    assert.notEqual(current.bell.rotation.z, 0);
+    assert.equal(old.bell.rotation.z, 0, 'alert state stays per watcher');
+    current.setVisualState({ detected: false });
+    assert.equal(current.bell.rotation.z, 0);
+    assert.equal(current.figure.position.y, 0);
+  } finally { watchers.forEach(model => disposeArtObject(model.group)); }
 });

@@ -152,5 +152,6 @@ def evaluate(level, state, elapsed_s, position=None, observation=None, *, observ
         events.extend(apply_capture(level, state, observation))
     state.outcome, state.reason = terminal_result(level, state, position)
     if state.outcome:
+        state.interactions['held_items'].clear()  # 쓰지 않은 아이템은 회차와 함께 사라진다
         events.append(Event(state.outcome, state.hp, reason=state.reason))
     return events

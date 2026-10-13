@@ -105,7 +105,7 @@ export default function ArtPreview() {
         <button type="button" onClick={() => { setCollected([]); setExitEnabled(false); setFrozen(false); setArtStages({}); setArtDetected({}); setItemCollected({}); setIceSample(false); setCloakSample(false); setArtRound(value => value + 1); stopGameSounds(); }}>표시 상태 초기화</button>
       </div>}
       <p className="art-studio__notice">오프라인 아트 미리보기<br />실제 게임·로봇에 연결하지 않습니다.</p>
-      <details><summary>공통 설정과 아트 배치</summary><p>실제 YAML과 PGM에서 생성한 스냅샷입니다. 레벨 2·3·4는 사탕과 트릿하우스를 모두 완료한 뒤 탈출합니다. 성공 여부는 게임 서버에서 판정합니다.</p><p>집·발판·파수꾼은 공통 설정의 art_zones, 아이템은 items에서 읽습니다. 발판의 rule_id가 서버 트릿 진행과 연결됩니다. FOV는 바닥 표시이며 실제 웹캠 렌즈 보정값이 아닙니다. 이 화면은 API 쓰기·실제 제어 없이 표시만 바꿉니다.</p>{current && <code>{current.source.level}</code>}</details>
+      <details><summary>공통 설정과 아트 배치</summary><p>실제 YAML과 PGM에서 생성한 스냅샷입니다. 레벨 2~5는 사탕과 트릿하우스를 모두 완료한 뒤 탈출합니다. 성공 여부는 게임 서버에서 판정합니다.</p><p>집·발판·파수꾼은 공통 설정의 art_zones, 아이템은 items에서 읽습니다. 발판의 rule_id가 서버 트릿 진행과 연결됩니다. FOV는 바닥 표시이며 실제 웹캠 렌즈 보정값이 아닙니다. 이 화면은 API 쓰기·실제 제어 없이 표시만 바꿉니다.</p>{current && <code>{current.source.level}</code>}</details>
     </aside>
     <section className="art-studio__stage" aria-label="아트 미리보기 화면">
       <header><span>THEME {String(theme).padStart(2, '0')}</span><h2>{LEVEL_THEMES[theme].name}</h2><p>{mode === 'map' ? `공통 지도 · 레벨 ${session?.lv ?? '—'} 설정` : '미연결 개체 · 독립 전시'}</p></header>

@@ -62,6 +62,17 @@ function starGeometry(radius = 0.1) {
   return new THREE.ExtrudeGeometry(shape, { depth: 0.025, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2, steps: 1 });
 }
 
+function moonGeometry(radius = .11) {
+  const shape = new THREE.Shape();
+  shape.absarc(0, 0, radius, Math.PI * .28, Math.PI * 1.72, false);
+  shape.quadraticCurveTo(radius * .24, -radius * .44, radius * .22, 0);
+  shape.quadraticCurveTo(radius * .24, radius * .44,
+    Math.cos(Math.PI * .28) * radius, Math.sin(Math.PI * .28) * radius);
+  shape.closePath();
+  return new THREE.ExtrudeGeometry(shape, { depth: .016, bevelEnabled: true,
+    bevelSize: .006, bevelThickness: .006, bevelSegments: 2, steps: 1 });
+}
+
 function ring(parent, color, radius, width, y, opacity = 1) {
   const mesh = new THREE.Mesh(new THREE.RingGeometry(radius - width, radius, 48),
     new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, side: THREE.DoubleSide, depthWrite: false }));
@@ -145,6 +156,19 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
     const stem = k.cylinder(house, wall, [0, 0.45, 0], .48, .86);
     stem.scale.z *= .82; stem.name = 'mushroom-house-soft-stem';
   } else k.box(house, wall, [0, 0.45, 0], [1.0, 0.86, 0.78]);
+  if (themeLevel === 5) {
+    const cushions = new THREE.Group(); cushions.name = 'fortress-cream-cushion-walls'; house.add(cushions);
+    for (let row = 0; row < 3; row++) {
+      const y = .17 + row * .255;
+      for (const side of [-1, 1]) for (let col = 0; col < 3; col++) {
+        k.box(cushions, row % 2 ? wall : ivory,
+          [side * .47, y, -.26 + col * .26], [.12, .235, .245]);
+        k.box(cushions, trim, [side * .534, y - .07, -.26 + col * .26], [.006, .01, .15]);
+      }
+      for (let col = 0; col < 4; col++) k.box(cushions, row % 2 ? ivory : wall,
+        [-.36 + col * .24, y, -.38], [.23, .235, .095]);
+    }
+  }
   if (themeLevel === 2) {
     const stone = k.material(0xb6a2c9), paleStone = k.material(0xc9b9d6);
     for (let row = 0; row < 4; row++) {
@@ -190,6 +214,22 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
         sprig.rotation.z = side * (.4 + i * .15);
       }
     }
+  } else if (themeLevel === 5) {
+    // The blanket skin is authored to the mushroom roof's local envelope:
+    // X ±.65, Z ±.53, top 1.18. It does not rescale the house, pad or threshold.
+    const quilt = new THREE.Group(); quilt.name = 'fortress-low-quilt-roof'; house.add(quilt);
+    k.ball(quilt, roof, [0, .94, 0], [.65, .24, .53]);
+    const edge = k.material(0x707b9d), seam = k.material(0x929bb4);
+    k.ball(quilt, edge, [0, .866, 0], [.632, .037, .515]);
+    for (let row = 0; row < 3; row++) for (let col = 0; col < 5; col++) {
+      const x = (col - 2) * .222, z = (row - 1) * .264;
+      const rise = Math.sqrt(Math.max(0, 1 - (x / .65) ** 2 - (z / .53) ** 2));
+      const cushion = k.ball(quilt, (col + row) % 4 === 0 ? k.material(0x44537d) : roof,
+        [x, .925 + rise * .16, z], [.137, .083, .162]);
+      cushion.rotation.z = -x * .18;
+      for (let stitch = 0; stitch < 3; stitch++) k.box(quilt, seam,
+        [x - .075 + stitch * .075, .974 + rise * .16, z + .092], [.027, .008, .012]);
+    }
   } else {
     for (let row = 0; row < 4; row++) for (let col = 0; col < 6; col++) {
       const x = (col - 2.5) * 0.205, z = (row - 1.5) * 0.23;
@@ -233,8 +273,18 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
       }
     }
   } else if (themeLevel === 5) {
-    const gold = k.material(p.accent), star = starGeometry(0.11);
-    for (const x of [-0.32, 0.29]) k.mesh(house, star, gold, [x, 1.035, 0.47]);
+    const gold = k.material(p.accent), star = starGeometry(.078);
+    const motifs = new THREE.Group(); motifs.name = 'fortress-star-moon-embroidery'; house.add(motifs);
+    k.mesh(motifs, star, gold, [-.32, 1.00, .447]);
+    k.mesh(motifs, star, gold, [.35, 1.015, .399]);
+    const moon = k.mesh(motifs, moonGeometry(.082), gold, [-.17, 1.109, .23]);
+    moon.rotation.x = -.55;
+    const ghost = new THREE.Group(); ghost.name = 'fortress-little-ghost-badge'; house.add(ghost);
+    k.ball(ghost, ivory, [.09, .953, .49], [.069, .075, .018]);
+    for (const side of [-1, 1]) {
+      k.ball(ghost, ivory, [.09 + side * .044, .905, .49], [.032, .025, .017]);
+      k.ball(ghost, trim, [.09 + side * .024, .96, .51], [.007, .012, .006]);
+    }
   } else if (themeLevel === 2) {
     k.ball(house, ivory, [0, 1.01, 0.42], [0.15, 0.15, 0.06]);
     face(k, house, 1.025, 0.48, 0.58, true);
@@ -302,9 +352,8 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   let celebrationTime = 0;
   const resetCelebration = () => { celebration.visible = false; celebrationTime = 0; };
   const celebrate = () => {
-    // Garden completion uses the existing once-only fanfare/window/lamps;
-    // no extra fireworks or rewards are introduced for this level.
-    if (themeLevel === 4) return;
+    // Garden/fortress completion uses the once-only fanfare/window/lamps.
+    if (appearance.celebration === false || [4, 5].includes(themeLevel)) return;
     celebrationTime = 0; celebration.visible = true; sparkleMaterial.opacity = 1;
     for (const sparkle of sparkles) sparkle.position.set(0, 1.38, 0);
   };
@@ -344,11 +393,20 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   body.scale.setScalar(modelScale); group.add(body);
   const figure = new THREE.Group();
   figure.name = themeLevel === 2 ? 'binocular-crow' : themeLevel === 3 ? 'binocular-spider'
-    : themeLevel === 4 ? 'binocular-fluffy-cat' : 'binocular-watcher';
+    : themeLevel === 4 ? 'binocular-fluffy-cat' : themeLevel === 5 ? 'binocular-sleepy-cat' : 'binocular-watcher';
   body.add(figure);
   const ivory = k.material(0xf1e5d3), roof = k.material(p.roof), dark = k.material(0x272839), gold = k.material(0xc8a060);
-  k.cylinder(body, k.material(p.trim), [0, 0.25, 0], 0.22, 0.48);
-  for (const y of [0.06, 0.45]) k.cylinder(body, ivory, [0, y, 0], 0.28, 0.1);
+  if (themeLevel === 5) {
+    const pedestal = new THREE.Group(); pedestal.name = 'watcher-cushion-pedestal'; body.add(pedestal);
+    for (let row = 0; row < 3; row++) {
+      k.box(pedestal, row === 1 ? roof : ivory, [0, .085 + row * .17, 0], [.48, .16, .48]);
+      for (let stitch = 0; stitch < 4; stitch++) k.box(pedestal, k.material(p.trim),
+        [-.15 + stitch * .10, .085 + row * .17, .241], [.04, .008, .007]);
+    }
+  } else {
+    k.cylinder(body, k.material(p.trim), [0, 0.25, 0], 0.22, 0.48);
+    for (const y of [0.06, 0.45]) k.cylinder(body, ivory, [0, y, 0], 0.28, 0.1);
+  }
   if (themeLevel === 3) {
     const yarn = k.material(0x59968c), winding = new THREE.TorusGeometry(0.219, 0.009, 5, 24);
     const spool = new THREE.Group(); spool.name = 'watcher-teal-thread-spool'; body.add(spool);
@@ -419,7 +477,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     k.ball(bell, gold, [0, -0.045, 0], [0.061, 0.065, 0.061]);
     k.cylinder(bell, gold, [0, -0.093, 0], 0.073, 0.02);
     k.ball(bell, dark, [0, -0.114, 0], [0.022, 0.022, 0.022]);
-  } else if (themeLevel === 4) {
+  } else if (themeLevel === 4 || themeLevel === 5) {
     const fur = k.material(0xf2e5d4), softWhite = k.material(0xfff2df);
     const pink = k.material(0xe5aeb5), olive = k.material(0x67754b);
     k.ball(figure, fur, [0, .69, -.045], [.21, .22, .19]);
@@ -444,22 +502,32 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     }
     k.ball(figure, pink, [0, .855, .259], [.025, .018, .017]);
     softThread(k, figure, fur, [[-.12, .59, -.11], [-.27, .56, -.16], [-.29, .70, -.14], [-.24, .75, -.11]], .040);
-    k.cylinder(figure, olive, [0, 1.065, .015], .265, .039);
+    const cap = new THREE.Group(); cap.name = themeLevel === 5 ? 'watcher-starry-sleep-cap' : 'watcher-olive-witch-hat';
+    figure.add(cap);
+    const capMaterial = themeLevel === 5 ? roof : olive;
+    k.cylinder(cap, themeLevel === 5 ? ivory : olive, [0, 1.065, .015], themeLevel === 5 ? .235 : .265, .039);
     const hatGeometry = new THREE.ConeGeometry(.17, .30, 20, 6);
     const hatVertices = hatGeometry.attributes.position;
     for (let i = 0; i < hatVertices.count; i++) {
       const t = (hatVertices.getY(i) + .15) / .30;
-      hatVertices.setX(i, hatVertices.getX(i) - .12 * t * t);
+      hatVertices.setX(i, hatVertices.getX(i) - (themeLevel === 5 ? .23 : .12) * t * t);
+      if (themeLevel === 5) hatVertices.setY(i, hatVertices.getY(i) - .07 * t * t);
     }
     hatGeometry.computeVertexNormals();
-    k.mesh(figure, hatGeometry, olive, [0, 1.22, .015]);
-    k.mesh(figure, starGeometry(.047), gold, [-.025, 1.18, .145]);
-    const bark = k.material(0x9b855b);
-    for (let i = 0; i < 9; i++) {
-      const a = i * Math.PI * 2 / 9;
-      softThread(k, body, bark, [[Math.cos(a) * .219, .09, Math.sin(a) * .219],
-        [Math.cos(a + .05) * .223, .26, Math.sin(a + .05) * .223],
-        [Math.cos(a) * .219, .40, Math.sin(a) * .219]], .010);
+    k.mesh(cap, hatGeometry, capMaterial, [0, 1.22, .015]);
+    const capStar = starGeometry(.047);
+    k.mesh(cap, capStar, gold, [-.025, 1.18, .145]);
+    if (themeLevel === 5) {
+      k.ball(cap, ivory, [-.235, 1.285, .015], [.04, .044, .04]);
+      k.mesh(cap, capStar, gold, [-.13, 1.25, .09], [.65, .65, .65]);
+    } else {
+      const bark = k.material(0x9b855b);
+      for (let i = 0; i < 9; i++) {
+        const a = i * Math.PI * 2 / 9;
+        softThread(k, body, bark, [[Math.cos(a) * .219, .09, Math.sin(a) * .219],
+          [Math.cos(a + .05) * .223, .26, Math.sin(a + .05) * .223],
+          [Math.cos(a) * .219, .40, Math.sin(a) * .219]], .010);
+      }
     }
     softThread(k, body, gold, [[.22, .50, .015], [.33, .69, .015], [.39, .70, .03]], .014);
     bell = new THREE.Group(); bell.name = 'watcher-little-bell';
@@ -476,7 +544,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     hat.rotation.z = -0.15;
     k.mesh(figure, starGeometry(0.055), gold, [0.035, 1.075, 0.15]);
   }
-  const binocularY = themeLevel === 2 ? 0.81 : themeLevel === 3 ? 0.68 : themeLevel === 4 ? .73 : 0.61;
+  const binocularY = themeLevel === 2 ? 0.81 : themeLevel === 3 ? 0.68 : [4, 5].includes(themeLevel) ? .73 : 0.61;
   k.box(figure, gold, [0, binocularY, 0.30], [0.15, 0.035, 0.07]);
   for (const side of [-1, 1]) {
     const barrel = k.cylinder(figure, gold, [side * 0.09, binocularY, 0.31], 0.075, 0.17);
@@ -518,7 +586,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     // Discrete reactions consume only server/mock detection state; no position test.
     if (bell) bell.rotation.z = detected ? -0.28 : 0;
     if (alertWing) alertWing.rotation.z = detected ? 0.82 : 0.40;
-    if (themeLevel === 3 || themeLevel === 4) {
+    if ([3, 4, 5].includes(themeLevel)) {
       figure.position.y = detected ? 0.035 : 0;
       figure.rotation.x = detected ? -0.075 : 0;
     }
@@ -526,7 +594,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     group.userData.detected = Boolean(detected);
   };
   const update = (deltaSeconds = 0) => {
-    if (![3, 4].includes(themeLevel) || !group.userData.detected || !group.visible) return;
+    if (![3, 4, 5].includes(themeLevel) || !group.userData.detected || !group.visible) return;
     alertTime += Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
     bell.rotation.z = Math.sin(alertTime * 12) * 0.28;
     figure.position.y = 0.035 + Math.sin(alertTime * 7) * 0.012;

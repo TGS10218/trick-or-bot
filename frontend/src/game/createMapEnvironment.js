@@ -205,8 +205,11 @@ export function createMapEnvironment(map, theme) {
         for (let course = 0; course < 2; course++) add('soft', course ? 'trim' : 'wall',
           px, h * (0.3 + course * 0.47), pz, sx * 0.99, h * 0.52, sz * 0.99);
       } else if (theme.style === 'fortress') {
-        add('soft', (i + rect.row + rect.col) % 3 ? 'cloth' : 'trim',
-          px, h * 0.55, pz, sx * 0.99, h * 1.1, sz * 0.99);
+        // Stacked, softly bowed pillow courses fit wholly inside the existing
+        // occupied strip. No cloth flap extends over a walkable PGM cell.
+        for (let course = 0; course < 2; course++) add('soft',
+          (i + rect.row + rect.col + course) % 3 ? 'cloth' : 'trim',
+          px, h * (.28 + course * .49), pz, sx * .99, h * .54, sz * .99);
       } else {
         for (let course = 0; course < 2; course++) add('soft', course && theme.style === 'cemetery' ? 'trim' : 'wall',
           px, h * (0.3 + course * 0.47), pz, sx * 0.99, h * 0.52, sz * 0.99);
@@ -377,13 +380,27 @@ function makeFortress(part, index) {
     }
   }
   if (index % 3 === 0) {
-    part('ball', 'trim', 0, 1.03, 0, 0.67, 0.45, 0.66);
-    part('ring', 'secondary', 0, 1.08, 0.26, 0.41, 0.35, 0.18);
+    // A rolled blanket has a visible spiral and a cloth tie, not a stone cap.
+    part('pole', 'trim', 0, .82, 0, .67, .69, .66);
+    part('ball', 'trim', 0, 1.13, 0, .67, .22, .66);
+    for (const size of [.49, .29, .11]) part('ring', 'secondary', 0, 1.24, 0,
+      size, size, .065, Math.PI / 2);
+    part('ring', 'cloth', 0, .88, 0, .68, .68, .13, Math.PI / 2);
   } else if (index % 3 === 1) {
     part('star', 'accent', 0, 0.76, 0.43, 0.48, 0.48, 0.11, 0, 0, 0.17);
-  } else {
+  } else if (index % 2) {
     // A crescent with a cloth-colored inset, both inside the same padded block.
     part('ball', 'accent', 0, 0.72, 0.43, 0.44, 0.44, 0.04);
     part('ball', 'cloth', 0.095, 0.8, 0.454, 0.34, 0.36, 0.04);
+  } else {
+    // Ghost embroidered on a short blanket banner; the entire cloth and face
+    // stay within the same occupied-only unit footprint as the cushions.
+    part('soft', 'cloth', 0, .49, .426, .45, .66, .045);
+    part('flag', 'accent', 0, .14, .429, .43, .18, .07);
+    part('ball', 'trim', 0, .54, .459, .25, .30, .028);
+    for (const sign of [-1, 1]) {
+      part('ball', 'trim', sign * .082, .42, .459, .11, .09, .028);
+      part('ball', 'ink', sign * .045, .57, .475, .03, .043, .015);
+    }
   }
 }

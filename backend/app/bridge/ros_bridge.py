@@ -304,10 +304,11 @@ class RosBridge(Bridge):
             # Old installed interfaces are explicitly unlinked until rebuilt.
             "interactions_linked": all(hasattr(msg, key) for key in
                                        ('treat_zone_ids', 'treat_elapsed_ms', 'collected_item_ids',
-                                        'boo_frozen', 'freeze_remaining_s', 'pumpkin_cloaked',
-                                        'cloak_remaining_s', 'cloak_blocks_webcams')),
+                                        'held_item_ids', 'boo_frozen', 'freeze_remaining_s',
+                                        'pumpkin_cloaked', 'cloak_remaining_s', 'cloak_blocks_webcams')),
             "treat_ms": dict(zip(getattr(msg, 'treat_zone_ids', []), getattr(msg, 'treat_elapsed_ms', []))),
             "collected_items": list(getattr(msg, 'collected_item_ids', [])),
+            "held_items": list(getattr(msg, 'held_item_ids', [])),
             "freeze_remaining_s": float(getattr(msg, 'freeze_remaining_s', 0.0)),
             "boo_frozen": bool(getattr(msg, 'boo_frozen', False)),
             "pumpkin_cloaked": cloaked,
@@ -368,8 +369,12 @@ class RosBridge(Bridge):
     async def request_reset(self, round_id: str) -> tuple[bool, str]:
         return await self._game_command(GameCommand.Request.RESET, 0, round_id)
 
+    async def request_use_item(self, round_id: str) -> tuple[bool, str]:
+        return await self._game_command(GameCommand.Request.USE_ITEM, 0, round_id)
+
     async def _game_command(self, command: int, level: int, round_id: str) -> tuple[bool, str]:
-        name = {GameCommand.Request.START: "START", GameCommand.Request.RESET: "RESET"}.get(command, str(command))
+        name = {GameCommand.Request.START: "START", GameCommand.Request.RESET: "RESET",
+                GameCommand.Request.USE_ITEM: "USE_ITEM"}.get(command, str(command))
         if not self._game_cmd.service_is_ready():
             return False, "게임 관리자(game_manager)에 연결되지 않았습니다"
         req = GameCommand.Request(command=command, level=level, round_id=round_id)

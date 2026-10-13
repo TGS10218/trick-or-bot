@@ -47,7 +47,12 @@ ros2_ws/src/tob_game/config/levels/level3.yaml이다.
 layout.items[].pickup_radius_m: 0.30
 layout.items[].effect: {kind: freeze, duration_s: 10.0}
 유효한 펌킨 지도 위치와 중심의 평면 거리가 0.30m 이하이면 회차당 한 번 획득한다.
-10초 동안 게임 타이머 차감과 부우의 이동/회전/행동 타이머를 멈춘다.
+획득하면 바로 효과가 시작되지 않고 보유(held) 상태가 된다. 플레이어가 숫자 1 키를
+눌러 사용하면(GameCommand USE_ITEM) 그 순간부터 10초 동안 게임 타이머 차감과
+부우의 이동/회전/행동 타이머를 멈춘다.
+- 사용 요청은 RUNNING이고 보유한 아이템이 있고 효과가 진행 중이 아닐 때만 수락한다.
+  효과 중, 일시정지, 관전 화면, 종료 후의 1 키는 조용히 무시한다.
+- 쓰지 않은 채 클리어하거나 실패하면 보유한 아이템은 사라진다.
 게임 상태는 RUNNING이며 펌킨 이동, 트릿 진행, 사탕/탈출, 기존 캡처 판정은 계속된다.
 효과 시계는 게임 카운트다운과 분리하며 사용자 PAUSED에서는 함께 멈춘다.
 RESUME은 남은 효과 시간부터 이어간다. 종료/재시작 때 효과와 획득 상태를 정리한다.
@@ -65,10 +70,12 @@ WS /ws/game:
 - 기존 tz/tzs 완료 이벤트와 스냅샷은 호환 유지하며 공통 트릿 진행으로부터 생성한다.
 - st.round: 회차 ID. st.frozen + st.el: 서버에서 멈춘 카운트다운 표시.
 - interactions: round, status, tracking, treat[{id,elapsed_ms,stage,completed}],
-  webcams[{id,detected,target,source}], items[{id,collected}],
+  webcams[{id,detected,target,source}], items[{id,collected,held}],
   effects:{freeze_remaining_s,boo_frozen}.
+- 클라이언트 → 서버 {t:'use'}: 보유한 모래시계 사용 요청 (숫자 1 키). 판정은 서버가 한다.
 GameState.msg 추가 필드:
-treat_zone_ids, treat_elapsed_ms, collected_item_ids, boo_frozen, freeze_remaining_s.
+treat_zone_ids, treat_elapsed_ms, collected_item_ids, held_item_ids, boo_frozen, freeze_remaining_s.
+GameCommand.srv: USE_ITEM=4 추가.
 기존 서버의 treat_total/completed_treat_ids 및 사탕+트릿 탈출 판정도 함께 유지한다.
 구형 생성 메시지를 받는 브리지는 status:unlinked로 처리하며 트릿 진행을 추정하지 않는다.
 실행 환경에는 메시지와 관련 노드를 함께 재빌드하고 프로세스를 다시 시작해야 한다.

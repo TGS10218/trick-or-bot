@@ -53,18 +53,81 @@ def test_effect_clocks_run_independently_and_both_expiry_orders(first):
     if first == 'cloak':
         interaction_rules.advance(layout, state, 0, (2, 0))
         interaction_rules.advance(layout, state, 1, (0, 0))
+        interaction_rules.use_item(layout, state, 1)
         interaction_rules.advance(layout, state, 5, None)
         assert state['cloak_remaining_s'] == 0 and state['freeze_remaining_s'] == 6
         interaction_rules.advance(layout, state, 11, None)
         assert interaction_rules.timer_elapsed(state) == 1
     else:
         interaction_rules.advance(layout, state, 0, (0, 0))
+        interaction_rules.use_item(layout, state, 0)
         interaction_rules.advance(layout, state, 8, (2, 0))
         interaction_rules.advance(layout, state, 10, None)
         assert state['freeze_remaining_s'] == 0 and state['cloak_remaining_s'] == 3
         interaction_rules.advance(layout, state, 13, None)
         assert interaction_rules.timer_elapsed(state) == 3
     assert state['freeze_remaining_s'] == state['cloak_remaining_s'] == 0
+
+
+def test_manual_hourglass_does_not_queue_cloak_extend_it_or_lose_dwell_between_ticks():
+    layout = config_fixture()['_common_level']['layout']
+    state = interaction_rules.new_state()
+    interaction_rules.advance(layout, state, 0, (0, 0))
+    interaction_rules.advance(layout, state, 0, (2, 0))
+    assert state['held_items'] == ['test-freeze']
+    assert state['cloak_remaining_s'] == 5 and state['freeze_remaining_s'] == 0
+    pad = tuple(layout['treat_zones'][0]['position'].values())
+    interaction_rules.advance(layout, state, 1, pad)
+    assert interaction_rules.use_item(layout, state, 1.25) == 'test-freeze'
+    assert state['cloak_remaining_s'] == 3.75  # Active time before the command counts.
+    assert state['inside'] == {'t1'}
+    interaction_rules.advance(layout, state, 2, pad)
+    assert state['treat_ms']['t1'] == 1000  # Command did not truncate the .25s interval.
+    assert state['cloak_remaining_s'] == 3 and state['freeze_remaining_s'] == 9.25
+    assert interaction_rules.timer_elapsed(state) == 1.25
+    interaction_rules.advance(layout, state, 5, pad)
+    assert state['cloak_remaining_s'] == 0 and state['freeze_remaining_s'] == 6.25
+    assert state['treat_ms']['t1'] == 4000
+
+
+def test_use_item_cannot_turn_a_cloak_or_unknown_inventory_id_into_a_freeze():
+    layout = config_fixture()['_common_level']['layout']
+    state = interaction_rules.new_state()
+    state['held_items'] = ['test-cloak', 'unknown']
+    assert not interaction_rules.can_use_item(state, layout)
+    assert interaction_rules.use_item(layout, state, 1) is None
+    assert state['freeze_remaining_s'] == state['cloak_remaining_s'] == 0
+    interaction_rules.advance(layout, state, 1, (0, 0))
+    assert interaction_rules.can_use_item(state, layout)
+    assert interaction_rules.use_item(layout, state, 1) == 'test-freeze'
+    assert state['held_items'] == ['test-cloak', 'unknown']
+
+
+def test_mock_manual_use_expires_cloak_and_requires_new_webcam_reports(monkeypatch):
+    from backend.app import game as game_module
+    timeline = {'now': 100.}
+    monkeypatch.setattr(game_module.time, 'time', lambda: timeline['now'])
+    cloaked = []
+    bridge = SimpleNamespace(remote_game=False, reset_pumpkin=lambda: None,
+                             set_pumpkin_cloaked=cloaked.append, boo_state=lambda _: None)
+    game = Game(config_fixture(), bridge)
+    game.state, game.round_id, game.t0 = 'run', 'use-after-cloak', 100.
+
+    async def run():
+        await game._check_interactions((0, 0), 0)
+        await game._check_interactions((2, 0), 0)
+        await game._check_interactions(None, 4.9)
+        await game.mock_webcam('webcam-2-1', True, {'x': 2., 'y': 0.})
+        assert not game.webcams['webcam-2-1']['detected']
+        timeline['now'] = 105.05
+        assert await game.use_item()
+        assert not cloaked[-1] and not game._cloak_active()
+        assert game._freeze_active() and game.interactions['freeze_remaining_s'] == 10
+        assert not game.webcams['webcam-2-1']['detected'] and game.hud['cc'] == 0
+        assert game._raw_webcams['webcam-2-1']['detected']
+        await game.mock_webcam('webcam-2-1', True, {'x': 2., 'y': 0.})
+        assert game.webcams['webcam-2-1']['detected'] and game.hud['cc'] == 1
+    asyncio.run(run())
 
 
 def test_cloak_pickup_breaks_capture_immediately_and_expiry_requires_new_observation():
@@ -97,6 +160,7 @@ def test_two_treats_remain_independent_during_both_effects_and_gate_requires_bot
     state = RoundState(hp=3)
     state.collected = [c['id'] for c in level['layout']['candies']]
     evaluate(level, state, 0, (0, 0))
+    interaction_rules.use_item(level['layout'], state.interactions, 0)
     evaluate(level, state, 0, (2, 0))
     evaluate(level, state, 0, (4, 0))
     evaluate(level, state, 4, (4, 0))
@@ -203,7 +267,7 @@ def test_operational_level4_has_two_independent_rules_preserves_confirmed_anchor
     levels = load_levels()
     three, four = [levels[n]['_common_level'] for n in (3, 4)]
     layout = four['layout']
-    assert four['rules'] == three['rules']
+    assert four['rules'] == levels[1]['_common_level']['rules']
     for key in ('candies', 'start_poses', 'exit_zone'):
         assert layout[key] == three['layout'][key]
     assert layout['art_zones']['webcam'] == three['layout']['art_zones']['webcam']

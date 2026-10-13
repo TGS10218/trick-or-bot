@@ -193,6 +193,58 @@ test('hourglass freezes the displayed timer from server elapsed without pausing 
   time(201); assert.equal(engine.remainingSec(), 229);
 });
 
+test('key 1 asks the server to use a held hourglass only while running, playing and not already frozen', t => {
+  const sockets = browserFixture(t);
+  globalThis.HTMLInputElement ??= class {};
+  globalThis.HTMLTextAreaElement ??= class {};
+  const { engine, receive } = fixture();
+  engine.connectGame();
+  const sent = [];
+  sockets[0].readyState = 1;
+  sockets[0].send = raw => sent.push(JSON.parse(raw));
+  const press = (code, extra = {}) => engine.onKeyDown({ code, repeat: false, target: {}, preventDefault() {}, ...extra });
+  const snapshot = (held, frozen = false) => receive({ t: 'interactions', status: 'authoritative', round: 'r',
+    items: [{ id: 'h', collected: held || frozen, held }], effects: { boo_frozen: frozen, freeze_remaining_s: frozen ? 7 : 0 } });
+  const uses = () => sent.filter(m => m.t === 'use').length;
+
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240, t0: 90 });
+  press('Digit1'); assert.equal(uses(), 0, 'nothing held yet');
+  snapshot(true);
+  press('Digit1'); assert.equal(uses(), 1);
+  press('Numpad1'); assert.equal(uses(), 2, 'numpad 1 works as well');
+  press('Digit1', { repeat: true }); assert.equal(uses(), 2, 'holding the key does not repeat');
+  press('Digit1', { ctrlKey: true }); assert.equal(uses(), 2, 'browser shortcuts are left alone');
+  press('KeyQ'); assert.equal(uses(), 2, 'Q is not the item key');
+  snapshot(true, true);
+  press('Digit1'); assert.equal(uses(), 2, 'ignored while the effect is running');
+  snapshot(true);
+  receive({ t: 'st', s: 'paused', round: 'r', dur: 240, t0: 90, el: 5 });
+  press('Digit1'); assert.equal(uses(), 2, 'ignored while paused');
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240, t0: 90 });
+  engine.spectator = true;
+  press('Digit1'); assert.equal(uses(), 2, 'spectators cannot use items');
+  engine.spectator = false;
+  receive({ t: 'st', s: 'over', round: 'r', dur: 240, t0: 90, el: 50 });
+  press('Digit1'); assert.equal(uses(), 2, 'ignored after the round ends');
+  receive({ t: 'st', s: 'run', round: 'r2', dur: 240, t0: 190 });
+  press('Digit1'); assert.equal(uses(), 3, 'works again when a held item is reported');
+  assert.equal(engine.mask, 0, 'the item key never moves the robot');
+});
+
+test('picking up an hourglass announces it once, but a reconnect snapshot stays silent', () => {
+  const { engine, receive } = fixture();
+  const snapshot = held => receive({ t: 'interactions', status: 'authoritative', round: 'r',
+    items: [{ id: 'h', collected: held, held }], effects: { boo_frozen: false, freeze_remaining_s: 0 } });
+  snapshot(true);  // first snapshot after (re)connecting: item was already held
+  assert.equal(engine.toast, null);
+  snapshot(false);
+  snapshot(true);
+  assert.match(engine.toast.text, /모래시계/);
+  const n = engine.toast.n;
+  snapshot(true);
+  assert.equal(engine.toast.n, n, 'the same held state is not announced again');
+});
+
 test('interaction full snapshots preserve IDs, completed state and reconnect baseline without local decisions', () => {
   const { engine, receive } = fixture();
   const packet = { t: 'interactions', round: 'r', status: 'authoritative',

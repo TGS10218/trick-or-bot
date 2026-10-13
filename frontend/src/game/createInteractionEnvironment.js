@@ -88,7 +88,7 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
       const ruleId = treatRules.get(id), item = treatStates.get(ruleId) ?? treatStates.get(id);
       model.setVisualState({ stage: item?.stage ?? 0 });
       if (state?.round !== lastRound || !item?.stage) model.resetCelebration();
-      if (theme.id !== 4 && (completions.has(ruleId) || completions.has(id))) model.celebrate();
+      if (theme.interactions?.treat?.celebration !== false && (completions.has(ruleId) || completions.has(id))) model.celebrate();
     }
     for (const [id, model] of webcams) model.setVisualState({ detected: webcamStates.get(id)?.detected === true });
     for (const [id, model] of items) model.setVisualState({ visible: itemStates.get(id)?.collected !== true });

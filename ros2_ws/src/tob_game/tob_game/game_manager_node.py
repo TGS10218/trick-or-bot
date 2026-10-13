@@ -17,7 +17,7 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
 from rclpy.utilities import get_rmw_implementation_identifier
 from tob_game.capture_diagnostics import connection_report
-from tob_game.interactions import timer_elapsed
+from tob_game.interactions import can_use_item, timer_elapsed, use_item
 from tob_game.level_loader import config_path, LevelConfigError, load_requested_level
 from tob_game.round_logger import RoundLogger
 from tob_game.rules import break_capture, evaluate, exit_enabled, Observation, RoundState
@@ -488,7 +488,8 @@ class GameManagerNode(Node):
         candidate = None
         candidate_path = None
         previous_phase = self.phase
-        if command not in (request.START, request.PAUSE, request.RESUME, request.RESET):
+        if command not in (request.START, request.PAUSE, request.RESUME, request.RESET,
+                           request.USE_ITEM):
             error = f'지원하지 않는 명령입니다: {command}'
         elif command == request.START:
             if self.phase not in (GameState.READY, GameState.CLEARED, GameState.FAILED):
@@ -509,6 +510,12 @@ class GameManagerNode(Node):
             error = 'PAUSE는 RUNNING에서만 허용됩니다'
         elif command == request.RESUME and self.phase != GameState.PAUSED:
             error = 'RESUME은 PAUSED에서만 허용됩니다'
+        elif command == request.USE_ITEM and self.phase != GameState.RUNNING:
+            error = 'USE_ITEM은 RUNNING에서만 허용됩니다'
+        elif command == request.USE_ITEM and not self.round.interactions['held_items']:
+            error = '사용할 수 있는 아이템이 없습니다'
+        elif command == request.USE_ITEM and not can_use_item(self.round.interactions, self.level['layout']):
+            error = '이미 아이템 효과가 진행 중입니다'
         now, received = self._ros_ns(), self._steady_s()
         if not error and command in (request.START, request.RESUME):
             # 거절은 회차를 변경하지 않는다. 시계 불연속은 주기 콜백이 처리한다.
@@ -536,6 +543,15 @@ class GameManagerNode(Node):
                 self._last_game_ns = now
                 self._new_observations_only(now, preserve_hold=True)
                 self.phase = GameState.RUNNING
+            elif command == request.USE_ITEM:
+                # 효과는 사용한 순간부터 시작한다. 직전 주기부터 소급하지 않는다.
+                self._advance_time(now)
+                was_cloaked = self.round.interactions['cloak_remaining_s'] > 0
+                use_item(self.level['layout'], self.round.interactions, self.round.elapsed_s)
+                if was_cloaked and self.round.interactions['cloak_remaining_s'] <= 0:
+                    # A between-tick USE_ITEM can expire the independent cloak
+                    # clock, so impose the same fresh-observation boundary here.
+                    self._new_observations_only(now)
             else:
                 self.phase = GameState.READY
                 self.round_id = ''
@@ -550,7 +566,7 @@ class GameManagerNode(Node):
         response.round_id = self.round_id
         response.phase = self.phase
         name = {request.START: 'START', request.PAUSE: 'PAUSE', request.RESUME: 'RESUME',
-                request.RESET: 'RESET'}.get(command, str(command))
+                request.RESET: 'RESET', request.USE_ITEM: 'USE_ITEM'}.get(command, str(command))
         log = self.get_logger().warning if error else self.get_logger().info
         log(f'[게임 명령] {name} {"거절" if error else "수락"}: '
             f'request_round={request.round_id!r} current_round={self.round_id!r} '
@@ -688,6 +704,7 @@ class GameManagerNode(Node):
         msg.pumpkin_cloaked = (self.phase in (GameState.RUNNING, GameState.PAUSED)
                                and msg.cloak_remaining_s > 0)
         msg.cloak_blocks_webcams = self.round.interactions['cloak_blocks_webcams']
+        msg.held_item_ids = list(self.round.interactions['held_items'])
         msg.freeze_remaining_s = self.round.interactions['freeze_remaining_s']
         msg.boo_frozen = (self.phase in (GameState.RUNNING, GameState.PAUSED)
                           and msg.freeze_remaining_s > 0)

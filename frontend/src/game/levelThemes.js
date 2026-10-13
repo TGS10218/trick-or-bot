@@ -52,10 +52,12 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
     // Local model layout only; map anchors are read from layout.art_zones.
     interactions: Object.freeze({
       treat: { houseOffset: [.63, 0], houseYawRad: -Math.PI / 2, houseScale: .60,
+        celebration: ![4, 5].includes(theme.id),
         fence: { minX: -.36, maxX: .96, z: .40, height: .12 } },
-      // Garden house behind the left watcher, outside the wall. Model-local layout;
+      // Garden/fortress house behind the left watcher, outside the wall. Model-local layout;
       // its authoritative pad anchor/radius still comes from the session YAML.
-      treatById: theme.id === 4 ? {
+      // Each theme receives its own object/offset: editing a skin cannot mutate level 4.
+      treatById: [4, 5].includes(theme.id) ? {
         'treat-4-2': { houseOffset: [-1.30, -1.05], houseYawRad: Math.atan2(1.30, 1.05),
           houseScale: .552, fence: null }, // House only: previous .46 × 1.2; pad stays unscaled.
       } : {},
