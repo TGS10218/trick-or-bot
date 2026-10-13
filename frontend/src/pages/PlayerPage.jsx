@@ -550,7 +550,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
         <div>
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개{session?.treatZones?.length ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고` : '를 모아'} 부우를 피해 탈출하라!</p>
-          <p className="pr-small">W/S 전진·후진 · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
+          <p className="pr-small">{session?.mock ? 'W 전진 (MOCK: 후진 없음)' : 'W/S 전진·후진'} · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
           <div className="pr-countdown">
             {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
           </div>
