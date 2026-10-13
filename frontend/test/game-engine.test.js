@@ -38,6 +38,55 @@ test('server pause freezes elapsed time and resume continues from the supplied s
   assert.equal(engine.game.s, 'clear');
 });
 
+test('Boo animation waits for received HUD state and does not infer behavior from motion or detection', () => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  assert.equal(engine.hud.bs, 'patrol', 'the existing HUD default is preserved');
+  assert.equal(engine.snapshot().booState, null, 'the HUD default is not a received animation state');
+  receive({ t: 'p', b: [1, 2, 0] });
+  receive({ t: 'det', b: [0.5, 0.5, 0.2, 0.2] });
+  assert.equal(engine.snapshot().booState, null);
+
+  for (const [bs, state] of [['patrol', 1], ['suspect', 2], ['chase', 3], ['search', 4]]) {
+    receive({ t: 'hud', hp: 3, max: 3, bs, sg: 0.5, cc: 0 });
+    assert.equal(engine.snapshot().booState, state);
+    assert.equal(engine.snapshot().hud.bs, bs, 'HUD/audio keep the original server string');
+    receive({ t: 'p', b: [1, 2, 0] });
+    receive({ t: 'det', b: null });
+    assert.equal(engine.snapshot().booState, state, 'stopping or losing detection does not override behavior');
+  }
+
+  for (const bs of [null, undefined, 0, 3, '0', 'CHASE', 'return', {}, true]) {
+    receive({ t: 'hud', hp: 3, max: 3, bs, sg: 0, cc: 0 });
+    assert.equal(engine.snapshot().booState, null, `unsupported HUD state ${String(bs)} remains unknown`);
+    assert.deepEqual(engine.hud.bs, bs);
+  }
+});
+
+test('round reset clears old Boo input before its fresh HUD, then preserves it through st and pause updates', () => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  receive({ t: 'st', s: 'run', round: 'old', t0: 95, dur: 20 });
+  receive({ t: 'hud', bs: 'chase' });
+  assert.equal(engine.snapshot().booState, 3);
+
+  // The backend resets in this order; HUD is sent before the new st packet.
+  receive({ t: 'cds', ids: [] });
+  assert.equal(engine.snapshot().booState, null);
+  assert.equal(engine.hud.bs, 'chase', 'animation reset does not alter existing HUD semantics');
+  receive({ t: 'tzs', ids: [] });
+  receive({ t: 'gt', op: null, dw: null, need: 0 });
+  receive({ t: 'hud', bs: 'patrol' });
+  receive({ t: 'interactions', round: 'new', items: [], effects: {} });
+  receive({ t: 'st', s: 'run', round: 'new', t0: 100, dur: 20 });
+  assert.equal(engine.snapshot().booState, 1, 'new-round HUD is not discarded by its later st packet');
+  receive({ t: 'hud', bs: 'suspect' });
+  receive({ t: 'st', s: 'paused', round: 'new', t0: 100, dur: 20, el: 4 });
+  assert.equal(engine.snapshot().booState, 2, 'pause controls playback, not the reported behavior');
+  receive({ t: 'st', s: 'run', round: 'new', t0: 110, dur: 20 });
+  assert.equal(engine.snapshot().booState, 2);
+});
+
 test('candy totals, countdown and gate animation never create a local game result', () => {
   const { engine, time, receive } = fixture();
   engine.session = { candies: [{ id: 'server-candy' }] };
@@ -81,6 +130,32 @@ function browserFixture(t) {
   document.removeEventListener = () => {};
   return instances;
 }
+
+test('Boo input becomes unknown on disconnect and waits for the new socket HUD after reconnecting', t => {
+  const sockets = browserFixture(t), queued = [];
+  t.mock.method(globalThis, 'setTimeout', callback => { queued.push(callback); return queued.length; });
+  t.mock.method(globalThis, 'clearTimeout', () => {});
+  const { engine } = fixture();
+  engine.connectGame();
+  const first = sockets[0];
+  first.readyState = 1; first.onopen();
+  first.onmessage({ data: JSON.stringify({ t: 'hud', bs: 'search' }) });
+  assert.equal(engine.snapshot().booState, 4);
+  first.close();
+  assert.equal(engine.booState, null);
+  assert.equal(engine.snapshot().booState, null);
+  assert.equal(engine.hud.bs, 'search', 'the pre-existing HUD remains unchanged');
+
+  queued[0]();
+  const second = sockets[1];
+  second.readyState = 1; second.onopen();
+  assert.equal(engine.snapshot().booState, null);
+  first.onmessage({ data: JSON.stringify({ t: 'hud', bs: 'chase' }) });
+  assert.equal(engine.snapshot().booState, null, 'a stale socket cannot restore the old animation');
+  second.onmessage({ data: JSON.stringify({ t: 'hud', bs: 'suspect' }) });
+  assert.equal(engine.snapshot().booState, 2);
+  engine.destroy();
+});
 
 test('destroy cancels reconnects and already queued callbacks cannot create duplicate sockets or reset games', t => {
   const sockets = browserFixture(t), queued = new Map(), cancelled = [];

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import QuarterView from './QuarterView.jsx';
 import ArtPropPreview from './ArtPropPreview.jsx';
 import { LEVEL_THEMES } from './levelThemes.js';
+import { BOO_CLIP_BY_STATE } from './booAnimation.js';
 import { playSfx, playVoice, stopGameSounds, unlockAudio } from './audio.js';
 import './artPreview.css';
 
@@ -13,7 +14,7 @@ export default function ArtPreview() {
   const [theme, setTheme] = useState(LEVEL_THEMES[initialTheme] ? initialTheme : 1);
   const [snapshot, setSnapshot] = useState(null), [error, setError] = useState('');
   const [mode, setMode] = useState('map'), [camera, setCamera] = useState(['follow', 'topdown'].includes(params.get('camera')) ? params.get('camera') : 'overview');
-  const [viewpoint, setViewpoint] = useState(['exit', 'treat', 'treat2', 'webcam', 'webcam2', 'hourglass', 'cloak'].includes(params.get('view')) ? params.get('view') : 'start');
+  const [viewpoint, setViewpoint] = useState(['exit', 'treat', 'treat2', 'webcam', 'webcam2', 'hourglass', 'cloak', 'boo'].includes(params.get('view')) ? params.get('view') : 'start');
   const [collected, setCollected] = useState([]), [exitEnabled, setExitEnabled] = useState(false);
   const [frozen, setFrozen] = useState(false);
   const [artStages, setArtStages] = useState({}), [artDetected, setArtDetected] = useState({});
@@ -21,6 +22,11 @@ export default function ArtPreview() {
   const [iceSample, setIceSample] = useState(false);
   const [cloakSample, setCloakSample] = useState(false);
   const [markers, setMarkers] = useState(true);
+  const initialBooState = params.get('booState') ?? '0';
+  const [booStateSample, setBooStateSample] = useState(Object.hasOwn(BOO_CLIP_BY_STATE, initialBooState) ? initialBooState : initialBooState === 'missing' ? 'missing' : 'invalid');
+  const initialBooHeading = params.get('booHeading');
+  const [booHeading, setBooHeading] = useState(initialBooHeading !== null && Number.isFinite(Number(initialBooHeading)) ? Math.max(-180, Math.min(180, Number(initialBooHeading))) : null);
+  const [booVisible, setBooVisible] = useState(true);
   useEffect(() => () => stopGameSounds(), []);
   useEffect(() => {
     const controller = new AbortController();
@@ -30,8 +36,10 @@ export default function ArtPreview() {
       .catch(err => { if (err.name !== 'AbortError') setError(err.message); });
     return () => controller.abort();
   }, []);
+  const resetBooSample = () => { setBooStateSample('0'); setBooHeading(null); setBooVisible(true); };
   const selectTheme = id => {
     setTheme(id); setArtStages({}); setArtDetected({}); setItemCollected({}); setIceSample(false); setCloakSample(false); setArtRound(value => value + 1); setViewpoint('start'); stopGameSounds();
+    resetBooSample();
     const url = new URL(location.href); url.searchParams.set('theme', String(id)); history.replaceState(null, '', url);
   };
   const toggleCandy = id => setCollected(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
@@ -49,7 +57,11 @@ export default function ArtPreview() {
     : hourglass && viewpoint === 'hourglass' ? [hourglass.position.x, hourglass.position.y - .42, 0]
     : cloak && viewpoint === 'cloak' ? [cloak.position.x, cloak.position.y - .42, 0] : current?.pose;
   const focusedWebcam = viewpoint === 'webcam2' ? webcams[1] : viewpoint === 'webcam' ? webcam : null;
-  const cameraFocus = focusedWebcam ? [focusedWebcam.position.x, focusedWebcam.position.y] : undefined;
+  const cameraFocus = viewpoint === 'boo' && current?.boo ? current.boo.slice(0, 2)
+    : focusedWebcam ? [focusedWebcam.position.x, focusedWebcam.position.y] : undefined;
+  const booSamplePose = booVisible && current?.boo ? [current.boo[0], current.boo[1], booHeading === null ? current.boo[2] : booHeading * Math.PI / 180] : null;
+  const booState = booStateSample === 'missing' ? null : booStateSample === 'invalid' ? -1 : Number(booStateSample);
+  const displayedBooHeading = booHeading ?? Math.round((current?.boo?.[2] ?? 0) * 180 / Math.PI);
   const artZonePreview = {
     round: `preview-${theme}-${artRound}`, status: 'preview',
     treat: treatZones.map(zone => ({ id: zone.rule_id ?? zone.id, stage: artStages[zone.id] ?? 0, completed: artStages[zone.id] === 3 })),
@@ -83,7 +95,16 @@ export default function ArtPreview() {
       </div>
       {mode === 'map' && <div className="art-studio__controls">
         <label>카메라<select value={camera} onChange={event => setCamera(event.target.value)}><option value="overview">전체 맵 · 고정 시점</option><option value="follow">실제 플레이 시점</option><option value="topdown">위에서 보기 · 각도 검증</option></select></label>
-        {camera === 'follow' && <label>미리보기 위치<select value={viewpoint} onChange={event => setViewpoint(event.target.value)}><option value="start">시작 위치</option><option value="exit">탈출존 주변</option>{treatZones[0] && <option value="treat">오른쪽 트릿 발판</option>}{treatZones[1] && <option value="treat2">왼쪽 트릿 발판</option>}{webcam && <option value="webcam">왼쪽 웹캠 받침</option>}{webcams[1] && <option value="webcam2">오른쪽 웹캠 받침</option>}{hourglass && <option value="hourglass">모래시계</option>}{cloak && <option value="cloak">투명망토</option>}</select></label>}
+        {camera === 'follow' && <label>미리보기 위치<select value={viewpoint} onChange={event => setViewpoint(event.target.value)}><option value="start">시작 위치</option><option value="exit">탈출존 주변</option><option value="boo">부우</option>{treatZones[0] && <option value="treat">오른쪽 트릿 발판</option>}{treatZones[1] && <option value="treat2">왼쪽 트릿 발판</option>}{webcam && <option value="webcam">왼쪽 웹캠 받침</option>}{webcams[1] && <option value="webcam2">오른쪽 웹캠 받침</option>}{hourglass && <option value="hourglass">모래시계</option>}{cloak && <option value="cloak">투명망토</option>}</select></label>}
+        <fieldset><legend>부우 애니메이션 · 오프라인 수동 샘플</legend>
+          {Object.entries(BOO_CLIP_BY_STATE).map(([state, clip]) => <button key={state} type="button" aria-pressed={booStateSample === state} onClick={() => setBooStateSample(state)}>{state} · {clip}</button>)}
+          <button type="button" aria-pressed={booStateSample === 'missing'} onClick={() => setBooStateSample('missing')}>입력 없음 · IDLE</button>
+          <button type="button" aria-pressed={booStateSample === 'invalid'} onClick={() => setBooStateSample('invalid')}>잘못된 입력 · IDLE</button>
+          <label><input type="checkbox" checked={booVisible} onChange={event => setBooVisible(event.target.checked)} /> 부우 표시</label>
+          <label>샘플 방향 <input type="range" min="-180" max="180" step="15" style={{ width: '100px' }} value={displayedBooHeading} onChange={event => setBooHeading(Number(event.target.value))} aria-label="부우 샘플 방향" /> {displayedBooHeading}°</label>
+          <button type="button" onClick={() => setBooHeading(null)}>원래 방향</button>
+          <p>상태와 방향은 이 화면의 부우만 바꿉니다. 부우 시점에서는 카메라만 이동합니다.</p>
+        </fieldset>
         {(treat || webcam) && <>
           <label><input type="checkbox" checked={markers} onChange={event => setMarkers(event.target.checked)} /> 배치 좌표 마커</label>
           {treatZones.map(zone => <fieldset key={zone.id}><legend>{zone.rule_id ?? zone.id} 트릿 램프 · 수동 샘플</legend>{[0, 1, 2, 3].map(stage => <button key={stage} type="button" aria-pressed={(artStages[zone.id] ?? 0) === stage} onClick={() => selectArtStage(zone.id, stage)}>{stage} / 3</button>)}</fieldset>)}
@@ -102,7 +123,7 @@ export default function ArtPreview() {
         <label><input type="checkbox" checked={frozen} onChange={event => setFrozen(event.target.checked)} /> 장식 애니메이션 정지</label>
         <fieldset><legend>수집 상태 샘플</legend>{session?.candies.map(item => <label key={item.id}><input type="checkbox" checked={collected.includes(item.id)} onChange={() => toggleCandy(item.id)} />{item.id} 획득</label>)}</fieldset>
         <label><input type="checkbox" checked={exitEnabled} onChange={event => setExitEnabled(event.target.checked)} /> 서버 탈출 가능 상태 샘플</label>
-        <button type="button" onClick={() => { setCollected([]); setExitEnabled(false); setFrozen(false); setArtStages({}); setArtDetected({}); setItemCollected({}); setIceSample(false); setCloakSample(false); setArtRound(value => value + 1); stopGameSounds(); }}>표시 상태 초기화</button>
+        <button type="button" onClick={() => { setCollected([]); setExitEnabled(false); setFrozen(false); setArtStages({}); setArtDetected({}); setItemCollected({}); setIceSample(false); setCloakSample(false); resetBooSample(); setArtRound(value => value + 1); stopGameSounds(); }}>표시 상태 초기화</button>
       </div>}
       <p className="art-studio__notice">오프라인 아트 미리보기<br />실제 게임·로봇에 연결하지 않습니다.</p>
       <details><summary>공통 설정과 아트 배치</summary><p>실제 YAML과 PGM에서 생성한 스냅샷입니다. 레벨 2~5는 사탕과 트릿하우스를 모두 완료한 뒤 탈출합니다. 성공 여부는 게임 서버에서 판정합니다.</p><p>집·발판·파수꾼은 공통 설정의 art_zones, 아이템은 items에서 읽습니다. 발판의 rule_id가 서버 트릿 진행과 연결됩니다. FOV는 바닥 표시이며 실제 웹캠 렌즈 보정값이 아닙니다. 이 화면은 API 쓰기·실제 제어 없이 표시만 바꿉니다.</p>{current && <code>{current.source.level}</code>}</details>
@@ -110,7 +131,7 @@ export default function ArtPreview() {
     <section className="art-studio__stage" aria-label="아트 미리보기 화면">
       <header><span>THEME {String(theme).padStart(2, '0')}</span><h2>{LEVEL_THEMES[theme].name}</h2><p>{mode === 'map' ? `공통 지도 · 레벨 ${session?.lv ?? '—'} 설정` : '미연결 개체 · 독립 전시'}</p></header>
       {mode === 'map' ? <div className="art-studio__map">
-        {session && <QuarterView session={session} pose={previewPose} boo={current.boo} collected={collected}
+        {session && <QuarterView session={session} pose={previewPose} boo={booSamplePose} booState={booState} booRound={`preview-${theme}-${artRound}`} collected={collected}
           gate={{ op: exitEnabled ? 1 : null }} artZonePreview={artZonePreview} debugZones={markers}
           cameraFocus={cameraFocus} themeLevel={theme} cameraMode={camera} frozen={frozen} />}
         {!session && <p role={error ? 'alert' : 'status'}>{error || '공통 지도 불러오는 중…'}</p>}

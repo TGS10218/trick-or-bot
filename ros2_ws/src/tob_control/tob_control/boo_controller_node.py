@@ -4,7 +4,7 @@
 입력: /tob/target/observation(TargetObservation), /tob/game/state(GameState),
       /tob/boo/safety(SafetyState), /tob/game/event(GameEvent, HIT 확인용), <ns>/amcl_pose(AMCL 위치 확인용).
 출력: /tob/boo/state(BooState), Nav2 NavigateToPose 목표(노드 네임스페이스 기준),
-      <ns>/initialpose(PoseWithCovarianceStamped, auto_initial_pose가 참일 때만).
+      없음(초기 위치는 return_home_node가 알린다).
 [규칙]
 - detected와 map_valid가 모두 참이고, 허용한 출처이며, 만료되지 않은 관측만 추격에 쓴다.
 - 펌킨까지의 거리는 의심 시작 조건이 아니다(개발팀장 구두 지시 2026-10-11). 지도 어디에서든 유효한 관측이면
@@ -26,10 +26,9 @@
   ③ FSM(의심 게이지·마지막 관측·순찰 지점 번호)과 관측·목표 갱신 기록 초기화
   ④ 초기화 뒤에 새로 받은 안전 상태(필요하면)와 새 라운드의 게임 상태가 확인된 뒤에야 움직이고,
      초기화 전의 관측은 쓰지 않는다.
-- 초기 위치(개발팀장 요청 2026-10-11): auto_initial_pose가 참이면 시작할 때 initial_pose_xy_yaw를 AMCL에 알리고
-  (RViz의 2D Pose Estimate를 손으로 찍는 것과 같다), AMCL이 그 위치로 새 위치를 내놓을 때까지 이동하지 않는다.
-  단, 로봇이 도크 위에 있거나 언도킹 동작(후진·180° 회전) 중이면 알리지 않고 기다린다(initial_pose_wait_undock, dock_gate.py).
-  도크 위에서 알리면 방향이 180° 틀려 AMCL이 0.7 m 어긋난 위치를 믿고 Nav2 planner가 계획에 계속 실패한다(2026-10-13 실측 bag_real44_261013_173808).
+- 시작 준비(2026-10-13 재설계): 이 노드는 초기 위치를 알리지 않는다. return_home_node가 TurtleBot4 표준 순서(도크 위에서 도크 자리를 알림 →
+  언도킹 → AMCL 위치 검증)로 위치를 잡고 <ns>/start_ready(Bool)를 참으로 내면 그때부터 움직인다(wait_start_ready가 참일 때).
+  이유: 이전에는 이 노드가 도크 위에서 "언도킹 뒤 자리"를 알려, 언도킹의 제자리 180° 회전 뒤 AMCL 방향이 180° 틀렸다(트러블슈팅 사례).
 - 잡힘(피격): Boo는 하트를 깎는 메시지를 보내지 않는다. 판정은 게임 관리 노드가 관측만 보고 한다
   (거리 capture.distance_m 이하 + 감지 유지 capture.hold_s → HIT, 이후 쿨다운). Boo는 그 조건을 채우는 자리에 서서
   펌킨이 계속 보이게 하고, 같은 규칙을 Boo 쪽에서도 세어(capture_monitor.py) 조건이 충족됐는데 HIT가 안 오면 로그로 알린다.
@@ -53,15 +52,13 @@ from typing import Optional, Tuple
 
 import rclpy
 from geometry_msgs.msg import PointStamped, PoseStamped, PoseWithCovarianceStamped
-from irobot_create_msgs.msg import DockStatus
-from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy, qos_profile_sensor_data
+from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
+from std_msgs.msg import Bool
 from tob_interfaces.msg import BooState, GameEvent, GameState, SafetyState, TargetObservation
 
 from tob_control.boo_fsm import Behavior, BooFsm, CmdKind, FsmConfig, Point
 from tob_control.capture_monitor import CaptureMonitor, load_capture_rule
-from tob_control.dock_gate import UndockGate
 from tob_control.nav2_client import GestureClient, Nav2Client, Nav2State
 
 STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
@@ -176,21 +173,10 @@ class BooControllerNode(Node):
         self._boo_xy: Optional[Point] = None         # /tob/boo/pose의 Boo 위치(TF 기준이라 계속 갱신된다. 게임 규칙의 거리 계산과 같은 출처)
         self._boo_xy_rx = None
 
-        # --- 초기 위치 자동 지정 ---
-        self._auto_pose = p('auto_initial_pose').value
-        pose = list(p('initial_pose_xy_yaw').value)
-        self._pose_req = (pose[0], pose[1], pose[2]) if len(pose) >= 3 else (0.0, 0.0, 0.0)
-        self._pose_tol = p('initial_pose_tol_m').value
-        self._pose_timeout = p('initial_pose_timeout_s').value
-        self._pose_ok = not self._auto_pose          # 자동 지정이 꺼져 있으면 기다리지 않는다
-        self._pose_first_pub = None
-        self._pose_last_warn = None
-        # 도크 위·언도킹 중에는 초기 위치를 알리지 않는다(dock_gate.py). 끄면 시작 즉시 알린다(도크 밖에서 시작하는 시험용).
-        self._gate = (UndockGate(self.get_clock().now().nanoseconds / 1e9,
-                                 status_wait_s=p('initial_pose_dock_status_wait_s').value,
-                                 settle_s=p('initial_pose_settle_s').value)
-                      if self._auto_pose and p('initial_pose_wait_undock').value else None)
-        self._gate_warn_at = None
+        # --- 시작 준비(return_home_node의 start_ready 신호) ---
+        self._wait_start = bool(p('wait_start_ready').value)
+        self._start_ready = False                    # return_home_node가 시작 준비 완료를 알렸는가
+        self._start_warn_at = None
 
         self.create_subscription(TargetObservation, '/tob/target/observation',
                                  self._on_obs, STATE_QOS)
@@ -199,23 +185,16 @@ class BooControllerNode(Node):
         self.create_subscription(GameEvent, '/tob/game/event', self._on_event, STATE_QOS)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, POSE_QOS)
         self.create_subscription(PoseStamped, '/tob/boo/pose', self._on_boo_pose, 10)
-        if self._gate is not None:
-            self.create_subscription(DockStatus, 'dock_status', self._on_dock_status, qos_profile_sensor_data)
-            self.create_subscription(Odometry, 'odom', self._on_odom, qos_profile_sensor_data)
+        self.create_subscription(Bool, 'start_ready', self._on_start_ready, POSE_QOS)
         self._obs_stat = {'n': 0, 'det': 0, 'ok': 0, 'why': {}}   # 최근 5초 관측 통계(감지·무시 이유)
         self._obs_report_at = None
-        self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', POSE_QOS)
         self._state_pub = self.create_publisher(BooState, '/tob/boo/state', STATE_QOS)
         self.create_timer(self._period, self._tick)
-        if self._auto_pose:
-            self.create_timer(p('initial_pose_retry_s').value, self._pose_tick)
         self.get_logger().info(
             f'boo_controller 시작: 순찰 지점 {len(points)}개, 게임 상태 필요={self._need_game}, '
             f'안전 상태 필요={self._need_safety}')
-        if self._auto_pose:
-            self.get_logger().info(
-                f'초기 위치 자동 지정: ({self._pose_req[0]:.2f}, {self._pose_req[1]:.2f}), 방향 {math.degrees(self._pose_req[2]):.0f}° '
-                f'→ AMCL이 이 위치로 갱신될 때까지 이동하지 않는다')
+        if self._wait_start:
+            self.get_logger().info('시작 준비 신호(<ns>/start_ready)를 기다린다: return_home_node가 도크 확인·초기 위치·언도킹을 끝내면 움직인다')
         if self._cap_enabled:
             self.get_logger().info(
                 f'잡힘 감시: 거리 {rule.distance_m:.2f} m 이하 {rule.hold_s:.1f} s 유지 → 게임 관리 노드가 HIT, 쿨다운 {rule.cooldown_s:.1f} s'
@@ -245,14 +224,7 @@ class BooControllerNode(Node):
             'max_goal_failures': 3,
             'failure_hold_s': 5.0,
             'suspect_hold': True,
-            'auto_initial_pose': False,
-            'initial_pose_xy_yaw': [0.0, 0.0, 0.0],
-            'initial_pose_tol_m': 0.5,
-            'initial_pose_retry_s': 1.0,
-            'initial_pose_timeout_s': 60.0,
-            'initial_pose_wait_undock': True,
-            'initial_pose_dock_status_wait_s': 5.0,
-            'initial_pose_settle_s': 2.0,
+            'wait_start_ready': True,
             'capture_monitor': True,
             'level_path': '',
             'chase_min_standoff_m': 0.64,
@@ -449,84 +421,23 @@ class BooControllerNode(Node):
 
     # ---- 초기 위치 ----
     def _pose_ready(self) -> bool:
-        """자동 초기 위치가 꺼져 있거나, AMCL이 요청한 위치 근처로 갱신된 것을 확인했으면 참."""
-        return self._pose_ok
+        """시작 준비 신호를 기다리지 않는 설정이거나, return_home_node가 시작 준비 완료를 알렸으면 참."""
+        return self._start_ready or not self._wait_start
 
-    def _pose_tick(self) -> None:
-        """AMCL이 위치를 받을 때까지 initial_pose_retry_s마다 초기 위치를 다시 발행한다(AMCL이 늦게 켜져도 받게 한다)."""
-        if self._pose_ok:
-            return
-        now = self.get_clock().now()
-        if self._pose_first_pub is None:
-            if not self._undock_done(now):
-                return
-            self._pose_first_pub = now
-        waited = (now - self._pose_first_pub).nanoseconds / 1e9
-        if waited > self._pose_timeout:
-            if self._pose_last_warn is None or (now - self._pose_last_warn).nanoseconds / 1e9 >= 10.0:
-                self._pose_last_warn = now
-                self.get_logger().error(
-                    f'초기 위치 확인 실패: {self._pose_timeout:.0f} s 동안 AMCL이 요청한 위치로 갱신되지 않았다. '
-                    'AMCL(localization)이 켜져 있는지, 지도가 맞는지 확인할 것. RViz 2D Pose Estimate로 직접 찍거나 '
-                    'auto_initial_pose:=false로 끄고 다시 시작할 것(그때까지 이동하지 않는다)')
-            return
-        x, y, yaw = self._pose_req
-        msg = PoseWithCovarianceStamped()
-        msg.header.frame_id = self._frame
-        msg.header.stamp = now.to_msg()
-        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
-        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
-        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
-        # RViz의 2D Pose Estimate와 같은 불확실도(x·y 분산 0.25, 방향 분산 0.0685)
-        msg.pose.covariance[0] = 0.25
-        msg.pose.covariance[7] = 0.25
-        msg.pose.covariance[35] = 0.0685
-        self._pose_pub.publish(msg)
-
-    def _on_dock_status(self, msg: DockStatus) -> None:
-        self._gate.update_docked(bool(msg.is_docked))
-
-    def _on_odom(self, msg: Odometry) -> None:
-        v, w = msg.twist.twist.linear, msg.twist.twist.angular
-        self._gate.update_motion(math.hypot(v.x, v.y), w.z, self.get_clock().now().nanoseconds / 1e9)
-
-    def _undock_done(self, now) -> bool:
-        """초기 위치를 알려도 되는가: 도크 밖이고 언도킹 동작이 끝나 가만히 서 있을 때만 참. 기다리는 이유는 10초마다 알린다."""
-        if self._gate is None:
-            return True
-        ok, why = self._gate.ready(now.nanoseconds / 1e9)
-        if not ok and (self._gate_warn_at is None or (now - self._gate_warn_at).nanoseconds / 1e9 >= 10.0):
-            self._gate_warn_at = now
-            self.get_logger().info(f'초기 위치 알림을 미룬다: {why}')
-        if ok and self._gate_warn_at is not None:
-            self._gate_warn_at = None
-            self.get_logger().info('도크 밖에서 정지했다: 초기 위치를 알린다')
-        return ok
+    def _on_start_ready(self, msg: Bool) -> None:
+        if bool(msg.data) != self._start_ready:
+            self._start_ready = bool(msg.data)
+            self.get_logger().info('시작 준비 완료: 이동을 시작할 수 있다' if self._start_ready
+                                   else '시작 준비 신호가 꺼졌다: 이동하지 않고 기다린다')
 
     def _on_boo_pose(self, msg: PoseStamped) -> None:
         self._boo_xy = (msg.pose.position.x, msg.pose.position.y)
         self._boo_xy_rx = self.get_clock().now()
 
     def _on_amcl(self, msg: PoseWithCovarianceStamped) -> None:
-        """AMCL 위치를 저장하고, 초기 위치를 발행한 뒤의 갱신이면 요청한 위치와 비교해 확인한다."""
+        """AMCL 위치를 저장한다(정지 중 펌킨과의 거리 계산용)."""
         p = msg.pose.pose.position
         self._amcl_xy = (p.x, p.y)
-        if self._pose_ok or self._pose_first_pub is None:
-            return
-        if rclpy.time.Time.from_msg(msg.header.stamp) < self._pose_first_pub:
-            return   # 초기 위치를 알리기 전의 옛 위치(transient_local로 남아 있던 값)다
-        err = math.hypot(p.x - self._pose_req[0], p.y - self._pose_req[1])
-        if err <= self._pose_tol:
-            self._pose_ok = True
-            self.get_logger().info(
-                f'초기 위치 확인: AMCL ({p.x:.2f}, {p.y:.2f}), 요청과 {err:.2f} m 차이 → 이동을 시작한다')
-            return
-        now = self.get_clock().now()
-        if self._pose_last_warn is None or (now - self._pose_last_warn).nanoseconds / 1e9 >= 5.0:
-            self._pose_last_warn = now
-            self.get_logger().warn(
-                f'AMCL 위치 ({p.x:.2f}, {p.y:.2f})가 요청한 초기 위치와 {err:.2f} m 다르다(허용 {self._pose_tol:.2f} m). '
-                '지도가 다른 좌표계인지 확인할 것. 계속 다시 알린다')
 
     # ---- 잡힘(피격) ----
     def _on_event(self, msg: GameEvent) -> None:
@@ -628,6 +539,11 @@ class BooControllerNode(Node):
             return
         # 게임이 진행 중이고 이동이 허용될 때만 움직인다. 아니면 진행 중인 이동을 취소하고 FSM을 IDLE로 둔다.
         enabled = self._game_running() and self._motion_allowed() and self._pose_ready()
+        if self._game_running() and self._motion_allowed() and not self._pose_ready():
+            if self._start_warn_at is None or (now - self._start_warn_at).nanoseconds / 1e9 >= 15.0:
+                self._start_warn_at = now
+                self.get_logger().warn('게임이 진행 중이지만 시작 준비 신호(start_ready)를 못 받아 이동하지 않는다. return_home_node 로그의 '
+                                       '"시작 절차" 줄을 확인할 것(FAILED이면 RViz 2D Pose Estimate로 위치를 잡고 start_override 서비스 호출)')
         self._moving_enabled = enabled
         self._fsm.set_enabled(enabled)
         if not enabled:

@@ -255,3 +255,41 @@
     width: 35%;
   }
 }
+
+/* 사운드 설정: 볼륨 조절바와 음소거 */
+.settings-volume {
+  width: 45%;
+  gap: 14px;
+}
+
+.settings-volume input[type='range'] {
+  flex: 1;
+  accent-color: #ff8a00;
+  cursor: pointer;
+}
+
+.settings-number {
+  min-width: 2ch;
+  text-align: right;
+}
+
+.settings-mute {
+  width: 45%;
+  justify-content: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.settings-mute input[type='checkbox'] {
+  width: 20px;
+  height: 20px;
+  accent-color: #ff8a00;
+  cursor: pointer;
+}
+
+.settings-hint {
+  margin-left: 8px;
+  color: #777;
+  font-size: 13px;
+  font-weight: normal;
+}

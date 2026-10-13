@@ -4,6 +4,7 @@
 //   /ws/video     : 44바이트 헤더 + JPEG
 import { cameraToPixel, makeOccluded, mapToCamera, unpackOcc } from './geometry.js';
 import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './sprites.js';
+import { booStateFromHud } from './booAnimation.js';
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
 const USE_ITEM_KEYS = new Set(['Digit1', 'Numpad1']);  // 먹어 둔 모래시계 사용. e.code라 한글 입력 상태에서도 동작
@@ -34,6 +35,9 @@ export class GameEngine {
     this.occluded = () => false;
     this.pose = null;                  // 펌킨 [x, y, yaw], 5 Hz
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
+    // Animation input is unknown until an actual HUD packet arrives. Legacy
+    // bs='patrol' merges ROS IDLE/PATROL and stale state; it cannot recover them.
+    this.booState = null;
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
     this.treatDone = new Set();        // 서버가 완료를 알린 트릿존 (미니맵 표시용)
@@ -135,7 +139,8 @@ export class GameEngine {
       collected: [...this.collected], treats: [...this.treatDone], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit, treatHit: this.treatHit,
-      pose: this.pose, boo: this.boo, wall: this.wall, det: this.det, interactions: this.interactions,
+      pose: this.pose, boo: this.boo, booState: this.connected ? this.booState : null,
+      wall: this.wall, det: this.det, interactions: this.interactions,
     };
   }
 
@@ -160,7 +165,7 @@ export class GameEngine {
     this.ws = ws;
     ws.onopen = () => {
       if (this.stopped || this.ws !== ws) { ws.close(); return; }
-      this.busy = false; this.connected = true;
+      this.busy = false; this.connected = true; this.booState = null;
       this.send({ t: 'ping', s: ++this.seq, c: performance.now() });
       this.emit();
     };
@@ -168,7 +173,7 @@ export class GameEngine {
       if (this.ws !== ws) return;
       this.ws = null;
       this.interactionSnapshotPending = true;
-      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false;
+      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false; this.booState = null;
       this.emit();
       if (!this.stopped) this.gameReconnect = setTimeout(() => {
         this.gameReconnect = null; this.connectGame();
@@ -247,7 +252,10 @@ export class GameEngine {
         this.drawMinimap();
         break;
       }
-      case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
+      case 'hud':
+        this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc };
+        this.booState = booStateFromHud(m.bs);
+        break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
       case 'wall': this.wall = !!m.on; break;
       case 'det': this.det = m.b; break;
@@ -258,6 +266,9 @@ export class GameEngine {
         if (m.r === 'watch' && !this.spectator) { this.setMask(0); this.spectator = true; }
         break;
       case 'cds':
+        // Reset/reconnect snapshots send cds before the fresh HUD and then st.
+        // Clear here, so a later round announcement cannot discard that HUD.
+        this.booState = null;
         this.collected = new Set(m.ids);
         this.pendingGone.clear();
         this.drawMinimap();

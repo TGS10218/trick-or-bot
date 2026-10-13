@@ -33,9 +33,16 @@
 [왜 필요한가]
 다음 레벨이나 새 게임을 시작하려면 로봇이 도크에 돌아와 있어야 한다(초기화 자동화). 위 지침의
 "회차 종료 후 시작 위치 복귀"를 아래처럼 구현했다.
-[처음 위치(자동)]
-로봇이 도킹 상태가 아닌데 AMCL이 위치를 못 가졌으면(시작 후 initial_pose_wait_s 안에 amcl_pose가 안 옴) 레벨 YAML 시작 위치를
-<ns>/initialpose로 알리고, AMCL이 그 근처로 갱신될 때까지 다시 알린다. 이미 위치가 있으면 건드리지 않는다. 끄려면 auto_initial_pose:=false.
+[시작 절차(TurtleBot4 표준 순서, start_sequence.py)]
+시작하면 dock_status를 먼저 확인하고 다음 순서로 한 번씩만 한다(초기 위치는 이 노드만 알린다. boo_controller_node는 알리지 않고
+이 노드가 내는 <ns>/start_ready(Bool)가 참이 될 때까지 기다린다).
+- 도크 위: ① dock_pose_xy_yaw(도크 자리)를 <ns>/initialpose로 알린다. ② 언도킹한다. ③ 로봇이 멈추면 AMCL 위치가
+  initial_pose_xy_yaw(언도킹 뒤 서는 자리)와 맞는지 검증하고, 어긋나면 그 자리를 한 번 다시 알려 바로잡는다. dock_pose_xy_yaw가 없으면
+  언도킹을 먼저 하고 멈춘 뒤 initial_pose_xy_yaw를 알린다(Pumpkin).
+- 도크 밖: AMCL에 위치가 이미 있으면 건드리지 않고, 없으면 initial_pose_xy_yaw를 알린다(로봇이 그 자리에 있어야 한다).
+- dock_status를 못 받으면 추측하지 않고 FAILED로 멈춘다. 운영자가 RViz 2D Pose Estimate로 위치를 잡은 뒤 서비스 <ns>/start_override로 풀 수 있다.
+왜: 2026-10-10~13에 "언도킹 뒤 자리"를 도크 위에서 알려, 언도킹의 제자리 180° 회전 뒤 AMCL이 방향 180° 틀려 Boo가 순찰을 시작하지 못했다.
+끄려면 auto_initial_pose:=false, auto_undock:=false.
 
 [입력]
 - 복귀 요청: ① 게임이 끝남(/tob/game/state의 phase가 CLEARED·FAILED, auto_on_game_end가 참일 때)
@@ -87,11 +94,12 @@ from rclpy.duration import Duration
 from rclpy.node import Node
 from rclpy.qos import (QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy,
                        qos_profile_sensor_data)
-from std_msgs.msg import String
+from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from tob_interfaces.msg import GameState, SafetyState
 
 from tob_control.nav2_client import Nav2Client, Nav2State
+from tob_control.start_sequence import StartAct, StartConfig, StartPhase, StartSequence
 
 STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
 LATCH_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
@@ -290,6 +298,15 @@ class ReturnHomeNode(Node):
             'initial_pose_retry_s': 1.0,     # AMCL이 확인할 때까지 다시 알리는 간격 [s]
             'initial_pose_tol_m': 0.5,       # AMCL 위치가 알린 위치와 이 거리 안이면 확인된 것으로 본다 [m]
             'auto_undock': True,             # 시작 직후 로봇이 도킹 상태이고 게임이 진행 중이 아니면 Undock을 한 번 실행한다
+            'dock_pose_xy_yaw': [0.0],       # 길이 3이면 도크 위 로봇 자세. 도크 위에서 이 값을 초기 위치로 알린다(TurtleBot4 표준). 비우면 언도킹을 먼저 한다
+            'dock_pose_cov_xy': 0.04,        # 도크 자리를 알릴 때의 x·y 분산 [m²]. 도크 자리는 정확하므로 RViz 기본값(0.25)보다 작게 둔다
+            'require_dock_status': True,     # dock_status가 없으면 FAILED(Create 3가 없는 시뮬레이션은 false)
+            'dock_status_timeout_s': 30.0,   # dock_status를 이 시간[s] 안에 못 받으면 FAILED
+            'start_confirm_timeout_s': 30.0,  # 알린 위치를 AMCL이 이 시간[s] 안에 확인하지 않으면 FAILED
+            'start_settle_s': 2.0,           # 언도킹 뒤 로봇이 이 시간[s] 가만히 있어야 위치를 검증한다
+            'start_tol_m': 0.30,             # 언도킹 뒤 AMCL 위치가 시작 자리와 이 거리[m] 안이면 맞다고 본다
+            'start_tol_yaw_deg': 30.0,       # 위 검증에서 허용하는 방향 차이 [도]
+            'undock_timeout_s': 90.0,        # 언도킹이 이 시간[s] 안에 끝나지 않으면 FAILED
             'exit_move_enabled': False,      # 복귀 이동 전에 탈출존에서 exit_heading_deg 쪽으로 /cmd_vel로 조금 빠져나온다(좁은 탈출존에서 코스트맵에 갇히는 것 대비)
             'exit_heading_deg': 90.0,        # 빠져나오는 방향(map 기준 도). 90 = +y
             'exit_distance_m': 0.5,          # 빠져나오는 거리 [m]
@@ -319,7 +336,6 @@ class ReturnHomeNode(Node):
         self._exit_margin = p('exit_zone_margin_m').value
         self._ip_wait = p('initial_pose_wait_s').value
         self._ip_retry = p('initial_pose_retry_s').value
-        self._ip_tol = p('initial_pose_tol_m').value
         self._ns = self.get_namespace().strip('/')
 
         override = list(p('stage_xy_yaw').value)
@@ -334,7 +350,7 @@ class ReturnHomeNode(Node):
             except Exception as exc:   # 도크 앞 위치를 모르면 움직이지 않는다
                 problem = f'{level_path or "(경로 없음)"}: 시작 위치를 읽지 못했다 ({type(exc).__name__}: {exc})'
 
-        self._start_pose: Optional[Tuple[float, float, float]] = None   # 자동 처음 위치로 알릴 값
+        self._start_pose: Optional[Tuple[float, float, float]] = None   # 언도킹을 끝낸 로봇이 서는 자세(초기 위치로 알릴 값)
         ov = list(p('initial_pose_xy_yaw').value)
         if len(ov) >= 3:
             self._start_pose = (ov[0], ov[1], ov[2])
@@ -343,13 +359,26 @@ class ReturnHomeNode(Node):
                 self._start_pose = load_start_pose(p('level_path').value or os.environ.get('TOB_LEVEL_PATH', ''), p('robot_key').value)
             except Exception:
                 self._start_pose = None    # 레벨 YAML을 못 읽으면 자동 처음 위치는 하지 않는다(도크 앞 위치 오류는 아래에서 따로 알린다)
-        self._ip_born = self.get_clock().now()   # 노드를 켠 시각(기존 위치를 기다리는 기준)
-        self._ip_first = None                    # 처음 위치를 처음 알린 시각
-        self._ip_last = None
-        self._ip_done = False                    # AMCL이 요청한 위치로 갱신을 확인했는가
-        self._ip_warn = None
+        dk = list(p('dock_pose_xy_yaw').value)
+        self._dock_pose: Optional[Tuple[float, float, float]] = (dk[0], dk[1], dk[2]) if len(dk) >= 3 else None
+        self._dock_cov = float(p('dock_pose_cov_xy').value)
+        self._ip_born = self.get_clock().now()   # 노드를 켠 시각
         self._amcl_stamp = None                  # 마지막으로 받은 amcl_pose의 시각
+        self._pose_after: Optional[Tuple[float, float, float]] = None   # 시작 절차가 위치를 알린 뒤 받은 AMCL 위치
+        self._pub_since = None                   # 현재 단계에서 위치를 처음 알린 시각(AMCL 확인 판단 기준)
+        self._last_motion_s: Optional[float] = None   # 마지막으로 움직임이 보인 시각(odom 기준)
         self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', LATCH_QOS)
+        self._ready_pub = self.create_publisher(Bool, 'start_ready', LATCH_QOS)
+        self._ready_pub.publish(Bool(data=False))
+        self._startup = StartSequence(StartConfig(
+            dock_pose=self._dock_pose, start_pose=self._start_pose,
+            do_pose=self._auto_pose, do_undock=self._auto_undock,
+            require_status=bool(p('require_dock_status').value), status_timeout_s=p('dock_status_timeout_s').value,
+            pose_wait_s=self._ip_wait, confirm_timeout_s=p('start_confirm_timeout_s').value,
+            undock_timeout_s=p('undock_timeout_s').value, retry_s=self._ip_retry, settle_s=p('start_settle_s').value,
+            tol_m=p('start_tol_m').value, tol_yaw_deg=p('start_tol_yaw_deg').value),
+            self.get_clock().now().nanoseconds / 1e9)
+        self._startup_logged = None
         self._exit_zone: Optional[Tuple[float, float, float]] = None
         if self._exit_on:
             try:
@@ -366,9 +395,6 @@ class ReturnHomeNode(Node):
         self.create_subscription(Odometry, 'odom', self._on_odom, qos_profile_sensor_data)
         self.create_timer(0.1, self._exit_tick)
         self._undock_client = ActionClient(self, Undock, 'undock')
-        self._undock_done = not self._auto_undock    # 자동 undock을 끝냈는가(또는 할 필요가 없는가)
-        self._undock_sent = False
-        self._undock_warn = None
         self._seq = DockSequence(int(p('nav_tries').value), int(p('dock_tries').value))
         self._nav = Nav2Client(self, p('nav2_action').value, p('frame_id').value, self._on_nav_result)
         self._dock_client = ActionClient(self, Dock, p('dock_action').value)
@@ -409,6 +435,7 @@ class ReturnHomeNode(Node):
         self.create_subscription(DockStatus, 'dock_status', self._on_dock_status, qos_profile_sensor_data)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_pose, LATCH_QOS)
         self.create_service(Trigger, 'return_home', self._on_request)
+        self.create_service(Trigger, 'start_override', self._on_start_override)
         self.create_timer(p('control_period_s').value, self._tick)
         if self._stage is None:
             self.get_logger().error(f'return_home: 도크 앞 위치를 몰라 복귀하지 않는다. {problem}')
@@ -434,6 +461,8 @@ class ReturnHomeNode(Node):
         self._amcl_stamp = rclpy.time.Time.from_msg(msg.header.stamp)
         q = msg.pose.pose.orientation
         self._pose = (msg.pose.pose.position.x, msg.pose.pose.position.y, 2.0 * math.atan2(q.z, q.w))
+        if self._pub_since is not None and self._amcl_stamp >= self._pub_since:
+            self._pose_after = self._pose      # 시작 절차가 알린 위치에 대한 AMCL의 응답
 
     def _at_stage(self) -> bool:
         """위치추정상 이미 도크 앞(거리 stage_reach_m 이내, 방향 차 stage_reach_yaw_deg 이내)에 서 있는가. stage_reach_m이 0이면 항상 거짓."""
@@ -486,8 +515,7 @@ class ReturnHomeNode(Node):
     def _tick(self) -> None:
         now = self.get_clock().now()
         self._poll_nav2_process(now)
-        self._auto_pose_tick(now)
-        self._auto_undock_tick(now)
+        self._startup_tick(now)
         round_id = self._game.round_id if self._game is not None else None
         new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
         if round_id is not None:
@@ -587,49 +615,92 @@ class ReturnHomeNode(Node):
         self._todo = DockAct.NONE
 
     # ---- 자동 undock ----
-    def _auto_undock_tick(self, now) -> None:
-        """시작 직후 로봇이 도킹 상태이고 게임이 진행 중이 아니며 복귀 중도 아니면 Undock 액션을 한 번 실행한다.
-        끝나면 처음 위치 자동 알림(_auto_pose_tick)이 도킹 해제(is_docked=False)를 보고 이어서 동작한다."""
-        if self._undock_done:
+    # ---- 시작 절차(도크 확인 → 초기 위치 → 언도킹 → 검증) ----
+    def _startup_tick(self, now) -> None:
+        """StartSequence가 정한 순서대로 초기 위치 알림·언도킹을 실행하고, 끝나면 <ns>/start_ready를 발행한다."""
+        seq = self._startup
+        if seq.done:
             return
-        if self._game_running() or self._latched or self._seq.active:
-            self._undock_done = True          # 진행 중인 게임·복귀를 방해하지 않는다
-            return
-        if (now - self._ip_born).nanoseconds / 1e9 < self._ip_wait or self._docked is None:
-            return                            # 도킹 상태를 알 때까지 기다린다
-        if self._docked is False:
-            self._undock_done = True          # 이미 도크 밖
-            return
-        if self._undock_sent:
-            return
+        t = now.nanoseconds / 1e9
+        busy = self._game_running() or self._latched or self._seq.active
+        still_s = 999.0 if self._last_motion_s is None else t - self._last_motion_s
+        act = seq.tick(t, self._docked, self._pose_after, self._pose, still_s, self._pose_seen, busy)
+        if act == StartAct.PUBLISH_DOCK_POSE and self._dock_pose is not None:
+            self._publish_initial(self._dock_pose, now, self._dock_cov, '도크 자리')
+        elif act == StartAct.PUBLISH_START_POSE and self._start_pose is not None:
+            self._publish_initial(self._start_pose, now, 0.25, '언도킹 뒤 시작 자리')
+        elif act == StartAct.SEND_UNDOCK:
+            self._send_undock()
+        if seq.phase not in (StartPhase.SET_DOCK_POSE, StartPhase.SET_START_POSE):
+            self._pub_since, self._pose_after = None, None     # 다음 위치 알림 단계에서 새로 기록한다
+        key = (seq.phase, seq.reason)
+        if key != self._startup_logged:
+            self._startup_logged = key
+            # 같은 호출 위치에서 로그 수준을 바꾸면 rclpy가 예외를 내므로 호출을 나눈다
+            if seq.phase == StartPhase.FAILED:
+                self.get_logger().error(f'시작 절차 {seq.phase.value}: {seq.reason}')
+            else:
+                self.get_logger().info(f'시작 절차 {seq.phase.value}: {seq.reason}')
+            self._publish_status(f'START_{seq.phase.value}: {seq.reason}')
+            if seq.phase in (StartPhase.READY, StartPhase.FAILED):
+                self._ready_pub.publish(Bool(data=seq.phase == StartPhase.READY))
+
+    def _publish_initial(self, pose, now, cov_xy: float, what: str) -> None:
+        """AMCL 초기 위치(initialpose)를 발행한다. RViz 2D Pose Estimate와 같은 형식이고 불확실도는 cov_xy로 정한다."""
+        x, y, yaw = pose
+        msg = PoseWithCovarianceStamped()
+        msg.header.frame_id = self._frame_id()
+        msg.header.stamp = now.to_msg()
+        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
+        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
+        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
+        msg.pose.covariance[0] = cov_xy
+        msg.pose.covariance[7] = cov_xy
+        msg.pose.covariance[35] = 0.0685
+        if self._pub_since is None:
+            self._pub_since = now
+            self.get_logger().info(f'초기 위치로 {what}를 알린다: ({x:.2f}, {y:.2f}), 방향 {math.degrees(yaw):.0f}°')
+        self._pose_pub.publish(msg)
+
+    def _send_undock(self) -> None:
         if not self._undock_client.server_is_ready():
-            if self._undock_warn is None or (now - self._undock_warn).nanoseconds / 1e9 >= 30.0:
-                self._undock_warn = now
-                self.get_logger().warn('Undock 서버(<ns>/undock)가 아직 안 보여 자동 undock을 기다린다')
+            self.get_logger().warn('Undock 서버(<ns>/undock)가 아직 안 보인다. 계속 기다린다', throttle_duration_sec=10.0)
+            self._startup.retry_undock(self.get_clock().now().nanoseconds / 1e9)     # 서버가 보일 때까지 다음 주기에 다시 요청한다
             return
-        self._undock_sent = True
-        self.get_logger().info('시작 때 도킹 상태라서 자동으로 언도킹한다')
+        self.get_logger().info('언도킹을 요청한다')
         future = self._undock_client.send_goal_async(Undock.Goal())
         future.add_done_callback(self._on_undock_response)
 
     def _on_undock_response(self, future) -> None:
         handle = future.result()
         if handle is None or not handle.accepted:
-            self.get_logger().warn('언도킹 요청이 거절됐다. 한 번만 시도하고 멈춘다')
-            self._undock_done = True
+            self.get_logger().warn('언도킹 요청이 거절됐다')
+            self._startup.on_undock_result(False)
             return
         handle.get_result_async().add_done_callback(self._on_undock_done)
 
     def _on_undock_done(self, future) -> None:
-        self._undock_done = True
         result = future.result()
         ok = bool(result is not None and result.result.is_docked is False)
         self.get_logger().info(f'언도킹 {"끝: 도크 밖" if ok else "결과가 도크 밖이 아니다. 로봇을 확인할 것"}')
+        self._startup.on_undock_result(ok)
+
+    def _on_start_override(self, request, response):
+        """운영자가 RViz로 위치를 직접 잡은 뒤 시작 절차를 건너뛰고 준비 완료로 만든다."""
+        self._startup.force_ready('운영자가 start_override로 준비 완료를 지정했다')
+        self.get_logger().info(f'시작 절차 {self._startup.phase.value}: {self._startup.reason}')
+        self._publish_status(f'START_{self._startup.phase.value}: {self._startup.reason}')
+        self._ready_pub.publish(Bool(data=True))
+        response.success, response.message = True, '시작 준비 완료로 지정했다'
+        return response
 
     # ---- 탈출존에서 빠져나오기 ----
     def _on_odom(self, msg: Odometry) -> None:
         q = msg.pose.pose.orientation
         self._odom = (msg.pose.pose.position.x, msg.pose.pose.position.y, 2.0 * math.atan2(q.z, q.w))
+        v, w = msg.twist.twist.linear, msg.twist.twist.angular
+        if math.hypot(v.x, v.y) > 0.01 or abs(w.z) > 0.03:
+            self._last_motion_s = self.get_clock().now().nanoseconds / 1e9     # 시작 절차가 "가만히 섰는가"를 판단하는 기준
 
     def _exit_needed(self) -> bool:
         """복귀 이동 전에 빠져나와야 하는가: 켜져 있고 위치추정으로 탈출존(반경 + 여유) 안이다."""
@@ -690,59 +761,6 @@ class ReturnHomeNode(Node):
             self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동' + ('' if moved >= self._exit_dist else '(시간 초과)'))
             return
         self._exit_publish(self._exit_speed, max(-0.3, min(0.3, 0.8 * err)))
-
-    def _auto_pose_tick(self, now) -> None:
-        """AMCL이 위치를 못 가진 채로 로봇이 도킹 상태가 아니면 시작 위치를 처음 위치로 알리고, AMCL이 그 근처로 갱신될 때까지
-        initial_pose_retry_s마다 다시 알린다(RViz의 2D Pose Estimate를 손으로 찍는 것과 같은 값·불확실도).
-
-        이미 위치가 있으면(시작 직후 initial_pose_wait_s 안에 amcl_pose가 오면) 아무것도 하지 않는다. 도킹 중이면 시작 위치가 아니라서 하지 않는다.
-        시작 위치는 레벨 YAML start_poses(언도킹한 로봇이 서는 자리, 방향은 도크에서 멀어지는 쪽)다. 로봇이 그 자리에 있을 때만 맞다.
-        """
-        if not self._auto_pose or self._ip_done or self._start_pose is None:
-            return
-        if self._ip_first is None:
-            if self._pose_seen:
-                self._ip_done = True          # 이미 위치가 있다(다른 곳에서 알렸거나 이전 위치가 남아 있다): 건드리지 않는다
-                return
-            if (now - self._ip_born).nanoseconds / 1e9 < self._ip_wait:
-                return
-            if self._docked is True:
-                return                        # 도크 위에서는 시작 위치가 아니다: 언도킹할 때까지 기다린다
-        else:
-            # 처음 위치를 알린 뒤: 그 뒤에 나온 AMCL 위치가 요청 근처이면 끝
-            if self._amcl_stamp is not None and self._amcl_stamp >= self._ip_first and self._pose is not None:
-                err = math.hypot(self._pose[0] - self._start_pose[0], self._pose[1] - self._start_pose[1])
-                if err <= self._ip_tol:
-                    self._ip_done = True
-                    self.get_logger().info(
-                        f'처음 위치 확인: AMCL ({self._pose[0]:.2f}, {self._pose[1]:.2f}), 요청과 {err:.2f} m 차이')
-                    return
-            if (now - self._ip_last).nanoseconds / 1e9 < self._ip_retry:
-                return
-            if self._ip_warn is None or (now - self._ip_warn).nanoseconds / 1e9 >= 30.0:
-                self._ip_warn = now
-                waited = (now - self._ip_first).nanoseconds / 1e9
-                if waited >= 30.0:
-                    self.get_logger().warn(
-                        f'처음 위치를 {waited:.0f} s째 알리고 있으나 AMCL이 아직 확인하지 않았다. 위치추정이 켜져 있는지, '
-                        '로봇이 시작 위치에 있는지 확인할 것(RViz 2D Pose Estimate로 직접 찍어도 된다)')
-        x, y, yaw = self._start_pose
-        msg = PoseWithCovarianceStamped()
-        msg.header.frame_id = self._frame_id()
-        msg.header.stamp = now.to_msg()
-        msg.pose.pose.position.x, msg.pose.pose.position.y = x, y
-        msg.pose.pose.orientation.z = math.sin(yaw / 2.0)
-        msg.pose.pose.orientation.w = math.cos(yaw / 2.0)
-        msg.pose.covariance[0] = 0.25
-        msg.pose.covariance[7] = 0.25
-        msg.pose.covariance[35] = 0.0685
-        self._pose_pub.publish(msg)
-        if self._ip_first is None:
-            self._ip_first = now
-            self.get_logger().info(
-                f'AMCL에 위치가 없어 시작 위치를 처음 위치로 알린다: ({x:.2f}, {y:.2f}), 방향 {math.degrees(yaw):.0f}° '
-                '(로봇이 이 자리에 있어야 한다. 아니면 RViz 2D Pose Estimate로 직접 찍을 것)')
-        self._ip_last = now
 
     def _frame_id(self) -> str:
         return self.get_parameter('frame_id').value

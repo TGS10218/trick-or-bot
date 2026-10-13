@@ -10,5 +10,6 @@ export function createCharacterModels() {
     boo: boo.group,
     replacePumpkinAsset: pumpkin.setAsset,
     replaceBooAsset: boo.setAsset,
+    booAnimation: boo,
   };
 }

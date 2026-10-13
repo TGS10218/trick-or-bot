@@ -12,6 +12,26 @@ export function setMuted(v) {
 }
 export function isMuted() { return muted; }
 
+// ---------------------------------------------------------------------------
+// 종류별 볼륨 (설정 → 사운드의 조절바). 0 = 안 들림, 1 = 원래 크기
+//   bgm   배경음
+//   voice 대사
+//   sfx   효과음 (버튼 클릭음, 카운트다운 "띵", 두근두근 포함)
+// 볼륨과 음소거는 저장하지 않는다. 페이지를 새로 열면 항상 원래 크기·음소거 꺼짐으로 시작한다
+// (시연 PC에서 누가 줄여 둬도 다음 사람에게 이어지지 않게)
+// ---------------------------------------------------------------------------
+const volumes = { bgm: 1, voice: 1, sfx: 1 };
+const volumeNodes = { bgm: null, voice: null, sfx: null };  // 종류별 볼륨 노드 (getCtx에서 만든다)
+
+export function getVolume(kind) {
+  return volumes[kind];
+}
+
+export function setVolume(kind, value) {
+  volumes[kind] = value;
+  if (volumeNodes[kind]) volumeNodes[kind].gain.value = value;
+}
+
 function thump(at, freq, gain) {
   const o = ctx.createOscillator(), g = ctx.createGain();
   o.type = 'sine';
@@ -20,13 +40,14 @@ function thump(at, freq, gain) {
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(gain, at + 0.012);
   g.gain.exponentialRampToValueAtTime(0.0001, at + 0.18);
-  o.connect(g).connect(ctx.destination);
+  o.connect(g).connect(volumeNodes.sfx);
   o.start(at); o.stop(at + 0.2);
 }
 
 // 심장 박동 한 번 (쿵-쿵). strength 0~1
 export function playHeartbeat(strength) {
   if (!ctx || muted || ctx.state !== 'running') return;
+  getCtx();  // 효과음 볼륨 노드가 아직 없으면 만든다
   const t = ctx.currentTime, v = 0.15 + 0.45 * strength;
   thump(t, 70, v);
   thump(t + 0.16, 58, v * 0.7);
@@ -38,6 +59,7 @@ export function playHeartbeat(strength) {
 // 피격 "부우~": 내려가는 톱니파 + 떨림
 export function playBoo() {
   if (!ctx || muted || ctx.state !== 'running') return;
+  getCtx();  // 효과음 볼륨 노드가 아직 없으면 만든다
   const t = ctx.currentTime;
   const o = ctx.createOscillator(), lfo = ctx.createOscillator(), lg = ctx.createGain(), g = ctx.createGain();
   const f = ctx.createBiquadFilter();
@@ -50,18 +72,21 @@ export function playBoo() {
   g.gain.setValueAtTime(0.0001, t);
   g.gain.exponentialRampToValueAtTime(0.35, t + 0.03);
   g.gain.exponentialRampToValueAtTime(0.0001, t + 0.8);
-  o.connect(f).connect(g).connect(ctx.destination);
+  o.connect(f).connect(g).connect(volumeNodes.sfx);
   o.start(t); lfo.start(t); o.stop(t + 0.85); lfo.stop(t + 0.85);
 }
 
 // ---------------------------------------------------------------------------
 // 음원 파일 재생 (frontend/public/assets/sounds/, 목록과 출처는 CREDITS.md)
 //   playBgm(이름) / stopBgm()  배경음. 한 곡만 나오고 bgm/loops.json의 구간을 끊김 없이 반복
-//   playSfx(이름)              효과음
+//   setBgmPaused(true/false)   일시정지 동안 배경음 소리만 줄였다가 되돌린다 (곡은 이어진다)
+//   playSfx(이름[, 시작초])    효과음 (시작초를 주면 파일의 그 지점부터)
 //   playVoice(묶음[, 최소간격초[, 번호]])  대사. 묶음 안에서 무작위로 하나(번호를 주면 그 파일), 한 번에 하나만, 나오는 동안 배경음을 줄인다
 //   stopGameSounds()           게임 중 효과음·대사를 한 번에 끈다 (게임 끝, 화면 나감)
 //   playClick()                버튼 클릭음 (화면이 바뀌어도 끊기지 않음)
 //   playDing(isStart)          카운트다운 "띵" (파일 없이 합성)
+//   setVolume(종류, 0~1) / getVolume(종류)  종류별 볼륨 ('bgm' 배경음, 'voice' 대사, 'sfx' 효과음)
+//   setMuted(true/false) / isMuted()       전체 음소거 (게임 중 M 키와 설정 화면이 같은 값)
 // ---------------------------------------------------------------------------
 const SOUND_DIR = '/assets/sounds/';
 
@@ -77,8 +102,8 @@ const VOICE_VERSIONS = {
 
 const buffers = {};     // 파일 경로 → 디코딩한 소리 (한 번만 불러온다)
 let loops = null;       // bgm/loops.json
-let master = null;      // 음원 파일 소리가 모두 지나가는 볼륨 (M 키 음소거)
-let bgmVolume = null;   // 배경음 전체 볼륨 (대사가 나오는 동안 줄인다)
+let master = null;      // 모든 소리가 마지막에 지나가는 볼륨 (M 키 음소거)
+let bgmVolume = null;   // 배경음을 대사가 나오는 동안 줄이는 볼륨 (설정의 배경음 볼륨과는 따로)
 let bgm = null;         // 지금 나오는 배경음 { name, src, gain }
 const lastVoice = {};   // 묶음별 마지막 번호 (1부터)
 const voiceTime = {};   // 묶음별 마지막 재생 시각 (초)
@@ -92,8 +117,19 @@ function getCtx() {
     master = ctx.createGain();
     master.gain.value = muted ? 0 : 1;
     master.connect(ctx.destination);
+    // 소리가 가는 길: 종류별 볼륨 → master(음소거) → 스피커
+    volumeNodes.bgm = ctx.createGain();
+    volumeNodes.voice = ctx.createGain();
+    volumeNodes.sfx = ctx.createGain();
+    volumeNodes.bgm.gain.value = volumes.bgm;
+    volumeNodes.voice.gain.value = volumes.voice;
+    volumeNodes.sfx.gain.value = volumes.sfx;
+    volumeNodes.bgm.connect(master);
+    volumeNodes.voice.connect(master);
+    volumeNodes.sfx.connect(master);
+    // 배경음은 대사용 볼륨(bgmVolume)을 한 번 더 거친다
     bgmVolume = ctx.createGain();
-    bgmVolume.connect(master);
+    bgmVolume.connect(volumeNodes.bgm);
   }
   return ctx;
 }
@@ -106,17 +142,19 @@ async function load(path) {
   return buffers[path];
 }
 
-function playBuffer(buf) {
+// kind: 'sfx'(효과음) 또는 'voice'(대사). 그 종류의 볼륨을 거쳐 나간다
+// startAt: 파일의 몇 초 지점부터 틀지 (0 = 처음부터)
+function playBuffer(buf, kind, startAt = 0) {
   const src = getCtx().createBufferSource();
   src.buffer = buf;
-  src.connect(master);
-  src.start();
+  src.connect(volumeNodes[kind]);
+  src.start(0, startAt);
   return src;
 }
 
 // 게임 중에 나는 효과음·목소리는 gameSounds에 모아 두고, 끝나면 목록에서 뺀다
-function playGameSound(buf) {
-  const src = playBuffer(buf);
+function playGameSound(buf, kind, startAt = 0) {
+  const src = playBuffer(buf, kind, startAt);
   gameSounds.add(src);
   src.onended = () => gameSounds.delete(src);
   return src;
@@ -126,13 +164,14 @@ export function stopGameSounds() {
   gameSounds.clear();
 }
 
-export async function playSfx(name) {
-  playGameSound(await load(`sfx/${name}.mp3`));
+// startAt: 파일의 몇 초 지점부터 틀지 (일시정지 뒤 째깍을 끊긴 자리부터 이어 틀 때)
+export async function playSfx(name, startAt = 0) {
+  playGameSound(await load(`sfx/${name}.mp3`), 'sfx', startAt);
 }
 
 // 버튼 클릭음: 화면이 바뀌어도 끊기지 않게 따로 낸다
 export async function playClick() {
-  playBuffer(await load('sfx/ui_click.mp3'));
+  playBuffer(await load('sfx/ui_click.mp3'), 'sfx');
 }
 
 // minGapSec: 같은 묶음이 이 시간 안에 다시 나오지 않게 한다 (예: 부우 인식이 깜빡여도 "뿌우?!"가 연달아 나오지 않게)
@@ -146,7 +185,7 @@ export async function playVoice(group, minGapSec = 0, version) {
   lastVoice[group] = n;
   const buf = await load(`voice/${group}_${n}.mp3`);
   if (voiceSrc) voiceSrc.stop();  // 앞 목소리가 아직 나오고 있으면 끊고 새 목소리만
-  voiceSrc = playGameSound(buf);
+  voiceSrc = playGameSound(buf, 'voice');
   quietBgmWhile(voiceSrc);
 }
 
@@ -205,6 +244,18 @@ export async function playBgm(name, speed = 1) {
   request.gain = gain;
 }
 
+// 일시정지: 배경음을 끄지 않고 소리만 0으로 줄인다. 재개하면 다시 키운다
+//   곡은 뒤에서 계속 흐르므로, 재개해도 곡이 처음부터 다시 나오지 않는다
+export function setBgmPaused(paused) {
+  if (!bgm || !bgm.gain) return;  // 배경음이 없거나 아직 불러오는 중
+  const trackVolume = bgm.gain.gain;  // 지금 나오는 곡의 볼륨
+  const target = paused ? 0 : 1;      // 일시정지면 0, 재개면 원래 크기
+  const t = ctx.currentTime;
+  trackVolume.cancelScheduledValues(t);
+  trackVolume.setValueAtTime(trackVolume.value, t);
+  trackVolume.linearRampToValueAtTime(target, t + 0.3);
+}
+
 export function stopBgm() {
   if (!bgm) return;
   const { src, gain } = bgm;
@@ -235,7 +286,7 @@ function ding(at, freq, length, gain) {
   g.gain.setValueAtTime(0.0001, at);
   g.gain.exponentialRampToValueAtTime(gain, at + 0.005);
   g.gain.exponentialRampToValueAtTime(0.0001, at + length);
-  o.connect(g).connect(master);
+  o.connect(g).connect(volumeNodes.sfx);
   o.start(at);
   o.stop(at + length);
 }
