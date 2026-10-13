@@ -216,3 +216,63 @@ test('selected level is sent explicitly and other-level rounds cannot reset or c
   assert.equal(engine.game.s, 'run');
   assert.deepEqual([...engine.collected], ['c1']);
 });
+
+test('hourglass freezes the displayed timer from server elapsed without pausing input or adding time', () => {
+  const { engine, receive, time } = fixture();
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240, t0: 90, el: 10, frozen: true });
+  assert.equal(engine.remainingSec(), 230);
+  time(108); assert.equal(engine.remainingSec(), 230);
+  assert.equal(engine.game.s, 'run'); assert.equal(engine.game.dur, 240);
+  receive({ t: 'st', s: 'paused', round: 'r', dur: 240, t0: 90, el: 10, frozen: true });
+  time(200); assert.equal(engine.remainingSec(), 230);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240, t0: 190, el: 10, frozen: false });
+  time(201); assert.equal(engine.remainingSec(), 229);
+});
+
+test('interaction full snapshots preserve IDs, completed state and reconnect baseline without local decisions', () => {
+  const { engine, receive } = fixture();
+  const packet = { t: 'interactions', round: 'r', status: 'authoritative',
+    treat: [{ id: 't1', stage: 3, completed: true }],
+    webcams: [{ id: 'left', detected: false }, { id: 'right', detected: true }],
+    items: [{ id: 'h1', collected: true }], effects: { boo_frozen: true, freeze_remaining_s: 8 } };
+  receive(packet);
+  assert.equal(engine.snapshot().interactions.initial, true);
+  assert.deepEqual([...engine.treatDone], ['t1']);
+  receive(packet); assert.equal(engine.snapshot().interactions.initial, false);
+  assert.deepEqual(engine.snapshot().interactions.webcams, packet.webcams);
+  engine.interactionSnapshotPending = true; receive(packet);
+  assert.equal(engine.snapshot().interactions.initial, true);
+  receive({ ...packet, round: 'new', treat: [], webcams: [], items: [] });
+  assert.equal(engine.treatDone.size, 0);
+});
+
+test('candy and treat completion messages never unlock EXIT without the server gate state', () => {
+  const { engine, receive } = fixture();
+  engine.session = { time: 240, candies: [{ id: 'c1' }], treatZones: [{ id: 't1' }] };
+  receive({ t: 'cds', ids: ['c1'] });
+  assert.equal(engine.gateProgress(), 0);
+  receive({ t: 'tz', id: 't1', n: 1 });
+  assert.equal(engine.snapshot().treats.length, 1);
+  const first = engine.treatHit.n;
+  receive({ t: 'tz', id: 't1', n: 1 });
+  assert.equal(engine.treatHit.n, first, 'duplicate legacy completion must not produce another edge');
+  assert.equal(engine.gateProgress(), 0);
+  receive({ t: 'gt', op: 100, dw: null, need: 0 });
+  assert.equal(engine.gateProgress(), 1);
+  receive({ t: 'tzs', ids: [] });
+  assert.equal(engine.snapshot().treats.length, 0);
+});
+
+test('ROS interaction-first ordering still announces a new tz event once, while reconnect snapshots stay silent', () => {
+  const { engine, receive } = fixture();
+  receive({ t: 'tzs', ids: [] });
+  receive({ t: 'interactions', status: 'authoritative', round: 'r', treat: [{ id: 't1', stage: 3, completed: true }] });
+  receive({ t: 'tz', id: 't1', n: 1 });
+  assert.equal(engine.treatHit.n, 1);
+  assert.match(engine.toast.text, /트릿하우스/);
+  receive({ t: 'tz', id: 't1', n: 1 });
+  assert.equal(engine.treatHit.n, 1);
+  receive({ t: 'tzs', ids: ['t1'] });
+  receive({ t: 'tz', id: 't1', n: 1 });
+  assert.equal(engine.treatHit.n, 1);
+});

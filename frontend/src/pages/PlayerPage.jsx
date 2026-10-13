@@ -6,7 +6,7 @@ import {
   isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
 } from '../game/audio.js';
-import { newTreatState, tickTreatZone } from '../game/treatZone.js';
+import { createTreatEventTracker } from '../game/treatZone.js';
 import QuarterView from '../game/QuarterView.jsx';   // ★ 3D 쿼터뷰
 import { useVideoFeed } from '../game/useVideoFeed.js';
 import '../game/game.css';
@@ -77,10 +77,9 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
 
   const remaining = engine && session ? Math.ceil(engine.remainingSec()) : null;
   useGameSounds(s, remaining);
-  const treatStages = useTreatZones(s);   // 트릿존 id → 켜진 지붕 램프 수 (0~3)
+  useTreatZones(s);
   const treats = new Set(s?.treats ?? []);   // 이번 판에 완료한 트릿존 id (서버 판정)
   const treatTotal = session?.treatZones?.length ?? 0;
-  const houseLamps = useHouseLamps(session, treatStages);
   const timerText = remaining == null ? '--:--' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
@@ -90,8 +89,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo}
-          collected={s?.collected} gate={s?.gate} frozen={game.s === 'paused' || view === 'camera'}
-          artZonePreview={houseLamps}
+          collected={s?.collected} gate={s?.gate} artZonePreview={s?.interactions} frozen={game.s === 'paused' || view === 'camera'}
         />
       )}
       {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
@@ -102,6 +100,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {/* 상단 중앙: 남은 시간 + 사탕 */}
       <div className="pr-top">
         <div className={`pr-timer ${game.s === 'run' && remaining != null && remaining <= 30 ? 'warn' : ''}`}>{timerText}</div>
+        {s?.interactions?.effects?.boo_frozen && <span className="pr-freeze">❄ 부우 · 타이머 정지 {Math.ceil(s.interactions.effects.freeze_remaining_s)}초</span>}
         <div className="pr-candies">
           {(session?.candies ?? []).map((c) => <CandyIcon key={c.id} on={collected.has(c.id)} />)}
           <span className="pr-candy-n">{collected.size}/{total}</span>
@@ -138,7 +137,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       )}
       <Toast toast={s?.toast} />
 
-      {session?.mock && s?.debug && game.s === 'run' && !watching && <HudPreview />}
+      {session?.mock && s?.debug && game.s === 'run' && !watching && <HudPreview session={session} pose={s?.pose} interactions={s?.interactions} />}
       {muted && <div className="pr-muted">🔇 소리 꺼짐 (M)</div>}
 
       <div className="pr-debug">
@@ -184,56 +183,23 @@ function useHeartbeatSound(k) {
   }, []);
 }
 
-// 트릿존: 펌킨이 원 안에 머문 시간이 누적되어, 정해진 시각(treatZone.js의 TREAT_STEPS)에 닿을 때마다
-// "트릭 올 트릿"을 외치고, 외칠 때마다 트릿하우스 지붕 램프가 하나씩 켜진다. 세 개가 켜지면 판이 끝날 때까지 유지된다.
-// 완료 여부(HUD·미니맵·탈출 조건)는 서버 판정(tz 메시지)만 따른다. 서버가 완료를 알리면 완료 빵빠레를 한 번 낸다.
-// 위치는 5 Hz로 오지만, 가만히 서 있어도 시간이 흐르도록 0.1초마다 따로 잰다. 일시정지 동안은 시간이 멈춘다
-// 반환값: 트릿존 id → 켜진 램프 수 (0~3)
+// 서버 단계 변화만 소리로 표현한다. 같은 interactions를 QuarterView에 전달해 지붕 램프도 0~3단계로 켠다.
+// 위치·체류 시간·획득 판정은 계산하지 않는다.
 function useTreatZones(s) {
-  const [stages, setStages] = useState({});
+  const tracker = useRef(createTreatEventTracker());
+  const interactions = s?.interactions;
   useEffect(() => {
-    if (s?.treatHit) playSfx('treat_done');
+    if (!s?.connected) { tracker.current.reset(); return; }
+    for (const event of tracker.current.update(interactions)) {
+      if (s?.game?.s !== 'run') continue;
+      playVoice('pumpkin_tot', 0, event.voice);
+      if (event.completed) playSfx('treat_done');
+    }
+  }, [interactions, s?.connected, s?.game?.s]);
+  // Compatibility with older server completion events; never estimate stages locally.
+  useEffect(() => {
+    if (interactions?.status !== 'authoritative' && s?.connected && s?.game?.s === 'run' && s?.treatHit) playSfx('treat_done');
   }, [s?.treatHit?.n]);
-  const live = useRef(null);
-  live.current = { zones: s?.session?.treatZones ?? [], pose: s?.pose, game: s?.game?.s };
-  useEffect(() => {
-    const state = {};   // 존 id → { acc: 지금까지 머문 시간(ms), fired: 이번 판에 낸 소리 수 }
-    let last = performance.now();
-    const timer = setInterval(() => {
-      const { zones, pose, game } = live.current;
-      const now = performance.now();
-      const dt = now - last;   // 지난 확인 이후 흐른 시간
-      last = now;
-      for (const z of zones) {
-        const st = (state[z.id] ??= newTreatState());
-        const inside = !!pose && Math.hypot(pose[0] - z.x, pose[1] - z.y) <= z.r;
-        const before = st.fired;
-        const step = tickTreatZone(st, dt, inside, game);
-        // 외친 횟수 = 켜진 램프 수. 바뀔 때만 화면에 알린다 (새 판 시작 시 0으로 돌아가는 것도 포함)
-        if (st.fired !== before) setStages((prev) => ({ ...prev, [z.id]: st.fired }));
-        if (!step) continue;
-        playVoice('pumpkin_tot', 0, step.voice);   // 쿨타임 없음(0), 파일 번호는 step.voice
-      }
-    }, 100);
-    return () => clearInterval(timer);
-  }, []);
-  return stages;
-}
-
-// 지붕 램프 상태를 QuarterView의 artZonePreview 형식({ treat: [{ id, stage }] })으로 만든다.
-// 집 모델은 art_zones.treat(id: treat-2-1), 판정은 treat_zones(id: t1)라 id가 달라서 같은 좌표로 짝짓는다
-// (level2.yaml에서 두 좌표는 같은 앵커 &level2_treat_position을 쓴다)
-function useHouseLamps(session, stages) {
-  return React.useMemo(() => {
-    const zones = session?.treatZones ?? [];
-    const same = (a, b) => Math.abs(a - b) < 1e-6;
-    return {
-      treat: (session?.artZones?.treat ?? []).map((art) => {
-        const zone = zones.find((z) => same(z.x, art.position.x) && same(z.y, art.position.y));
-        return { id: art.id, stage: zone ? (stages[zone.id] ?? 0) : 0 };
-      }),
-    };
-  }, [session, stages]);
 }
 
 // 피격: "뽀잉" + 부우 "부!" + 화면 흔들림
@@ -361,7 +327,13 @@ function useGameSounds(s, remaining) {
 }
 
 // mock 전용: 부우 판단 로직이 붙기 전에 HUD를 미리 보는 버튼 (서버 /api/debug/hud에 값을 넣는다)
-function HudPreview() {
+function HudPreview({ session, pose, interactions }) {
+  const [error, setError] = useState('');
+  const webcam = async (id, detected) => {
+    const response = await fetch('/api/debug/webcam', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, detected, ...(detected && pose ? { target: { x: pose[0], y: pose[1] } } : {}) }) });
+    setError(response.ok ? '' : '모의 웹캠 입력을 적용하지 못했습니다.');
+  };
   const send = (body) => (e) => {
     e.currentTarget.blur();  // 포커스가 남으면 Enter·Space가 버튼을 다시 누른다
     fetch('/api/debug/hud', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -374,8 +346,15 @@ function HudPreview() {
       <button type="button" onClick={send({ sg: 1, bs: 'chase' })}>추적</button>
       <button type="button" onClick={send({ sg: 0.4, bs: 'search' })}>수색</button>
       <button type="button" onClick={send({ sg: 0, bs: 'patrol' })}>순찰(해제)</button>
-      <button type="button" onClick={send({ cc: 1 })}>CCTV 발각</button>
-      <button type="button" onClick={send({ cc: 0 })}>CCTV 해제</button>
+      {(session.artZones?.webcam ?? []).map(zone => {
+        const detected = interactions?.webcams?.find(item => item.id === zone.id)?.detected === true;
+        return <button key={zone.id} type="button" disabled={!pose} aria-pressed={detected}
+          onClick={event => { event.currentTarget.blur(); webcam(zone.id, !detected); }}>
+          {zone.id} {detected ? '해제' : '모의 감지'}
+        </button>;
+      })}
+      {(session.artZones?.webcam?.length ?? 0) > 0 && <small>모의 입력 · 실제 웹캠/부우 추적 미연결</small>}
+      {error && <small role="alert">{error}</small>}
       <button type="button" className="danger" onClick={send({ hit: true })}>피격</button>
     </div>
   );
@@ -521,7 +500,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
       <div className="pr-overlay">
         <div>
           <h1>🎃 Pumpkin Run</h1>
-          <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개를 모아 부우를 피해 탈출하라!</p>
+          <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개{session?.treatZones?.length ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고` : '를 모아'} 부우를 피해 탈출하라!</p>
           <p className="pr-small">W/S 전진·후진 · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
           <div className="pr-countdown">
             {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}

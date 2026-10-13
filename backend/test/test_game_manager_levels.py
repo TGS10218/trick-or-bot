@@ -24,7 +24,9 @@ def manager_fixture(path=LEVELS / 'level1.yaml'):
     """Node.__init__과 rclpy.init을 호출하지 않고 실제 명령 메서드를 사용한다."""
     node = object.__new__(GameManagerNode)
     node._config_file = LEVELS.parent / 'game_manager.yaml'
-    node.settings = {'level_path': str(path), 'max_clock_step_s': 1.0}
+    node.settings = yaml.safe_load(
+        node._config_file.read_text())['game_manager']['ros__parameters']
+    node.settings['level_path'] = str(path)
     node.phase, node.level, node.round_id = GameState.READY, None, ''
     node.round = RoundState(hp=0)
     node._active_ns = 0
@@ -34,13 +36,18 @@ def manager_fixture(path=LEVELS / 'level1.yaml'):
     node._finished = False
     node._ros_ns = lambda: 1_000_000_000
     node._steady_s = lambda: 5.0
+    node._init_capture_diagnostics()
+    node._log_connections = lambda *_: None
     node._readiness_error = lambda *_: ''
     node.states, node.events, node.logs = [], [], []
-    node._state_pub = SimpleNamespace(publish=node.states.append)
-    node._event_pub = SimpleNamespace(publish=node.events.append)
+    node._state_pub = SimpleNamespace(publish=node.states.append, topic_name='/tob/game/state')
+    node._event_pub = SimpleNamespace(publish=node.events.append, topic_name='/tob/game/event')
     node._round_logger = SimpleNamespace(write=node.logs.append)
     node.get_clock = lambda: SimpleNamespace(now=lambda: SimpleNamespace(
         to_msg=lambda: GameState().stamp))
+    node.warnings, node.infos, node.errors = [], [], []
+    node.get_logger = lambda: SimpleNamespace(
+        warning=node.warnings.append, info=node.infos.append, error=node.errors.append)
     return node
 
 
@@ -48,6 +55,76 @@ def command(node, kind, level=1, round_id=''):
     """실제 서비스 메시지로 명령을 실행한다. DDS 연결은 없다."""
     request = GameCommand.Request(command=kind, level=level, round_id=round_id)
     return node._command(request, GameCommand.Response())
+
+
+def test_hourglass_freezes_only_countdown_and_boo_with_manual_pause_remaining():
+    node = manager_fixture()
+    node.settings.update(observation_timeout_s=.5, receive_timeout_s=.5)
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    assert command(node, GameCommand.Request.START, 3).accepted
+    item = node.level['layout']['items'][0]
+    node._pose = lambda *_: tuple(item['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    node._publish_state()
+    assert node.phase == GameState.RUNNING
+    assert node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 10
+    assert node.states[-1].collected_item_ids == [item['id']]
+    for _ in range(4):
+        timeline['now'] += 500_000_000
+        node._tick()
+    node._publish_state()
+    assert node.states[-1].remaining_s == 240
+    assert node.states[-1].freeze_remaining_s == 8
+    assert command(node, GameCommand.Request.PAUSE, round_id=node.round_id).accepted
+    for _ in range(4):
+        timeline['now'] += 500_000_000
+        node._tick()
+    node._publish_state()
+    assert node.states[-1].phase == GameState.PAUSED
+    assert node.states[-1].freeze_remaining_s == 8
+    assert command(node, GameCommand.Request.RESUME, round_id=node.round_id).accepted
+    for _ in range(16):
+        timeline['now'] += 500_000_000
+        node._tick()
+    node._publish_state()
+    assert not node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 0
+    assert node.states[-1].remaining_s == 240
+    timeline['now'] += 500_000_000
+    node._tick()
+    node._publish_state()
+    assert node.states[-1].remaining_s == 239.5
+
+
+def test_ros_treat_elapsed_and_completed_ids_use_the_same_clock():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    assert command(node, GameCommand.Request.START, 3).accepted
+    zone = node.level['layout']['treat_zones'][0]
+    node._pose = lambda *_: tuple(zone['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    for _ in range(4):
+        timeline['now'] += 500_000_000
+        node._tick()
+    node._publish_state()
+    assert list(node.states[-1].treat_elapsed_ms) == [2000]
+    assert node.states[-1].completed_treat_ids == []
+    assert not node.states[-1].exit_enabled
+    for _ in range(4):
+        timeline['now'] += 500_000_000
+        node._tick()
+    node._publish_state()
+    assert node.states[-1].treat_total == 1
+    assert list(node.states[-1].treat_elapsed_ms) == [4000]
+    assert node.states[-1].completed_treat_ids == ['t1']
+    assert not node.states[-1].exit_enabled  # Candies remain mandatory.
+    node.round.collected = [c['id'] for c in node.level['layout']['candies']]
+    node._pose = lambda *_: tuple(node.level['layout']['exit_zone']['position'].values())
+    node._tick()
+    assert node.phase == GameState.CLEARED and node.states[-1].exit_enabled
 
 
 @pytest.mark.parametrize('level', range(1, 6))
@@ -67,6 +144,8 @@ def test_start_selects_requested_snapshot_and_immediate_exit_without_motion(leve
     node._pose = lambda *_: (center['x'], center['y'])
     node._observation = lambda *_: None
     node.round.collected = [c['id'] for c in node.level['layout']['candies']]
+    node.round.interactions['treat_ms'] = {zone['id']: round(zone['hold_s'] * 1000)
+                                          for zone in node.level['layout'].get('treat_zones', [])}
     node._tick()
     assert node.phase == GameState.CLEARED
     assert node.events[-1].event_type == GameEvent.CLEARED

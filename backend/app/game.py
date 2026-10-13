@@ -4,9 +4,10 @@ import json
 import logging
 import math
 import time
+from uuid import uuid4
 
 from .bridge import Bridge
-from .levels import ensure_level_unchanged, LevelConfigError
+from .levels import ensure_level_unchanged, LevelConfigError, interaction_rules
 
 log = logging.getLogger("game")
 
@@ -24,10 +25,12 @@ class Game:
     """ROS 판정 상태를 화면에 전달한다. mock 모드에서만 자체 판정한다.
 
     상태: ready(시작 전) → run(진행 중) ↔ paused(일시정지) → clear(탈출 성공) | over(실패)
-    사탕을 모두 모으면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
+    사탕을 모두 모으고 트릿존(있는 레벨만)을 모두 완료하면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
+    트릿존은 펌킨이 반경 안에 머문 시간을 존마다 누적해 hold초에 닿으면 완료한다 (나갔다 와도 이어서 센다).
 
     bridge.remote_game(ROS)이면 판정은 game_manager가 하고, 여기서는 GameState를 같은 화면 메시지로 옮긴다.
-    이때 탈출문은 사탕을 다 모으면 바로 열린다 (game_manager에는 문 앞 대기 규칙이 없다).
+    이때 탈출문은 game_manager의 exit_enabled(사탕 + 트릿존)를 따른다 (문 앞 대기 규칙은 없다).
+    트릿존 완료도 GameState.completed_treat_ids를 받아 같은 tz 메시지로 옮긴다.
     """
 
     def __init__(self, level: dict, bridge: Bridge, level_configs=None):
@@ -53,13 +56,24 @@ class Game:
         self.duration = float(level["time_limit_s"])
         self.radius = float(level["pick_radius_m"])
         self.candies = {c["id"]: (float(c["x"]), float(c["y"])) for c in level["candies"]}
+        self.treat_zones = {z["id"]: (float(z["x"]), float(z["y"]), float(z["r"]), float(z["hold"]))
+                            for z in level.get("treat_zones", [])}
         g = level["gate"]
         self.gate = (float(g["x"]), float(g["y"]))
         self.enter_r = float(level["gate_enter_r"])
         self.max_hearts = int(level["hearts"])
 
     def _reset_round(self) -> None:
+        self.duration = float(self.level['time_limit_s'])
+        self.interactions = interaction_rules.new_state()
+        self.interactions_linked = not self.bridge.remote_game
+        self._remote_timer_elapsed = 0.0
+        self._remote_frozen = False
+        self.webcams = {zone['id']: {'id': zone['id'], 'detected': False, 'target': None,
+                        'source': 'unlinked' if self.bridge.remote_game else 'mock'}
+                        for zone in self.level.get('art_zones', {}).get('webcam', [])}
         self.collected: dict[str, float] = {}  # id → 판정 시각 (서버 time.time())
+        self.treated: dict[str, float] = {}    # 완료한 트릿존 id → 완료 시각
         self.t0: float | None = None           # 시작 시각
         self.t_end: float | None = None        # clear·over 시각
         self.paused_elapsed: float | None = None  # ROS PAUSED 경과시간 (브라우저 시계로 계산하지 않음)
@@ -88,21 +102,87 @@ class Game:
     def collected_msg(self) -> str:
         return json.dumps({"t": "cds", "ids": list(self.collected), "lv": self.lv})
 
+    def treated_msg(self) -> str:
+        return json.dumps({"t": "tzs", "ids": list(self.treated), "lv": self.lv})
+
+    def exit_ready(self) -> bool:
+        """모든 사탕 획득 + 모든 트릿존 완료 (rules.exit_enabled와 같은 조건)"""
+        return len(self.collected) == len(self.candies) and len(self.treated) == len(self.treat_zones)
+
     def state_msg(self) -> str:
         # 진행 중에는 t0으로 보간한다. 일시정지·종료 시에는 el에서 시간을 멈춘다.
-        msg = {"t": "st", "s": self.state, "dur": self.duration, "lv": self.lv}
+        msg = {"t": "st", "s": self.state, "dur": self.duration, "lv": self.lv, "round": self.round_id}
         if self.t0 is not None:
-            msg["t0"] = round(self.t0, 3)
+            msg["t0"] = round(self.t0 + (0 if self.bridge.remote_game else self.interactions['frozen_total_s']), 3)
         if self.state == "paused" and self.paused_elapsed is not None:
             msg["el"] = round(self.paused_elapsed, 2)
         elif self.t_end is not None:
-            msg["el"] = round(self.t_end - self.t0, 2)  # 걸린 시간 (클리어 기록)
+            msg["el"] = round(self.t_end - self.t0 - (0 if self.bridge.remote_game else self.interactions['frozen_total_s']), 2)
+        if self._freeze_active():
+            msg['frozen'] = True
+            msg['el'] = round(self._timer_elapsed(), 3)
         if self.reason:
             msg["r"] = self.reason
         return json.dumps(msg)
 
     def hud_msg(self) -> str:
         return json.dumps({"t": "hud", **self.hud, "max": self.max_hearts, "lv": self.lv}, separators=(",", ":"))
+
+    def interactions_msg(self) -> str:
+        return json.dumps({'t': 'interactions', 'lv': self.lv, 'round': self.round_id,
+                           'status': 'authoritative' if self.interactions_linked else 'unlinked',
+                           'tracking': 'unlinked',  # No external-camera target consumer exists yet.
+                           **interaction_rules.snapshot(self.level['_common_level']['layout'], self.interactions),
+                           'webcams': list(self.webcams.values()),
+                           'effects': {'freeze_remaining_s': self.interactions['freeze_remaining_s'],
+                                       'boo_frozen': self._freeze_active()}}, separators=(',', ':'))
+
+    def _timer_elapsed(self):
+        return self._remote_timer_elapsed if self.bridge.remote_game else interaction_rules.timer_elapsed(self.interactions)
+
+    def _freeze_active(self):
+        return self.state in ('run', 'paused') and (self._remote_frozen if self.bridge.remote_game
+                                                   else self.interactions['freeze_remaining_s'] > 0)
+
+    def _sync_mock_freeze(self):
+        if not self.bridge.remote_game and hasattr(self.bridge, 'set_boo_frozen'):
+            self.bridge.set_boo_frozen(self.state != 'run' or self._freeze_active())
+
+    async def mock_webcam(self, camera_id, detected, target=None):
+        """Explicit mock observations only; never infer detection from fan overlap."""
+        if self.bridge.remote_game:
+            raise ValueError('실물 웹캠 인식 경로에는 mock 입력을 사용할 수 없습니다')
+        if self.state != 'run':
+            raise ValueError('진행 중인 mock 회차가 필요합니다')
+        if camera_id not in self.webcams:
+            raise ValueError('현재 레벨에 없는 웹캠 ID입니다')
+        if detected and (not isinstance(target, dict) or any(
+                type(target.get(axis)) not in (int, float) or not math.isfinite(target[axis])
+                for axis in ('x', 'y'))):
+            raise ValueError('감지한 펌킨의 유효한 지도 좌표 x/y가 필요합니다')
+        self.webcams[camera_id] = {'id': camera_id, 'detected': bool(detected),
+                                   'target': {axis: target[axis] for axis in ('x', 'y')} if detected else None,
+                                   'source': 'mock'}
+        await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
+        await self.broadcast(self.interactions_msg())
+
+    async def _check_interactions(self, position, elapsed_s):
+        if self.state != 'run' or self.bridge.remote_game:
+            return
+        before = self.interactions_msg()
+        was_frozen = self._freeze_active()
+        interaction_rules.advance(self.level['_common_level']['layout'], self.interactions,
+                                  elapsed_s, position, time_limit_s=self.duration)
+        now = time.time()
+        for zid in interaction_rules.completed_treat_ids(self.level['_common_level']['layout'], self.interactions):
+            if zid not in self.treated:
+                self.treated[zid] = now
+                await self.broadcast(json.dumps({'t': 'tz', 'id': zid, 'n': len(self.treated), 'ts': round(now, 4)}))
+        self._sync_mock_freeze()
+        if was_frozen != self._freeze_active():
+            await self.broadcast(self.state_msg())
+        if self.interactions_msg() != before:
+            await self.broadcast(self.interactions_msg())
 
     async def set_hud(self, **changes) -> None:
         """바뀐 값이 있을 때만 보낸다. bs = patrol|suspect|chase|search|return, sg = 의심 0~1, cc = CCTV 감지 0/1"""
@@ -147,15 +227,18 @@ class Game:
     # ---- 상태 변경 ----
     async def _set_state(self, state: str, reason: str | None = None) -> None:
         self.state, self.reason = state, reason
+        self._sync_mock_freeze()
         self._start_wait = 0.0
         if state in ("clear", "over"):
             self.t_end = time.time()
             if state == "clear":
-                self.last_clear = {"lv": self.lv, "time": round(self.t_end - self.t0, 2), "saved": False}
+                self.last_clear = {"lv": self.lv, "time": round(self.t_end - self.t0 -
+                                   (0 if self.bridge.remote_game else self.interactions['frozen_total_s']), 2), "saved": False}
             if self.on_end:
                 self.on_end()
         log.info("상태 %s%s", state, f" ({reason})" if reason else "")
         await self.broadcast(self.state_msg())
+        await self.broadcast(self.interactions_msg())
 
     async def start(self, lv=None) -> str | None:
         """회차 시작. game_manager가 START를 거절하면 시작하지 않고 사유를 돌려준다."""
@@ -188,10 +271,13 @@ class Game:
         self._configure(candidate)
         self.bridge.reset_pumpkin()
         self._reset_round()
+        self.round_id = str(uuid4())
         self.t0 = time.time()
         await self.broadcast(self.collected_msg())
+        await self.broadcast(self.treated_msg())
         await self.broadcast(self.gate_msg())
         await self.broadcast(self.hud_msg())
+        await self.broadcast(self.interactions_msg())
         await self._set_state("run")
 
     async def reset(self) -> str | None:
@@ -204,9 +290,12 @@ class Game:
             return None  # 화면 상태는 다음 GameState로 바뀐다
         self.bridge.reset_pumpkin()
         self._reset_round()
+        self.round_id = ''
         await self.broadcast(self.collected_msg())
+        await self.broadcast(self.treated_msg())
         await self.broadcast(self.gate_msg())
         await self.broadcast(self.hud_msg())
+        await self.broadcast(self.interactions_msg())
         await self._set_state("ready")
         return None
 
@@ -223,15 +312,16 @@ class Game:
             if self.state != "run":
                 continue
             now = time.time()
-            if now >= self.t0 + self.duration:
+            pose = self.bridge.pumpkin_pose()
+            await self._check_interactions(pose, now - self.t0)
+            if self._timer_elapsed() >= self.duration:
                 await self._set_state("over", "timeout")
                 continue
-            pose = self.bridge.pumpkin_pose()
             if pose is None:
                 continue
             x, y, _ = pose
             await self._check_candies(x, y, now)
-            if len(self.collected) == len(self.candies):
+            if self.exit_ready():
                 await self._check_gate(x, y, now)
 
     async def _sync(self, gs: dict) -> None:
@@ -250,14 +340,33 @@ class Game:
             self.round_id = gs["round_id"]
             self._reset_round()
             await self.broadcast(self.collected_msg())
+            await self.broadcast(self.treated_msg())
             await self.broadcast(self.gate_msg())
             await self.broadcast(self.hud_msg())
+            await self.broadcast(self.interactions_msg())
+        previous_interactions = self.interactions_msg()
+        was_frozen = self._freeze_active()
+        self.interactions_linked = bool(gs.get('interactions_linked', False))
+        if self.interactions_linked:
+            self.interactions['treat_ms'] = dict(gs.get('treat_ms', {}))
+            self.interactions['collected_items'] = list(gs.get('collected_items', []))
+            self.interactions['freeze_remaining_s'] = float(gs.get('freeze_remaining_s', 0))
+        self._remote_timer_elapsed = gs['elapsed_s']
+        self._remote_frozen = bool(gs.get('boo_frozen', False))
+        if self.interactions_msg() != previous_interactions:
+            await self.broadcast(self.interactions_msg())
         for cid in gs["collected"]:
             if cid not in self.collected:
                 self.collected[cid] = now
                 log.info("획득 %s (game_manager, %d/%d)", cid, len(self.collected), gs["candy_total"])
                 await self.broadcast(json.dumps(
                     {"t": "cd", "id": cid, "n": len(self.collected), "ts": round(now, 4)}))
+        for zid in gs.get("treats", []):
+            if zid not in self.treated:
+                self.treated[zid] = now
+                log.info("트릿존 완료 %s (game_manager, %d/%d)", zid, len(self.treated), gs.get("treat_total", 0))
+                await self.broadcast(json.dumps(
+                    {"t": "tz", "id": zid, "n": len(self.treated), "ts": round(now, 4)}))
         if gs["max_hp"] and (gs["max_hp"] != self.max_hearts or gs["hp"] != self.hud["hp"]):
             if gs["hp"] < self.hud["hp"]:
                 log.info("피격 (game_manager): 하트 %d/%d", gs["hp"], gs["max_hp"])
@@ -272,6 +381,7 @@ class Game:
         paused_elapsed = gs["elapsed_s"] if state == "paused" else None
         pause_changed = paused_elapsed != self.paused_elapsed
         self.paused_elapsed = paused_elapsed
+        previous_duration = self.duration
         if gs["elapsed_s"] + gs["remaining_s"] > 0:
             self.duration = round(gs["elapsed_s"] + gs["remaining_s"], 2)
         # 브라우저는 시작 시각 t0으로 카운트다운한다. 경과시간에서 거꾸로 계산하고 어긋날 때만 다시 보낸다
@@ -280,7 +390,7 @@ class Game:
         if state != self.state:
             self.t0 = t0
             await self._set_state(state, REASON_TO_WEB.get(gs["reason"], gs["reason"]) or None)
-        elif state == "run" and t0_moved:
+        elif state == "run" and (t0_moved or previous_duration != self.duration or was_frozen != self._freeze_active()):
             self.t0 = t0
             await self.broadcast(self.state_msg())
         elif state == "paused" and pause_changed:
@@ -299,11 +409,11 @@ class Game:
                     {"t": "cd", "id": cid, "n": len(self.collected), "ts": round(now, 4)}))
 
     async def _check_gate(self, x: float, y: float, now: float) -> None:
-        if len(self.collected) != len(self.candies):
+        if not self.exit_ready():
             return
         if self.opened_at is None:
             self.opened_at = now
-            log.info("모든 사탕 획득: 탈출 가능")
+            log.info("모든 사탕·트릿존 완료: 탈출 가능")
             await self.broadcast(self.gate_msg())
         if math.hypot(x - self.gate[0], y - self.gate[1]) <= self.enter_r:
             await self._set_state("clear")

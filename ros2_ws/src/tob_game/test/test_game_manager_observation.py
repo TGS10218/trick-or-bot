@@ -37,15 +37,19 @@ def manager():
     node._observation_after_ns = node.clock.ns
     node._resume_received_s = node.clock.steady
     node._samples, node._watermarks = {}, {}
+    node._init_capture_diagnostics()
+    node._log_connections = lambda *_: None
     node._finished = False
     node._pose = lambda *_: None
     node._readiness_error = lambda *_: ''
     node.events, node.states = [], []
-    node._event_pub = SimpleNamespace(publish=node.events.append)
-    node._state_pub = SimpleNamespace(publish=node.states.append)
+    node._event_pub = SimpleNamespace(publish=node.events.append, topic_name='/tob/game/event')
+    node._state_pub = SimpleNamespace(publish=node.states.append, topic_name='/tob/game/state')
     node.get_clock = lambda: SimpleNamespace(now=lambda: SimpleNamespace(
         to_msg=lambda: ros_stamp(node.clock.ns)))
-    node.get_logger = lambda: SimpleNamespace(warning=lambda _: None)
+    node.warnings, node.infos, node.errors = [], [], []
+    node.get_logger = lambda: SimpleNamespace(
+        warning=node.warnings.append, info=node.infos.append, error=node.errors.append)
     return node
 
 
@@ -121,6 +125,9 @@ def test_boo_observations_keep_capture_and_cooldown(manager):
     observe_and_tick(manager, 10 + hit_tick / 10)
     assert manager.round.hp == manager.level['rules']['initial_hp'] - capture['damage_hp']
     assert [event.event_type for event in manager.events] == [GameEvent.HIT]
+    assert manager.states[-1].hp == manager.round.hp
+    assert any('[HIT 발행]' in line and f'hp={manager.round.hp}' in line
+               and manager.round_id in line for line in manager.infos)
     assert manager.round.hold_s == 0
     cooldown_end_tick = hit_tick + round(capture['cooldown_s'] * 10)
     for tick in range(hit_tick + 1, cooldown_end_tick + 1):
@@ -129,6 +136,98 @@ def test_boo_observations_keep_capture_and_cooldown(manager):
     observe_and_tick(manager, 10 + (cooldown_end_tick + 1) / 10)
     assert manager.round.hold_s == pytest.approx(0.1)
     assert len(manager.events) == 1
+
+
+@pytest.mark.parametrize(('case', 'expected'), [
+    ('frame', "header.frame_id='unconfigured_camera_frame'"),
+    ('source', "source='cctv_test'"),
+    ('map_valid', 'map_valid=false'),
+    ('target_frame', "target_position.header.frame_id='odom'"),
+    ('stale', '원본 시각 만료 header.stamp'),
+    ('future', 'age=-0.100s'),
+    ('target_future', '목표 위치 시각 오류'),
+    ('skew', '시각 차이=0.300s'),
+    ('position', 'NaN/무한'),
+    ('distance', 'distance_m=-1.0'),
+])
+def test_rejected_observation_logs_actual_cause_without_damage(manager, case, expected):
+    """실제 입력 거부 경로에서 원인을 남기며 무효 관측으로 HP를 깎지 않는다."""
+    set_time(manager, 11.0)
+    msg = observation(manager)
+    if case == 'frame':
+        msg.header.frame_id = 'unconfigured_camera_frame'
+    elif case == 'source':
+        msg.source = 'cctv_test'
+    elif case == 'map_valid':
+        msg.map_valid = False
+    elif case == 'target_frame':
+        msg.target_position.header.frame_id = 'odom'
+    elif case == 'stale':
+        msg.header.stamp = ros_stamp(manager.clock.ns - 600_000_000)
+    elif case == 'future':
+        msg.header.stamp = ros_stamp(manager.clock.ns + 100_000_000)
+    elif case == 'target_future':
+        msg.target_position.header.stamp = ros_stamp(manager.clock.ns + 100_000_000)
+    elif case == 'skew':
+        msg.target_position.header.stamp = ros_stamp(manager.clock.ns - 300_000_000)
+    elif case == 'position':
+        msg.target_position.point.x = float('nan')
+    elif case == 'distance':
+        msg.distance_m = -1.0
+    manager._receive('observation', msg)
+    manager._tick()
+    assert any(expected in line for line in manager.warnings), manager.warnings
+    if case == 'frame':
+        assert any(str(manager.settings['observation_frame_ids']) in line
+                   for line in manager.warnings)
+    assert manager.round.hold_s == 0
+    assert manager.round.hp == manager.level['rules']['initial_hp']
+    assert not manager.events
+
+
+def test_frame_warning_is_throttled_and_valid_input_recovers(manager):
+    """10Hz 거부 입력의 로그 폭주를 막고 이후 정상 관측의 HIT는 그대로 처리한다."""
+    for tick in range(1, 32):
+        set_time(manager, 10 + tick / 10)
+        msg = observation(manager)
+        msg.header.frame_id = 'unconfigured_camera_frame'
+        manager._receive('observation', msg)
+        manager._tick()
+    assert len(manager.warnings) == 2
+    assert not manager.events
+    for tick in range(32, 63):
+        observe_and_tick(manager, 10 + tick / 10)
+    assert [event.event_type for event in manager.events] == [GameEvent.HIT]
+    assert manager.states[-1].hp == manager.level['rules']['initial_hp'] - 1
+
+
+def test_missing_observation_warns_after_start_grace_and_is_quiet_when_paused(manager):
+    """새 관측 대기시간이 지난 RUNNING 상태에서만 입력 부재를 경고한다."""
+    set_time(manager, 10.4)
+    manager._tick()
+    assert not manager.warnings
+    set_time(manager, 10.6)
+    manager._tick()
+    assert len(manager.warnings) == 1
+    assert '관측 콜백 수신 0회' in manager.warnings[0]
+    manager.phase = GameState.PAUSED
+    for tick in range(7, 40):
+        set_time(manager, 10 + tick / 10)
+        manager._tick()
+    assert len(manager.warnings) == 1
+
+
+def test_normal_miss_with_empty_target_is_not_reported_as_clock_error(manager):
+    """미탐지 메시지의 비어 있는 목표 시각을 시계 불량으로 오인하지 않는다."""
+    set_time(manager, 10.1)
+    msg = observation(manager, detected=False)
+    msg.map_valid = False
+    msg.target_position.header.stamp = ros_stamp(0)
+    manager._receive('observation', msg)
+    manager._tick()
+    assert not manager.warnings
+    assert any('detected=false' in line for line in manager.infos)
+    assert not manager.events
 
 
 @pytest.mark.parametrize('stamp_case', ['newer', 'far_future', 'malformed'])

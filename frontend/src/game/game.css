@@ -186,3 +186,6 @@
 .pr-view:hover { border-color: #ffb36f; }
 .pr-view kbd { font: 700 11px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .15); }
 .pr-cam-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #c9b8d8; font-size: 18px; background: #000; }
+
+/* Server-owned hourglass effect; this label never advances an effect clock. */
+.pr-freeze { color:#bcefff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #82dfff66; border-radius:9px; background:#0b314bcc; }

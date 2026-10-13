@@ -35,7 +35,10 @@ export class GameEngine {
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
-    this.treatDone = new Set();        // 이번 판에 다녀온 트릿존 id (화면이 알려 준다, 미니맵 표시용)
+    this.treatDone = new Set();        // 서버가 완료를 알린 트릿존 (미니맵 표시용)
+    this.treatEvents = new Set();    // completed event IDs, separate from display snapshots
+    this.interactions = null;
+    this.interactionSnapshotPending = true;
     this.gate = { op: null, dw: null, need: 0 };
     this.gateOpenAt = null;            // 문이 열리기 시작한 시각 (performance.now)
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
@@ -49,6 +52,7 @@ export class GameEngine {
     this.pick = null;                  // 마지막 획득 측정 결과
     this.hud = { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };  // 하트·부우 상태·의심 게이지·CCTV 감지
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
+    this.treatHit = null;              // 마지막 트릿존 완료 {n, id} (완료 빵빠레용, 늦게 들어온 화면은 울리지 않는다)
     this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
     this.det = null;                   // 부우 카메라의 펌킨 감지 상자 [cx, cy, w, h] (0~1), 없으면 null
 
@@ -127,10 +131,10 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
+      collected: [...this.collected], treats: [...this.treatDone], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
-      hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
-      pose: this.pose, boo: this.boo, wall: this.wall, det: this.det,
+      hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit, treatHit: this.treatHit,
+      pose: this.pose, boo: this.boo, wall: this.wall, det: this.det, interactions: this.interactions,
     };
   }
 
@@ -139,7 +143,7 @@ export class GameEngine {
   remainingSec() {
     const g = this.game;
     if (g.s === 'ready' || g.t0 == null) return g.dur;
-    if (g.s === 'paused' || g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 서버가 보낸 경과시간에서 멈춤
+    if (g.frozen || g.s === 'paused' || g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 서버가 보낸 경과시간에서 멈춤
     return Math.max(0, g.t0 + g.dur - this.serverNow());
   }
   gateProgress() {
@@ -162,6 +166,7 @@ export class GameEngine {
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.interactionSnapshotPending = true;
       this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false;
       this.emit();
       if (!this.stopped) this.gameReconnect = setTimeout(() => {
@@ -215,7 +220,7 @@ export class GameEngine {
         // 레벨 선택에서 새로 들어왔는데 지난 회차가 끝난 상태로 남아 있으면 시작 전 상태로 되돌린다
         if (!this.sawState && (m.s === 'clear' || m.s === 'over')) fetch('/api/game/reset', { method: 'POST' }).catch(() => {});
         this.sawState = true;
-        this.game = { s: m.s, t0: m.t0 ?? null, dur: m.dur, r: m.r ?? null, el: m.el ?? null };
+        this.game = { s: m.s, t0: m.t0 ?? null, dur: m.dur, r: m.r ?? null, el: m.el ?? null, round: m.round, frozen: m.frozen === true };
         if (m.s !== 'run') this.setMask(0);
         break;
       case 'gt': {
@@ -227,6 +232,12 @@ export class GameEngine {
         this.drawMinimap();
         break;
       }
+      case 'interactions':
+        this.interactions = { ...m, initial: this.interactionSnapshotPending };
+        this.interactionSnapshotPending = false;
+        if (m.status === 'authoritative') this.treatDone = new Set((m.treat ?? []).filter(item => item.completed).map(item => item.id));
+        this.drawMinimap();
+        break;
       case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
       case 'wall': this.wall = !!m.on; break;
@@ -241,6 +252,20 @@ export class GameEngine {
         this.collected = new Set(m.ids);
         this.pendingGone.clear();
         this.drawMinimap();
+        break;
+      case 'tzs':
+        this.treatDone = new Set(m.ids);
+        this.treatEvents = new Set(m.ids);
+        this.drawMinimap();
+        break;
+      case 'tz':
+        // 서버 판정으로 트릿존 완료. 탈출 조건(사탕 + 트릿존)은 서버가 gt로 알린다
+        if (this.treatEvents.has(m.id)) break;
+        this.treatEvents.add(m.id);
+        this.treatDone.add(m.id);
+        this.treatHit = { n: (this.treatHit?.n ?? 0) + 1, id: m.id };
+        this.drawMinimap();
+        this.showToast(`🏠 트릿하우스 ${m.n}/${this.session?.treatZones?.length ?? m.n} 완료!`);
         break;
       case 'cd':
         // 서버 판정 결과만 따른다. 다음에 그리는 프레임부터 이 사탕을 빼고, 사라진 시각을 잰다
@@ -523,11 +548,6 @@ export class GameEngine {
       for (let col = 0; col < m.w; col++) if (this.occ[r * m.w + col]) g.fillRect(col * k, r * k, Math.ceil(k), Math.ceil(k));
     }
     this.miniBase = base;
-  }
-
-  setTreatDone(ids) {
-    this.treatDone = ids;
-    this.drawMinimap();
   }
 
   drawMinimap() {

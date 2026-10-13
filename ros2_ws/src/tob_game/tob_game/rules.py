@@ -1,7 +1,9 @@
-"""ROS와 실제 시계를 사용하지 않는 Level 1 판정 함수."""
+"""ROS와 실제 시계를 사용하지 않는 레벨 판정 함수 (사탕·트릿존·피격·결과)."""
 
 from dataclasses import dataclass, field
 import math
+
+from .interactions import advance, new_state, timer_elapsed, completed_treat_ids
 
 
 @dataclass
@@ -11,6 +13,7 @@ class RoundState:
     hp: int
     elapsed_s: float = 0.0
     collected: list = field(default_factory=list)
+    treated: list = field(default_factory=list)
     hold_s: float = 0.0
     cooldown_until_s: float = 0.0
     last_capture_elapsed: float | None = None
@@ -19,6 +22,7 @@ class RoundState:
     awaiting_observation: bool = False
     outcome: str = ''
     reason: str = ''
+    interactions: dict = field(default_factory=new_state)
 
 
 @dataclass(frozen=True)
@@ -66,6 +70,12 @@ def collect_candies(level, state, position):
     return events
 
 
+def exit_enabled(level, state):
+    """모든 사탕을 얻고 모든 트릿존을 완료했으면 탈출할 수 있다."""
+    return (len(state.collected) == len(level['layout']['candies'])
+            and len(state.treated) == len(level['layout'].get('treat_zones', [])))
+
+
 def apply_capture(level, state, observation):
     """새 관측으로만 누적하고, 쿨다운 경계 이후 누적을 새로 시작한다."""
     capture = level['rules']['capture']
@@ -104,27 +114,31 @@ def apply_capture(level, state, observation):
 def terminal_result(level, state, position):
     """하트 소진, 제한시간 경계, 탈출의 동시 성립 우선순위를 적용한다."""
     failure = ('하트 소진' if state.hp == 0 else
-               '제한시간 초과' if state.elapsed_s >= level['rules']['time_limit_s'] else '')
+               '제한시간 초과' if timer_elapsed(state.interactions) >= level['rules']['time_limit_s'] else '')
     zone = level['layout']['exit_zone']
-    cleared = (len(state.collected) == len(level['layout']['candies'])
+    cleared = (exit_enabled(level, state)
                and position is not None
                and all(math.isfinite(v) for v in position)
                and distance(position, zone['position']) <= zone['radius_m'])
     if failure and (not cleared or level['rules']['simultaneous_result_priority'] == 'failed'):
         return 'FAILED', failure
     if cleared:
-        return 'CLEARED', '모든 사탕 획득 후 탈출'
+        return 'CLEARED', '모든 사탕·트릿존 완료 후 탈출'
     return '', ''
 
 
 def evaluate(level, state, elapsed_s, position=None, observation=None):
-    """사탕 → 피격 → 최종 결과 순서로 한 주기를 판정한다."""
+    """사탕 → 트릿존 → 피격 → 최종 결과 순서로 한 주기를 판정한다."""
     if state.outcome:
         return []
     if not math.isfinite(elapsed_s) or elapsed_s < state.elapsed_s:
         raise ValueError('경과시간은 유한하고 이전 값보다 작지 않아야 합니다')
     state.elapsed_s = elapsed_s
+    # Only the countdown freezes. Capture/treat use active time and keep running.
+    advance(level['layout'], state.interactions, elapsed_s, position,
+            time_limit_s=level['rules']['time_limit_s'])
     events = collect_candies(level, state, position)
+    state.treated = completed_treat_ids(level['layout'], state.interactions)
     events.extend(apply_capture(level, state, observation))
     state.outcome, state.reason = terminal_result(level, state, position)
     if state.outcome:

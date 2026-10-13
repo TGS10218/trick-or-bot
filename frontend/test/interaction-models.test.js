@@ -175,3 +175,86 @@ test('crow scaling cannot resize or move the supplied surveillance fan', () => {
     assert.throws(() => createWatcherModel({ fanRadius: radius, fanAngleRad: angle, appearance: { modelScale: 0 } }), TypeError);
   } finally { disposeArtObject(watcher.group); }
 });
+
+test('two spider watchers keep exact 25 degree world fans and independent alert animation', () => {
+  const angle = 25 * Math.PI / 180, radius = 1.8;
+  const watchers = [0.5, 0.8].map(modelScale => createWatcherModel({
+    themeLevel: 3, fanRadius: radius, fanAngleRad: angle, appearance: { modelScale },
+  }));
+  try {
+    for (const watcher of watchers) {
+      assert.equal(watcher.figure.name, 'binocular-spider');
+      assert.ok(watcher.body.getObjectByName('watcher-teal-thread-spool'));
+      const legs = watcher.figure.children.filter(node => node.name.startsWith('spider-leg-'));
+      assert.equal(legs.length, 8);
+      const vertices = watcher.fan.geometry.attributes.position;
+      const first = Math.atan2(vertices.getX(1), vertices.getZ(1));
+      const last = Math.atan2(vertices.getX(vertices.count - 1), vertices.getZ(vertices.count - 1));
+      assert.ok(Math.abs(first + 12.5 * Math.PI / 180) < 1e-6);
+      assert.ok(Math.abs(last - 12.5 * Math.PI / 180) < 1e-6);
+      assert.ok(Math.abs(last - first - angle) < 1e-6);
+      assert.ok(Math.abs(Math.hypot(vertices.getX(1), vertices.getZ(1)) - radius) < 1e-6);
+    }
+    const [left, right] = watchers;
+    assert.notEqual(left.fan.material, right.fan.material);
+    left.setVisualState({ detected: true });
+    left.update(0.12); right.update(0.12);
+    assert.equal(left.group.userData.detected, true);
+    assert.equal(right.group.userData.detected, false);
+    assert.notEqual(left.bell.rotation.z, 0);
+    assert.equal(right.bell.rotation.z, 0);
+    assert.ok(left.figure.position.y > 0);
+    assert.equal(right.figure.position.y, 0);
+    right.setVisualState({ detected: true });
+    left.setVisualState({ detected: false });
+    left.update(0.12); right.update(0.12);
+    assert.equal(left.bell.rotation.z, 0);
+    assert.equal(left.figure.position.y, 0);
+    assert.notEqual(right.bell.rotation.z, 0);
+    const beforePause = right.bell.rotation.z;
+    right.update(0);
+    assert.equal(right.bell.rotation.z, beforePause);
+  } finally { watchers.forEach(watcher => disposeArtObject(watcher.group)); }
+});
+
+test('workshop completion effect requires an explicit trigger and does not change lamp state or pad geometry', () => {
+  const model = createTreatHouseModel({ themeLevel: 3, padRadius: 0.3 });
+  try {
+    assert.ok(model.house.getObjectByName('workshop-roof-clock'));
+    assert.ok(model.house.getObjectByName('workshop-soft-thread-web'));
+    assert.equal(model.celebration.visible, false);
+    model.setVisualState({ stage: 3 });
+    model.update(0.3);
+    assert.equal(model.celebration.visible, false, 'repeated state alone does not replay effects');
+    model.celebrate();
+    assert.equal(model.celebration.visible, true);
+    model.update(0.3);
+    const positions = model.celebration.children.map(node => node.position.toArray());
+    model.update(0);
+    assert.deepEqual(model.celebration.children.map(node => node.position.toArray()), positions);
+    model.update(2);
+    assert.equal(model.celebration.visible, false);
+    model.setVisualState({ stage: 3 }); model.update(0.3);
+    assert.equal(model.celebration.visible, false);
+    assert.ok(model.lamps.every(lamp => lamp.material.emissiveIntensity > 0));
+    assert.deepEqual(model.pad.position.toArray(), [0, 0, 0]);
+    assert.equal(model.pad.getObjectByName('authoritative-treat-pad').geometry.parameters.radius, 0.3);
+    model.celebrate(); model.resetCelebration();
+    assert.equal(model.celebration.visible, false, 'caller can reset on restart without advancing stage');
+  } finally { disposeArtObject(model.group); }
+});
+
+test('hourglass floor glow is local artwork with no real light and disappears with the item', () => {
+  const item = createHourglassModel();
+  try {
+    const halo = item.group.getObjectByName('hourglass-floor-glow');
+    assert.ok(halo.children.length > 0);
+    item.group.traverse(node => assert.ok(!node.isLight));
+    for (const part of halo.children) {
+      assert.equal(part.material.depthWrite, false);
+      assert.equal(part.material.blending, THREE.AdditiveBlending);
+    }
+    item.setVisualState({ visible: false });
+    assert.equal(item.group.visible, false);
+  } finally { disposeArtObject(item.group); }
+});
