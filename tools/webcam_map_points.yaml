@@ -36,28 +36,28 @@ map_points_01:
 
 cam_points_01:
   - id: p1
-    u: 529
-    v: 325
+    u: 472
+    v: 283
     role: calibration
   - id: p2
-    u: 328
-    v: 284
+    u: 309
+    v: 244
     role: calibration
   - id: p3
-    u: 160
-    v: 257
+    u: 159
+    v: 216
     role: calibration
   - id: p4
-    u: 174
-    v: 174
+    u: 168
+    v: 129
     role: calibration
   - id: p5
-    u: 363
-    v: 197
+    u: 344
+    v: 155
     role: calibration
   - id: p6
-    u: 553
-    v: 248
+    u: 506
+    v: 210
     role: calibration
 
 # webcam2

@@ -523,20 +523,20 @@ source /opt/ros/jazzy/setup.bash
 cd "$TOB_REPO/ros2_ws"
 colcon build --packages-select tob_perception
 source install/setup.bash
-~~~
+~~~ 
 
 WEBCAM_DEVICE, WEBCAM_WIDTH, WEBCAM_HEIGHT, WEBCAM_CLASS_ID, WEBCAM_RATE_HZ, WEBCAM_TIMEOUT_S는 실장비에서 확인한 값으로 먼저 설정한다. 아래 변수 이름은 예제 전달용이며 실제 값을 임의로 가정하지 않는다.
 
 ~~~bash
-ros2 run tob_perception webcam_detector_node --debug --ros-args \
-  -r __ns:=/tob/webcam1 \
-  --params-file "$TOB_REPO/ros2_ws/src/tob_perception/config/detectors.yaml" \
-  -p camera_device:="$WEBCAM_DEVICE" \
-  -p image_width:="$WEBCAM_WIDTH" \
-  -p image_height:="$WEBCAM_HEIGHT" \
-  -p target_class_id:="$WEBCAM_CLASS_ID" \
-  -p capture_rate_hz:="$WEBCAM_RATE_HZ" \
-  -p image_timeout_s:="$WEBCAM_TIMEOUT_S"
+    ros2 run tob_perception webcam_detector_node --debug --ros-args \
+    -r __ns:=/tob/webcam1 \
+    --params-file "$TOB_REPO/ros2_ws/src/tob_perception/config/detectors.yaml" \
+    -p camera_device:="$WEBCAM_DEVICE" \
+    -p image_width:="$WEBCAM_WIDTH" \
+    -p image_height:="$WEBCAM_HEIGHT" \
+    -p target_class_id:="$WEBCAM_CLASS_ID" \
+    -p capture_rate_hz:="$WEBCAM_RATE_HZ" \
+    -p image_timeout_s:="$WEBCAM_TIMEOUT_S"
 ~~~
 
 --debug를 생략하면 탐지만 발행한다. 두 번째 카메라는 별도 터미널에서 namespace를 /tob/webcam2로 변경하고 해당 USB 장치·해상도·모델 설정을 전달한다. 같은 장치 경로를 공유하지 않는다. 다른 namespace를 사용하면 source/camera_frame_id/model_path 등 해당 노드의 필수 설정도 직접 전달하거나 YAML 노드 경로를 맞춘다.

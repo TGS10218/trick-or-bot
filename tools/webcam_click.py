@@ -9,7 +9,7 @@ def mouse_callback(event, x, y, flags, param):
 def main():
     # USB 카메라 열기
     # 보통 0번이 기본 카메라
-    cap = cv2.VideoCapture(7)
+    cap = cv2.VideoCapture(2)
 
     if not cap.isOpened():
         print("카메라를 열 수 없습니다.")
