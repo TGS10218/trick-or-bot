@@ -1,6 +1,9 @@
 """실제 관리자 경계에서 원인 구분과 진단의 게임 판정 비간섭을 확인한다."""
 
+from uuid import uuid4
+
 import pytest
+from rclpy.logging import get_logger, LoggingSeverity
 
 from tob_interfaces.msg import GameState
 from tob_interfaces.srv import GameCommand
@@ -15,6 +18,43 @@ from test_game_manager_observation import (  # noqa: I100
 def manager():
     """기존 관측 테스트와 동일한 관리자·시계·발행 경계 fixture를 재사용한다."""
     return base_manager.__wrapped__()
+
+
+@pytest.fixture
+def real_logger_manager(manager):
+    """노드·DDS 없이 실제 Jazzy 로거의 호출 위치별 심각도 검사를 사용한다."""
+    logger = get_logger(f'game_manager_diagnostics_test_{uuid4().hex}')
+    logger.set_level(LoggingSeverity.INFO)
+    manager.get_logger = lambda: logger
+    return manager
+
+
+def test_diagnostic_severity_changes_do_not_crash_real_logger(real_logger_manager):
+    """일반 진단 뒤 연결 경고가 발생하고 회복해도 관리자 로그가 중단되지 않는다."""
+    node = real_logger_manager
+    for index, warning in enumerate((False, True, False)):
+        received = node.clock.steady + index * 2.0
+        node._diagnostic_log(
+            'connection_test', 'ROS 연결 진단', '연결 상태 전환', received, warning=warning)
+        assert node._capture_log_times['connection_test'] == received
+
+
+def test_command_severity_changes_do_not_crash_real_logger(real_logger_manager):
+    """명령 수락·거절·수락에 따른 INFO·WARN 전환도 실제 로거에서 안전하다."""
+    node = real_logger_manager
+    node.phase = GameState.READY
+    command(node, GameCommand.Request.START)
+    round_id = node.round_id
+    rejected = node._command(
+        GameCommand.Request(command=GameCommand.Request.START, level=1, round_id=''),
+        GameCommand.Response())
+    assert not rejected.accepted
+    assert 'START는 READY·CLEARED·FAILED에서만 허용됩니다' in rejected.message
+    assert node.round_id == round_id
+    assert node.phase == GameState.RUNNING
+    command(node, GameCommand.Request.PAUSE)
+    assert node.phase == GameState.PAUSED
+    assert node.states[-1].phase == GameState.PAUSED
 
 
 def lines(node):
