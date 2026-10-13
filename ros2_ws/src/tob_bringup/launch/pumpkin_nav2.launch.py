@@ -16,6 +16,9 @@ cmd_vel_topic(기본 cmd_vel: Nav2의 기본 출력으로 /robot2/cmd_vel에 바
 이 launch가 켜는 모든 프로세스는 ROS_SUPER_CLIENT=False로 실행한다. 터미널이 /etc/turtlebot4_discovery/setup.bash의 기본값(True)을 그대로 쓰면
 Nav2 생명주기 전환의 응답이 유실돼 bt_navigator가 활성이 안 되고 목표가 "Action server is inactive"로 계속 거절된다
 (2026-10-12 실측, 지난 프로젝트 트러블슈팅과 같은 증상). 일반 노드는 False, 목록 확인·rosbag 터미널만 True가 팀 규칙(SR-006)이다.
+[Nav2 재시작 감시]
+tob_control/nav2_watchdog이 lifecycle_manager_navigation의 상태를 지켜보고, 60초 안에 모두 active가 안 되면 RESET → STARTUP을 최대 5번 다시 요청한다
+(nav2_watchdog:=false로 끈다).
 [복귀 노드]
 같은 launch가 Pumpkin의 return_home_node(manage_nav2:=false)도 켠다(return_home:=false로 끈다). 시작 때 자동 언도킹·처음 위치 알림,
 게임 종료 뒤 탈출존에서 +y로 빠져나온 뒤 도크로 복귀·도킹을 맡는다.
@@ -60,8 +63,14 @@ def _setup(context):
                      'level_path': LaunchConfiguration('level_path')}],
         condition=IfCondition(LaunchConfiguration('return_home')))
 
+    watchdog = Node(
+        package='tob_control', executable='nav2_watchdog', name='nav2_watchdog', namespace=ns, output='screen',
+        parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}],
+        condition=IfCondition(LaunchConfiguration('nav2_watchdog')))
+
     return [
         return_home,
+        watchdog,
         server('controller_server', [('cmd_vel', cmd_vel)]),
         server('planner_server'),
         server('behavior_server', [('cmd_vel', cmd_vel)]),
@@ -103,6 +112,8 @@ def generate_launch_description():
                               description='Nav2 속도 명령 출력 토픽(네임스페이스 기준). 기본 cmd_vel = /robot2/cmd_vel'),
         DeclareLaunchArgument('return_home', default_value='true', choices=['true', 'false'],
                               description='Pumpkin 복귀 노드를 함께 실행할지(시작 때 자동 언도킹·처음 위치, 게임 종료 뒤 탈출존에서 빠져나와 도크 복귀)'),
+        DeclareLaunchArgument('nav2_watchdog', default_value='true', choices=['true', 'false'],
+                              description='Nav2 lifecycle manager가 시작에 실패하면 RESET → STARTUP을 다시 요청하는 감시 노드를 함께 실행할지'),
         DeclareLaunchArgument('control_params',
                               default_value=PathJoinSubstitution([control_share, 'config', 'control.yaml'])),
         DeclareLaunchArgument('level_path', default_value=_default_level()),
