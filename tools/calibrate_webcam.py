@@ -29,7 +29,12 @@
 # [완료 기준]
 # 저장 파일을 webcam_localizer가 읽을 수 있고 검증점 오차를 확인할 수 있다.
 
-"""Calculate image-to-map homography from coordinate pairs stored in YAML."""
+"""Calculate image-to-map homography from coordinate pairs stored in YAML.
+
+python3 tools/calibrate_webcam.py \
+  --points tools/webcam_map_points.yaml \
+  --camera webcam2"
+"""
 
 import argparse
 from datetime import datetime, timezone

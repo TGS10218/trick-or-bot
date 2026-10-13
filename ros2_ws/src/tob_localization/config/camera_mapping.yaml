@@ -24,129 +24,6 @@
 # 실제 카메라 조건과 일치하고 보정에 사용하지 않은 점에서도 오차를 확인한다.
 schema_version: 1
 cameras:
-  webcam1:
-    camera_id: webcam1
-    source: webcam1
-    camera_frame_id: webcam1_camera_frame
-    map_frame: map
-    map_units: m
-    map_reference: null
-    plane: ground
-    image_size:
-      width: 640
-      height: 480
-    image_processing:
-      crop: false
-      resize: false
-      flip: false
-      undistort: false
-    transform_direction: image_pixels_to_map_metres
-    homography:
-    - - 0.002372331256741334
-      - 0.00013716071534372167
-      - -3.833655072993156
-    - - 0.00444592176542068
-      - -0.009628216382997927
-      - -2.1691603993806803
-    - - 0.0003551472558728201
-      - 0.00453224728294058
-      - 1.0
-    valid_image_polygon_px:
-    - - 472.0
-      - 283.0
-    - - 159.0
-      - 216.0
-    - - 168.0
-      - 129.0
-    - - 344.0
-      - 155.0
-    - - 506.0
-      - 210.0
-    correspondences:
-    - id: p1
-      role: calibration
-      image_uv_px:
-      - 472.0
-      - 283.0
-      map_xy_m:
-      - -1.089
-      - -1.145
-      estimated_map_xy_m:
-      - -1.0917629826047939
-      - -1.140889420977031
-      error_m: 0.004952871165139085
-    - id: p2
-      role: calibration
-      image_uv_px:
-      - 309.0
-      - 244.0
-      map_xy_m:
-      - -1.398
-      - -1.409
-      estimated_map_xy_m:
-      - -1.3843316771380385
-      - -1.4193188417642548
-      error_m: 0.017126048733276035
-    - id: p3
-      role: calibration
-      image_uv_px:
-      - 159.0
-      - 216.0
-      map_xy_m:
-      - -1.673
-      - -1.748
-      estimated_map_xy_m:
-      - -1.6835858987596237
-      - -1.7401467592668693
-      error_m: 0.01318084377274477
-    - id: p4
-      role: calibration
-      image_uv_px:
-      - 168.0
-      - 129.0
-      map_xy_m:
-      - -2.084
-      - -1.613
-      estimated_map_xy_m:
-      - -2.078305955889521
-      - -1.620291634533866
-      error_m: 0.009251490285761945
-    - id: p5
-      role: calibration
-      image_uv_px:
-      - 344.0
-      - 155.0
-      map_xy_m:
-      - -1.636
-      - -1.18
-      estimated_map_xy_m:
-      - -1.642113300895185
-      - -1.1685061066489784
-      error_m: 0.013018526498791178
-    - id: p6
-      role: calibration
-      image_uv_px:
-      - 506.0
-      - 210.0
-      map_xy_m:
-      - -1.222
-      - -0.905
-      estimated_map_xy_m:
-      - -1.221900302014778
-      - -0.9108472368089998
-      error_m: 0.005848086694704461
-    fit_error:
-      count: 6
-      mean_m: 0.010562977858402912
-      rmse_m: 0.011407887207619207
-      max_m: 0.017126048733276035
-    validation:
-      status: not_provided
-      statistics: null
-    bbox_anchor: null
-    points_file: /home/hv-01/Trick_or_Bot/tools/webcam_map_points.yaml
-    points_sha256: dbc1de31284a36430e4e7a3dd90dee39ad309c6edf4706ccbbac03c5975a0ca5
-    calibrated_at_utc: '2026-10-13T07:19:39.883926+00:00'
   webcam2:
     camera_id: webcam2
     source: webcam2
@@ -154,7 +31,11 @@ cameras:
     map_frame: map
     map_units: m
     map_reference: null
-    plane: ground
+    # 보정 픽셀은 높이 0.35m의 부착점.
+    # 이 평면을 지원하도록 localizer를 수정한 후 사용한다.
+    plane: parallel_to_ground
+    target_plane_height_m: 0.35
+    map_position_reference: base_link
     image_size:
       width: 640
       height: 480
@@ -165,108 +46,237 @@ cameras:
       undistort: false
     transform_direction: image_pixels_to_map_metres
     homography:
-    - - -0.0007578214767826731
-      - -0.0030824627990916034
-      - -2.381337681642784
-    - - -0.0011404344573160722
-      - 0.0014370309274884332
-      - 0.5259789516430543
-    - - -2.8670706345037817e-05
-      - 0.0003595683816052227
+    - - -0.0028820316760572217
+      - -0.01865429942027449
+      - -2.112244664395076
+    - - -0.001223325481373242
+      - 0.006562427651793157
+      - 0.6162070152964656
+    - - 0.0003050777827908897
+      - 0.0042807603278568526
       - 1.0
     valid_image_polygon_px:
-    - - 543.0
-      - 457.0
-    - - 116.0
-      - 455.0
-    - - 137.0
-      - 305.0
-    - - 331.0
-      - 284.0
-    - - 540.0
-      - 280.0
+    - - 615.0
+      - 171.0
+    - - 94.0
+      - 198.0
+    - - 10.0
+      - 196.0
+    - - 50.0
+      - 83.0
+    - - 98.0
+      - 4.0
+    - - 384.0
+      - 3.0
+    - - 567.0
+      - 8.0
     correspondences:
     - id: p1
       role: calibration
       image_uv_px:
-      - 543.0
-      - 457.0
+      - 98.0
+      - 4.0
       map_xy_m:
-      - -3.667
-      - 0.5034
+      - -2.3742698399905144
+      - 0.4992703961928977
       estimated_map_xy_m:
-      - -3.6574568672424657
-      - 0.49048438748180867
-      error_m: 0.01605878045020795
+      - -2.35840709851642
+      - 0.49910268888123444
+      error_m: 0.015863627984050166
     - id: p2
       role: calibration
       image_uv_px:
-      - 323.0
-      - 453.0
+      - 215.0
+      - 13.0
       map_xy_m:
-      - -3.501
-      - 0.698
+      - -2.6242866500055215
+      - 0.3826653042301369
       estimated_map_xy_m:
-      - -3.486812192701529
-      - 0.70091619550875
-      error_m: 0.01448440789897185
+      - -2.6527622121318735
+      - 0.3910875170142236
+      error_m: 0.02969497106568994
     - id: p3
       role: calibration
       image_uv_px:
-      - 116.0
-      - 455.0
+      - 384.0
+      - 3.0
       map_xy_m:
-      - -3.313
-      - 0.889
+      - -2.930456580205976
+      - 0.12139072323029954
       estimated_map_xy_m:
-      - -3.3369297486455594
-      - 0.9028334559564744
-      error_m: 0.027640502418359858
+      - -2.8981685647044584
+      - 0.14702519257940494
+      error_m: 0.041226714201309723
     - id: p4
       role: calibration
       image_uv_px:
-      - 137.0
-      - 305.0
+      - 567.0
+      - 8.0
       map_xy_m:
-      - -3.091
-      - 0.758
+      - -3.256498114957607
+      - -0.01816058406285226
       estimated_map_xy_m:
-      - -3.097752566532267
-      - 0.7307626753972191
-      error_m: 0.0280618781675416
+      - -3.2268967438583345
+      - -0.020641643106719145
+      error_m: 0.02970516495385957
     - id: p5
       role: calibration
       image_uv_px:
-      - 331.0
-      - 284.0
+      - 50.0
+      - 83.0
       map_xy_m:
-      - -3.255
-      - 0.487
+      - -2.788678352667241
+      - 0.8213004751607467
       estimated_map_xy_m:
-      - -3.210239805617148
-      - 0.5094251903568249
-      error_m: 0.05006360118619617
+      - -2.775990425942495
+      - 0.8023907354849357
+      error_m: 0.022771950710895945
     - id: p6
       role: calibration
       image_uv_px:
-      - 540.0
-      - 280.0
+      - 185.0
+      - 77.0
       map_xy_m:
-      - -3.329
-      - 0.287
+      - -2.9198674908841022
+      - 0.665821346316787
       estimated_map_xy_m:
-      - -3.3668089565901416
-      - 0.2879781406938241
-      error_m: 0.03782160702101525
+      - -2.9448996875057016
+      - 0.6458595328418958
+      error_m: 0.032016946526937276
+    - id: p7
+      role: calibration
+      image_uv_px:
+      - 343.0
+      - 75.0
+      map_xy_m:
+      - -3.1135513588764407
+      - 0.4864010010532045
+      estimated_map_xy_m:
+      - -3.1562447050735
+      - 0.48312343070497826
+      error_m: 0.042818970992885064
+    - id: p8
+      role: calibration
+      image_uv_px:
+      - 537.0
+      - 64.0
+      map_xy_m:
+      - -3.3333608299337802
+      - 0.2832952701809184
+      estimated_map_xy_m:
+      - -3.3758424424692772
+      - 0.26379037901358476
+      error_m: 0.04674535466830499
+    - id: p9
+      role: calibration
+      image_uv_px:
+      - 10.0
+      - 196.0
+      map_xy_m:
+      - -3.1439439370952655
+      - 1.02732848716055
+      estimated_map_xy_m:
+      - -3.1471533757433625
+      - 1.026127954984246
+      error_m: 0.0034266271962732913
+    - id: p10
+      role: calibration
+      image_uv_px:
+      - 94.0
+      - 198.0
+      map_xy_m:
+      - -3.253097999512905
+      - 0.9372290085019572
+      estimated_map_xy_m:
+      - -3.238720370395729
+      - 0.9596578062490221
+      error_m: 0.026641456180355495
+    - id: p11
+      role: calibration
+      image_uv_px:
+      - 318.0
+      - 186.0
+      map_xy_m:
+      - -3.4617379808544713
+      - 0.7534118534041587
+      estimated_map_xy_m:
+      - -3.432445767143431
+      - 0.7647229062970554
+      error_m: 0.03140021817820958
+    - id: p12
+      role: calibration
+      image_uv_px:
+      - 615.0
+      - 171.0
+      map_xy_m:
+      - -3.693163603423231
+      - 0.5159523293827402
+      estimated_map_xy_m:
+      - -3.685381471200474
+      - 0.513659146557488
+      error_m: 0.008112969210005854
+    - id: T1
+      role: validation
+      image_uv_px:
+      - 202.0
+      - 19.0
+      map_xy_m:
+      - -2.7164821518577127
+      - 0.35833736604760746
+      estimated_map_xy_m:
+      - -2.667500463303215
+      - 0.4320197776225726
+      error_m: 0.08847770108424144
+    - id: T2
+      role: validation
+      image_uv_px:
+      - 133.0
+      - 105.0
+      map_xy_m:
+      - -2.798822602392973
+      - 0.8148873919617907
+      estimated_map_xy_m:
+      - -2.9893230650868126
+      - 0.7667901467030069
+      error_m: 0.196478424484854
+    - id: T3
+      role: validation
+      image_uv_px:
+      - 390.0
+      - 112.0
+      map_xy_m:
+      - -3.2132133465958104
+      - 0.5405461414112072
+      estimated_map_xy_m:
+      - -3.331727740676011
+      - 0.5468518732539916
+      error_m: 0.11868202837106476
+    - id: T4
+      role: validation
+      image_uv_px:
+      - 428.0
+      - 19.0
+      map_xy_m:
+      - -3.0390748958194163
+      - 0.1162391790075632
+      estimated_map_xy_m:
+      - -3.0531910944697667
+      - 0.17931219347062294
+      error_m: 0.06463336768104767
     fit_error:
-      count: 6
-      mean_m: 0.029021796190382112
-      rmse_m: 0.03150657868695493
-      max_m: 0.05006360118619617
+      count: 12
+      mean_m: 0.027535414322398078
+      rmse_m: 0.030346645592522634
+      max_m: 0.04674535466830499
+    # T1~T4는 H 계산에서 제외한 검증점이다. 허용 오차에 따른 합격은 미판정.
     validation:
-      status: not_provided
-      statistics: null
-    bbox_anchor: null
+      status: measured
+      statistics:
+        count: 4
+        mean_m: 0.11706788040530197
+        rmse_m: 0.1271760305180054
+        max_m: 0.196478424484854
+    bbox_anchor: bottom_center
     points_file: /home/shbong/Trick_or_Bot/tools/webcam_map_points.yaml
-    points_sha256: 8283233559f4e82193b9a9cf66118557fd927ebd3cba5a174266c4d1c5fdddce
-    calibrated_at_utc: '2026-10-12T15:57:08.340461+00:00'
+    points_sha256: e02cc0524029a73226b58ee44147b42002f9b2c4d874441025eeedbc0d910ecd
+    calibrated_at_utc: '2026-10-13T17:33:30.026677+00:00'

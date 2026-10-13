@@ -27,7 +27,7 @@
 # 보정값을 실행 중 자동 재학습하지 않으며 부우의 직접 시야로 취급하지 않는다.
 # [완료 기준]
 # 검증점의 변환 오차를 확인하고 잘못된 입력에서 유효 좌표가 발행되지 않는다.
-"""Convert one webcam's normalized detections to ground-plane map coordinates."""
+"""Convert one webcam's normalized detections to calibrated planar map XY."""
 
 from copy import deepcopy
 import math
@@ -60,11 +60,18 @@ def _load_calibration(path, camera):
         if not isinstance(entry.get(name), str) or not entry[name].strip():
             raise ValueError(f'Calibration requires {name}')
     for name, expected in (
-        ('map_frame', 'map'), ('map_units', 'm'), ('plane', 'ground'),
+        ('map_frame', 'map'), ('map_units', 'm'), ('plane', 'parallel_to_ground'),
+        ('map_position_reference', 'base_link'),
         ('transform_direction', 'image_pixels_to_map_metres'),
     ):
         if entry.get(name) != expected:
             raise ValueError(f'Calibration {name} must be {expected}')
+    plane_height = entry.get('target_plane_height_m')
+    if (
+        type(plane_height) not in (int, float) or not math.isfinite(plane_height)
+        or plane_height <= 0
+    ):
+        raise ValueError('Calibration requires a finite positive target_plane_height_m')
     if entry.get('bbox_anchor') not in (None, 'bottom_center'):
         raise ValueError('Only bottom_center is supported')
     processing = entry.get('image_processing')
