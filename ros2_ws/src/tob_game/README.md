@@ -264,6 +264,65 @@ ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
   "{command: 3, level: 0, round_id: '${TOB_ROUND_ID}'}"
 ```
 
+**실제 게임에서 HIT·HP가 반영되지 않을 때**
+
+Boo의 `[잡힘 조건 충족]`은 Boo 자체 계산이며 manager의 판정·HIT 발행 증거가 아니다.
+manager는 관측을 검증한 뒤 HP를 차감하고 `/tob/game/event`와 `/tob/game/state`를 발행한다.
+웹의 HP 표시는 `GameState.hp`를 따른다. 아래 진단은 원인을 구분하기 위한 것이며,
+현장에서 발생한 HP 미차감 문제가 해결되었다는 뜻은 아니다.
+
+기존 manager를 종료하고, 수정된 코드를 실제 manager 실행 PC에 반영한 뒤 빌드·재시작한다.
+ROS_DOMAIN_ID·RMW·Discovery Server 설정은 팀에서 사용 중인 환경을 그대로 적용한다.
+
+```bash
+cd ~/trick_or_bot/Trick_or_Bot/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select tob_game
+source install/setup.bash
+
+ros2 launch tob_bringup game.launch.py \
+  level_path:="$HOME/trick_or_bot/Trick_or_Bot/ros2_ws/src/tob_game/config/levels/level1.yaml" \
+  2>&1 | tee /tmp/tob_game_manager.log
+```
+
+진단 코드 적용에는 `params_file` 추가가 필요 없다. 생략하면 설치된 기본
+`game_manager.yaml`을 읽는다. 다른 YAML을 명시해도 관측 검사를 우회하지 않으며,
+내용이 같으면 판정도 같다. 시작 로그의 실제 적용 설정·코드/패키지/레벨 경로와
+ROS 환경을 확인하여 다른 workspace의 설치본 실행이나 PC별 설정 차이를 구분한다.
+
+| 로그 | 확인할 내용과 다음 행동 |
+|---|---|
+| `[게임 명령]` | START/RESUME 수락·거절과 이유. READY 또는 PAUSED이면 먼저 시작·재개가 수락되었는지 확인한다. 위치·안전 입력의 준비 검사 실패도 이 로그로 구분한다. |
+| `[게임 진단]` | phase·회차·HP와 관측 `rx_total`/`stored_total`, 마지막 원본 입력의 수신 경과·source·frame을 본다. `rx_total`이 증가하지 않으면 토픽 수신 경로를, 증가하지만 저장되지 않으면 입력 거부 사유를 확인한다. 저장은 최종 판정 통과를 뜻하지 않는다. |
+| `[잡힘 관측 제외]` | 출처·카메라 frame·감지·map_valid, zero/잘못된 stamp·미래/만료·중복/역순, START/RESUME 이전 관측, 목표 frame·시각 차이, 비유한 좌표·음수/비유한 거리 등 적용되는 검사 결과를 실제 값과 허용값으로 확인한다. |
+| `[잡힘 판정]` | 거리 초과, 유지시간 부족, 이미 사용한 stamp, 쿨다운을 구분한다. 유효한 관측이어도 이 조건 때문에 HIT가 없을 수 있다. 거리·누적시간·남은 쿨다운을 현재 레벨 규칙과 비교한다. |
+| `[잡힘 누적 초기화]` | 사라진 이전 누적시간과 사유를 확인한다. 타이머 사이에 짧은 미탐지·무효 입력이 끼어도 연속 조건은 끊길 수 있다. |
+| `[게임 시계]` | ROS 시계 정지·역행·도약과 판정 콜백 지연을 구분한다. `use_sim_time`, `/clock`, PC 간 시각 차이, 실행 PC 부하를 확인한다. 수신 경과는 단조 시계이고 원본 stamp는 ROS 시계다. |
+| `[ROS 연결 진단]` | 관측 발행자·QoS, 상태 구독 노드·타입·QoS, 상태/사건 연결 수, 중복 발행자를 확인한다. manager가 요구하는 RELIABLE과 발행자 QoS가 맞는지, 실제 manager 외 진단 노드도 상태를 발행하는지 확인한다. |
+| `[HIT 발행]` + `[HP 상태 발행]` | 같은 round의 HIT 및 HP 감소가 함께 기록되면 manager의 발행 경계까지 진행된 것이다. 이후 PC3에서 같은 round의 `/tob/game/state.hp`를 수신하는지, 백엔드와 UI가 그 상태를 반영하는지 확인한다. |
+| `[게임 발행 실패]` | `publish()` 예외가 발생한 실제 토픽·사건·manager 내부 HP를 확인한다. 성공 발행 로그와 구분하며, 예외를 숨기지 않는다. |
+
+진단 요약과 같은 원인의 로그는 2초, ROS 연결 조회는 10초 주기로 제한한다.
+반복 로그는 제한되어 출력되므로 한 줄만 보지 말고 START 전부터 문제가 발생한 뒤까지의
+전체 파일을 보관한다. PC3에서도 같은 ROS 환경으로 아래 읽기 전용 명령을 실행하면
+manager 로그의 회차·HP와 수신값을 비교할 수 있다.
+
+```bash
+ros2 topic echo /tob/game/state
+ros2 topic info -v /tob/target/observation
+ros2 topic info -v /tob/game/state
+```
+
+그래프에서 발행자가 0개이면 해당 manager에서 발견되지 않았다는 뜻이다. 노드 미실행,
+domain/discovery/network 설정 중 어느 것이 원인인지는 그것만으로 확정할 수 없다.
+발행자·구독자가 보이거나 `publish()`가 호출되어도 원격 수신·UI 표시까지 보장하지 않는다.
+프레임 이름 `map`이 같아도 두 로봇의 지도가 실제로 정렬되었다는 증거는 아니다.
+또한 localizer의 `map_valid=true`는 manager의 더 엄격한 시각·시각 차이 검사를
+통과했다는 뜻이 아니다. 허용시간·출처·프레임을 무작정 완화하지 말고 측정값을 확인한다.
+위치·안전 입력은 manager의 START/RESUME 준비 검사에 쓰이며, RUNNING 중 잡힘은
+검증된 관측으로 판단한다. 실제 게임 네트워크에 가짜 관측·상태·안전 허가를 발행하여
+진단하지 않는다. 오프라인 메서드 시험은 아래 검증 명령을 사용한다.
+
 **검증 명령과 범위**
 
 공통 설정 통합 시험은 운영 YAML을 수정하지 않는 fixture를 사용한다. ROS 없는 venv에서
@@ -279,6 +338,8 @@ python3 -m pytest -q backend/test/test_launch_config.py
 
 # 같은 ROS 환경에서 실제 메시지와 관리자 메서드 검사 (노드·DDS 실행 없음)
 python3 -m pytest -q ros2_ws/src/tob_game/test/test_game_manager_observation.py \
+  ros2_ws/src/tob_game/test/test_game_manager_diagnostics.py \
+  ros2_ws/src/tob_game/test/test_capture_diagnostics.py \
   backend/test/test_game_manager_levels.py
 
 # 기존 ROS 패키지 린터
@@ -291,5 +352,8 @@ colcon test-result --verbose
 mock 즉시 탈출·편집 저장·시뮬레이션 스폰/AMCL 구성 경계를 검사한다.
 `tob_game/test/test_game_manager_observation.py`는 잘못 유입된 웹캠 출처의 무시,
 Boo 관측 보존·잡힘·미탐지·만료와 회차/재개 경계를 실제 ROS 메시지로 검사한다.
+`test_game_manager_diagnostics.py`는 미수신·입력 거부·다중 오류·시계 정지·누적 초기화와
+명령/발행 진단을, `test_capture_diagnostics.py`는 모의 그래프에서 미발견·중복 노드·QoS·
+구독자 조회 실패를 검사한다.
 이 메서드 시험은 ROS 노드나 DDS를 실행하지 않으므로 토픽 전달·QoS 호환을 검증하지 않는다.
 Gazebo·Tk GUI·실물 이동·Nav2 취소·안전 정지·지도 정렬·현장 지연은 별도 수동 확인 대상이다.

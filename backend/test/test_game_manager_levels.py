@@ -24,7 +24,9 @@ def manager_fixture(path=LEVELS / 'level1.yaml'):
     """Node.__init__과 rclpy.init을 호출하지 않고 실제 명령 메서드를 사용한다."""
     node = object.__new__(GameManagerNode)
     node._config_file = LEVELS.parent / 'game_manager.yaml'
-    node.settings = {'level_path': str(path), 'max_clock_step_s': 1.0}
+    node.settings = yaml.safe_load(
+        node._config_file.read_text())['game_manager']['ros__parameters']
+    node.settings['level_path'] = str(path)
     node.phase, node.level, node.round_id = GameState.READY, None, ''
     node.round = RoundState(hp=0)
     node._active_ns = 0
@@ -34,13 +36,18 @@ def manager_fixture(path=LEVELS / 'level1.yaml'):
     node._finished = False
     node._ros_ns = lambda: 1_000_000_000
     node._steady_s = lambda: 5.0
+    node._init_capture_diagnostics()
+    node._log_connections = lambda *_: None
     node._readiness_error = lambda *_: ''
     node.states, node.events, node.logs = [], [], []
-    node._state_pub = SimpleNamespace(publish=node.states.append)
-    node._event_pub = SimpleNamespace(publish=node.events.append)
+    node._state_pub = SimpleNamespace(publish=node.states.append, topic_name='/tob/game/state')
+    node._event_pub = SimpleNamespace(publish=node.events.append, topic_name='/tob/game/event')
     node._round_logger = SimpleNamespace(write=node.logs.append)
     node.get_clock = lambda: SimpleNamespace(now=lambda: SimpleNamespace(
         to_msg=lambda: GameState().stamp))
+    node.warnings, node.infos, node.errors = [], [], []
+    node.get_logger = lambda: SimpleNamespace(
+        warning=node.warnings.append, info=node.infos.append, error=node.errors.append)
     return node
 
 
