@@ -56,7 +56,6 @@ HOURGLASS_OFF = glide(500, 1600, 0.40)                                          
 TREAT_DONE = [(784, 0.08), (1047, 0.08), (1319, 0.08), (1568, 0.30)]              # 트릿존 완료
 PUMPKIN_PHEW = glide(900, 500, 0.50)                                               # 따돌림 "휴우~"
 CLOCK_TICK = [(2500, 0.03), (REST, 0.47), (1800, 0.03), (REST, 0.47)] * 2          # 30초·13초 남음 째깍째깍 (두 로봇 같이)
-MIDNIGHT_GONG = [(523, 0.50), (REST, 0.15), (392, 0.90)]                           # 시간 초과 자정 종 (두 로봇 같이)
 
 # 두 로봇이 같이 내는 소리: (부우 음표, 펌킨 음표). 앞의 REST = 상대 차례 기다리기
 DUO_START = ([(784, 0.12), (988, 0.12), (1047, 0.45)],                            # 시작 "띠띠띵~" (한 옥타브 차이)
@@ -67,11 +66,39 @@ DUO_HIT = (glide(1300, 1000, 0.20),                                             
            [(REST, 0.35)] + glide(2000, 1700, 0.20, 5))
 DUO_GATE = ([(REST, 0.75), (1000, 0.10), (REST, 0.04)] + glide(1000, 1400, 0.25),  # 문 열림: 펌킨 "반짝↗" → 부우 "엥?!"
             glide(1800, 2800, 0.30) + [(2637, 0.06), (3136, 0.20)])
-DUO_OVER = ([(1047, 0.10), (REST, 0.03), (1319, 0.30)],                           # 게임오버: 부우 "빠밤!" → 펌킨 "아이고↘"
+DUO_DEAD = ([(1047, 0.10), (REST, 0.03), (1319, 0.30)],                           # 죽음(하트 0): 부우 "빠밤!" → 펌킨 "아이고↘"
             [(REST, 0.60), (2349, 0.15), (2217, 0.15), (2093, 0.15), (1760, 0.40)])
+# 시간 초과: 학교종 "딩동댕동 댕동딩동" (미도레솔 솔레미도)
+DUO_SCHOOL_BELL = (
+    # 부우: 펌킨이 칠 동안 기다렸다가 "댕동딩"(솔레미), 마지막 "동"(도)
+    [(REST, 1.75), (784, 0.35), (REST, 0.05), (1175, 0.35), (REST, 0.05), (1319, 0.35), (REST, 0.05), (1047, 0.50)],
+    # 펌킨: "딩동댕동"(미도레솔, 한 옥타브 위), 부우가 칠 동안 기다렸다가 마지막 "동"(도)은 같이
+    [(2637, 0.35), (REST, 0.05), (2093, 0.35), (REST, 0.05), (2349, 0.35), (REST, 0.05), (1568, 0.35),
+     (REST, 1.40), (2093, 0.50)],
+)
+# GAME OVER 오버음: 둘이 같이 "와-와-와-와아앙↘" (반음씩 세 번 내려가고, 마지막 음은 흔들림). 죽음·학교종 뒤에 이어서 나온다
+DUO_GAME_OVER = (
+    [(1175, 0.28), (REST, 0.04), (1109, 0.28), (REST, 0.04), (1047, 0.28), (REST, 0.04)] + [(988, 0.08), (950, 0.08)] * 5,
+    [(2349, 0.28), (REST, 0.04), (2217, 0.28), (REST, 0.04), (2093, 0.28), (REST, 0.04)] + [(1976, 0.08), (1900, 0.08)] * 5,
+)
 
 HUH_COOLDOWN_S = 3.0  # 인식이 깜빡이면 순찰·의심을 오가서, 웹과 같이 의심 소리는 3초에 한 번만
 TIMEOUT_REASON = '제한시간 초과'  # game_manager가 시간 초과로 끝날 때 보내는 이유 글 (잡혀서 끝나면 '하트 소진')
+
+
+# 끝 소리(죽음·학교종) 뒤에 gap초 쉬고 GAME OVER 오버음을 이어 붙인다
+#   한 번에 보내야 두 로봇이 같은 순간에 오버음을 낸다
+def with_game_over(duo, gap):
+    boo_notes, pumpkin_notes = duo
+    over_boo, over_pumpkin = DUO_GAME_OVER
+    over_at = max(length(boo_notes), length(pumpkin_notes)) + gap  # 오버음이 시작하는 시각 (초)
+    boo_all = boo_notes + [(REST, over_at - length(boo_notes))] + over_boo
+    pumpkin_all = pumpkin_notes + [(REST, over_at - length(pumpkin_notes))] + over_pumpkin
+    return (boo_all, pumpkin_all)
+
+
+END_DEAD = with_game_over(DUO_DEAD, 0.55)            # 죽음 → 2.0초에 오버음
+END_TIMEOUT = with_game_over(DUO_SCHOOL_BELL, 0.40)  # 학교종 → 3.85초에 오버음
 
 
 def make_msg(notes):
@@ -172,10 +199,9 @@ class RobotSoundNode(Node):
         elif msg.event_type == GameEvent.CLEARED:
             self.play_duo(DUO_CLEAR)
         elif msg.event_type == GameEvent.FAILED and msg.reason == TIMEOUT_REASON:
-            self.play_boo(MIDNIGHT_GONG)
-            self.play_pumpkin(MIDNIGHT_GONG)
+            self.play_duo(END_TIMEOUT)
         elif msg.event_type == GameEvent.FAILED:
-            self.play_duo(DUO_OVER)
+            self.play_duo(END_DEAD)
 
     def on_boo_state(self, msg):
         before = self.behavior  # 바뀌기 전 부우 상태
