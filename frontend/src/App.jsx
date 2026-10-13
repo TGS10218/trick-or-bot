@@ -131,7 +131,6 @@ export default function App() {
               <img src="/assets/logo/trick-or-bot.svg" alt="Trick or Bot" />
               <span className="game-title-sub">Candy Escape</span>
             </h1> 
-            <p className="game-subtitle">부우 몰래 시작된 펌킨의 사탕 대탈출!</p> 
             <button
               className="game-start-button"
               onClick={() => openGame(() => setPage('home'))}
