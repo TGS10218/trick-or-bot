@@ -22,6 +22,10 @@ class VideoHub:
         """카메라 콜백이 TF 조회 전에 먼저 묻는다. 버릴 프레임이면 조회 비용도 아낀다."""
         return bool(self.clients) and time.monotonic() - self.last >= self.min_gap
 
+    def has_viewers(self) -> bool:
+        """보는 화면이 하나라도 있는지. 영상 토픽을 필요할 때만 구독하는 데 쓴다."""
+        return bool(self.clients)
+
     def push(self, stamp: float, pose: Pose7 | None, jpeg: bytes) -> None:
         """카메라 스레드에서 호출. JPEG는 디코딩하지 않고 헤더만 붙인다."""
         self.last = time.monotonic()

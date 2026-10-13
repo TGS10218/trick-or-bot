@@ -54,6 +54,9 @@ BOO_STATE_TIMEOUT_S = 1.0  # boo_controller는 10 Hz로 보낸다. 이만큼 끊
 # 플레이어가 마지막으로 전진 명령을 보낸 뒤 이 시간 안에만 벽 안내를 띄운다.
 # Collision Monitor 상태는 바뀔 때만 오므로, 노드가 꺼져 마지막 값이 남아도 안내가 계속 뜨지 않게 하기 위함
 BLOCKED_HOLD_S = 0.5
+# 부우 영상은 관리자 화면이 열려 있을 때만 구독한다 (로봇 Wi-Fi 송신량을 줄이기 위함).
+# 마지막 화면이 닫힌 뒤 이만큼 지나야 구독을 끊는다. 새로고침할 때마다 구독이 끊겼다 붙지 않게 하기 위함
+BOO_VIDEO_IDLE_S = 5.0
 
 
 class RosBridge(Bridge):
@@ -108,7 +111,9 @@ class RosBridge(Bridge):
         self._override_pub = self._node.create_publisher(Bool, boo["override_topic"], LATCHED_QOS)
         self._boo_override = False
         self._boo_sink: VideoSink | None = None
-        self._node.create_subscription(CompressedImage, boo["image_topic"], self._on_boo_image, IMAGE_QOS)
+        self._boo_image_sub = None
+        self._boo_viewed_at = 0.0  # 관리자 화면이 마지막으로 열려 있던 시각 (monotonic)
+        self._node.create_timer(1.0, self._update_boo_image_sub)
 
         # 로봇별 배터리·도킹 상태와 도킹 액션
         self._status = {r: {"docked": None, "battery": None, "dock_busy": None} for r in ROBOTS}
@@ -361,6 +366,21 @@ class RosBridge(Bridge):
         return self._latest_pose(self._boo_tf, self._boo_map, self._boo_base)
 
     # ---- 영상 ----
+    def _update_boo_image_sub(self) -> None:
+        """관리자 화면이 열리면 부우 영상을 구독하고, 모두 닫히면 끊는다. executor 스레드에서 1초마다 돈다."""
+        now = time.monotonic()
+        if self._boo_sink is not None and self._boo_sink.has_viewers():
+            self._boo_viewed_at = now
+            if self._boo_image_sub is None:
+                topic = ROBOT["boo"]["image_topic"]
+                self._boo_image_sub = self._node.create_subscription(
+                    CompressedImage, topic, self._on_boo_image, IMAGE_QOS)
+                self._node.get_logger().info(f"관리자 화면 열림: 부우 영상 구독 시작 ({topic})")
+        elif self._boo_image_sub is not None and now - self._boo_viewed_at >= BOO_VIDEO_IDLE_S:
+            self._node.destroy_subscription(self._boo_image_sub)
+            self._boo_image_sub = None
+            self._node.get_logger().info("관리자 화면 닫힘: 부우 영상 구독 중지")
+
     def _on_boo_image(self, msg: CompressedImage) -> None:
         sink = self._boo_sink
         if sink is None or not sink.want_frame():
