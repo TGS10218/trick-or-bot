@@ -88,8 +88,8 @@ async def ws_game(ws: WebSocket):
                     teleop.halt("다른 탭이 조작권을 가져감")
                     await _notify(prev, '{"t":"busy"}')
                 await ws.send_text('{"t":"own"}')
-            if t == "k" and game.state in ("clear", "over"):
-                t = "k-ignored"  # 회차가 끝나면 다음 시작 전까지 로봇을 움직이지 않는다
+            if t == "k" and game.state in ("clear", "over", "paused"):
+                t = "k-ignored"  # 일시정지 중이거나 회차가 끝나면 로봇을 움직이지 않는다
             if ws is teleop.owner:
                 if t == "k":
                     teleop.on_keys(int(msg.get("b", 0)) & 0xF)
@@ -106,6 +106,18 @@ async def ws_game(ws: WebSocket):
                         teleop.halt("다른 탭이 조작권을 가져감")
                         await _notify(prev, '{"t":"busy"}')
                     await ws.send_text('{"t":"own"}')
+            if t in ("pause", "resume"):
+                # 플레이 중인 화면만 일시정지·재개할 수 있다. 관전 화면의 요청은 거절한다
+                if _role(ws) == "watch":
+                    err = "관전 중에는 일시정지·재개할 수 없습니다"
+                elif t == "pause":
+                    teleop.halt("일시정지")
+                    err = await game.pause()
+                else:
+                    err = await game.resume()
+                if err is not None:
+                    label = "일시정지" if t == "pause" else "재개"
+                    await ws.send_text(json.dumps({"t": "err", "m": f"{label}할 수 없음: {err}"}))
             if t == "cdlog":
                 # 브라우저가 보고한 측정값 (서버 시계 기준으로 환산된 ms)
                 log.info("측정 %s: 판정→수신 %.0f ms, 판정→화면에서 사라짐 %.0f ms",

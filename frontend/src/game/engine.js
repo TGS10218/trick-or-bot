@@ -181,6 +181,8 @@ export class GameEngine {
   }
 
   sendStart() { this.send({ t: 'start', lv: this.lv }); }
+  sendPause() { this.setMask(0); this.send({ t: 'pause' }); }
+  sendResume() { this.send({ t: 'resume' }); }
 
   onGameMessage(raw) {
     if (this.stopped) return;

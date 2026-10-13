@@ -485,6 +485,39 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
     if (count != null) playDing(count === 0);
   }, [count]);
 
+  // 일시정지: ESC = 일시정지 / 재개. 재개는 3 → 2 → 1 카운트다운 뒤에 보낸다
+  const [resumeCount, setResumeCount] = useState(null);
+  const canPause = !!snap?.connected && !snap?.error && !watching;
+  const startResume = () => setResumeCount((n) => n ?? 3);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code !== 'Escape' || e.repeat || !canPause) return;
+      if (game.s === 'run') engine?.sendPause();
+      else if (game.s === 'paused') startResume();
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [canPause, game.s, engine]);
+  useEffect(() => {
+    if (game.s !== 'paused') setResumeCount(null);
+  }, [game.s]);
+  useEffect(() => {
+    if (resumeCount == null) return undefined;
+    playDing(resumeCount === 0);
+    if (resumeCount === 0) {
+      engine?.sendResume();
+      const id = setTimeout(() => setResumeCount(null), 1500);  // 거절되면 다시 일시정지 메뉴로
+      return () => clearTimeout(id);
+    }
+    const id = setTimeout(() => setResumeCount(resumeCount - 1), 1000);
+    return () => clearTimeout(id);
+  }, [resumeCount]);
+  // 종료: 기록 없이 회차를 초기화하고 처음 화면으로
+  const quit = async () => {
+    await fetch('/api/game/reset', { method: 'POST' }).catch(() => {});
+    onRestart();
+  };
+
   if (snap?.error) {
     return (
       <div className="pr-overlay">
@@ -511,14 +544,28 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
   }
 
   if (game.s === 'paused') {
-    return <div className="pr-overlay"><div><h1>일시정지</h1><p>게임이 재개되면 이어서 진행합니다.</p></div></div>;
+    return (
+      <div className="pr-overlay">
+        <div>
+          <h1>일시정지</h1>
+          {resumeCount != null ? (
+            <div className="pr-countdown">{resumeCount > 0 ? resumeCount : 'GO!'}</div>
+          ) : (
+            <>
+              <p className="pr-small">ESC 또는 재개를 누르면 3초 뒤에 이어서 진행합니다</p>
+              <div className="pr-pause-actions">
+                <button type="button" className="pr-button" onClick={startResume}>재개</button>
+                <button type="button" className="pr-button secondary" onClick={quit}>종료</button>
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    );
   }
 
   if (game.s === 'over') {
-    const restart = async () => {
-      await fetch('/api/game/reset', { method: 'POST' }).catch(() => {});
-      onRestart();
-    };
+    const restart = quit;
     return (
       <div className="pr-overlay">
         <div>
@@ -582,6 +629,17 @@ function WatchOverlay({ game, total, collected, onLeave }) {
         <div>
           <h1>👀 관전 모드</h1>
           <p>게임이 끝났어요. 다음 판이 시작되면 이 화면에서 이어서 볼 수 있어요.</p>
+          {leave}
+        </div>
+      </div>
+    );
+  }
+  if (game.s === 'paused') {
+    return (
+      <div className="pr-overlay">
+        <div>
+          <h1>일시정지</h1>
+          <p className="pr-small">관전 중 · 플레이어가 재개하면 이어서 볼 수 있어요</p>
           {leave}
         </div>
       </div>

@@ -335,8 +335,15 @@ class RosBridge(Bridge):
     async def request_reset(self, round_id: str) -> tuple[bool, str]:
         return await self._game_command(GameCommand.Request.RESET, 0, round_id)
 
+    async def request_pause(self, round_id: str) -> tuple[bool, str]:
+        return await self._game_command(GameCommand.Request.PAUSE, 0, round_id)
+
+    async def request_resume(self, round_id: str) -> tuple[bool, str]:
+        return await self._game_command(GameCommand.Request.RESUME, 0, round_id)
+
     async def _game_command(self, command: int, level: int, round_id: str) -> tuple[bool, str]:
-        name = {GameCommand.Request.START: "START", GameCommand.Request.RESET: "RESET"}.get(command, str(command))
+        name = {GameCommand.Request.START: "START", GameCommand.Request.PAUSE: "PAUSE",
+                GameCommand.Request.RESUME: "RESUME", GameCommand.Request.RESET: "RESET"}.get(command, str(command))
         if not self._game_cmd.service_is_ready():
             return False, "게임 관리자(game_manager)에 연결되지 않았습니다"
         req = GameCommand.Request(command=command, level=level, round_id=round_id)

@@ -25,6 +25,7 @@ class Game:
     """ROS 판정 상태를 화면에 전달한다. mock 모드에서만 자체 판정한다.
 
     상태: ready(시작 전) → run(진행 중) ↔ paused(일시정지) → clear(탈출 성공) | over(실패)
+    일시정지 중에는 판정·게임 시간·효과 시간이 멈추고, 종료하면 기록 없이 ready로 돌아간다.
     사탕을 모두 모으고 트릿존(있는 레벨만)을 모두 완료하면 탈출 가능하며 탈출존 안이면 같은 주기에 성공한다.
     트릿존은 펌킨이 반경 안에 머문 시간을 존마다 누적해 hold초에 닿으면 완료한다 (나갔다 와도 이어서 센다).
 
@@ -76,7 +77,8 @@ class Game:
         self.treated: dict[str, float] = {}    # 완료한 트릿존 id → 완료 시각
         self.t0: float | None = None           # 시작 시각
         self.t_end: float | None = None        # clear·over 시각
-        self.paused_elapsed: float | None = None  # ROS PAUSED 경과시간 (브라우저 시계로 계산하지 않음)
+        self.paused_elapsed: float | None = None  # PAUSED 경과시간 (브라우저 시계로 계산하지 않음)
+        self.paused_at: float | None = None    # mock 일시정지 시각. 재개하면 그만큼 t0을 미룬다
         self.opened_at: float | None = None    # 문이 열린 시각
         # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 상태·게이지는 run()이 bridge.boo_state()로 채운다
         self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0}
@@ -279,6 +281,37 @@ class Game:
         await self.broadcast(self.hud_msg())
         await self.broadcast(self.interactions_msg())
         await self._set_state("run")
+
+    async def pause(self) -> str | None:
+        """진행 중인 회차를 일시정지한다. 판정과 게임 시간이 멈춘다. 거절되면 사유를 돌려준다."""
+        if self.state != "run":
+            return "진행 중인 회차만 일시정지할 수 있습니다"
+        if self.bridge.remote_game:
+            accepted, message = await self.bridge.request_pause(self.round_id)
+            if not accepted:
+                log.warning("일시정지 거절: %s", message)
+                return message or "게임 관리자가 일시정지를 거절했습니다"
+            return None  # 화면 상태는 다음 GameState로 바뀐다
+        self.paused_at = time.time()
+        self.paused_elapsed = self._timer_elapsed()
+        await self._set_state("paused")
+        return None
+
+    async def resume(self) -> str | None:
+        """일시정지한 회차를 이어서 진행한다. 거절되면 사유를 돌려준다."""
+        if self.state != "paused":
+            return "일시정지한 회차만 재개할 수 있습니다"
+        if self.bridge.remote_game:
+            accepted, message = await self.bridge.request_resume(self.round_id)
+            if not accepted:
+                log.warning("재개 거절: %s", message)
+                return message or "게임 관리자가 재개를 거절했습니다"
+            return None
+        # 멈춰 있던 시간만큼 시작 시각을 미뤄 게임 시간·효과 시간이 흐르지 않은 것으로 만든다
+        self.t0 += time.time() - self.paused_at
+        self.paused_at = self.paused_elapsed = None
+        await self._set_state("run")
+        return None
 
     async def reset(self) -> str | None:
         """시작 전 상태로. game_manager가 RESET을 거절하면 사유를 돌려준다."""

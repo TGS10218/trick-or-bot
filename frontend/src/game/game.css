@@ -165,6 +165,8 @@
 .pr-nodebug .pr-debug { display: none; }
 
 /* 카운트 다운 */
+.pr-pause-actions { display: flex; gap: 12px; justify-content: center; }
+.pr-button.secondary { background: #4a3a5c; color: #f1e6ff; }
 .pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
                 text-shadow: 0 0 30px rgba(255,140,0,.7); }
 

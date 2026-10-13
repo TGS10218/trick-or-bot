@@ -41,6 +41,14 @@ class Bridge(ABC):
         """게임 관리자에게 회차 초기화를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
         return True, ""
 
+    async def request_pause(self, round_id: str) -> tuple[bool, str]:
+        """게임 관리자에게 일시정지를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
+        return True, ""
+
+    async def request_resume(self, round_id: str) -> tuple[bool, str]:
+        """게임 관리자에게 재개를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
+        return True, ""
+
     def game_state(self) -> dict | None:
         """game_manager의 마지막 GameState (remote_game일 때만). 아직 못 받았으면 None."""
         return None
