@@ -229,9 +229,13 @@ class GameManagerNode(Node):
             return
         self._capture_log_times[key] = received
         logger = self.get_logger()
-        log = logger.warning if warning else logger.info
         phase = PHASE_NAMES.get(self.phase, str(self.phase))
-        log(f'[{label}] round={self.round_id!r} phase={phase} {detail}')
+        message = f'[{label}] round={self.round_id!r} phase={phase} {detail}'
+        # rclpy는 호출 위치별로 심각도를 고정하므로 서로 다른 줄에서 호출한다.
+        if warning:
+            logger.warning(message)
+        else:
+            logger.info(message)
 
     def _log_capture(self, key, detail, received, *, warning=True):
         """진행 중 잡힘 입력의 제외 사유 또는 정상 판정 상태를 기록한다."""
@@ -549,14 +553,19 @@ class GameManagerNode(Node):
         response.phase = self.phase
         name = {request.START: 'START', request.PAUSE: 'PAUSE', request.RESUME: 'RESUME',
                 request.RESET: 'RESET'}.get(command, str(command))
-        log = self.get_logger().warning if error else self.get_logger().info
-        log(f'[게임 명령] {name} {"거절" if error else "수락"}: '
+        message = (
+            f'[게임 명령] {name} {"거절" if error else "수락"}: '
             f'request_round={request.round_id!r} current_round={self.round_id!r} '
             f'phase={PHASE_NAMES.get(previous_phase, previous_phase)}→'
             f'{PHASE_NAMES.get(self.phase, self.phase)} hp={self.round.hp} '
             f'hold={self.round.hold_s:.3f}s '
             f'cooldown={max(0.0, self.round.cooldown_until_s - self.round.elapsed_s):.3f}s; '
             f'{response.message}')
+        # 수락(INFO)과 거절(WARN)이 같은 호출 위치를 공유하지 않게 한다.
+        if error:
+            self.get_logger().warning(message)
+        else:
+            self.get_logger().info(message)
         if command == request.START and not error:
             self.get_logger().info(
                 f'[게임 규칙] round={self.round_id} level_path={candidate_path} '
