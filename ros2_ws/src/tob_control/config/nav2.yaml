@@ -6,7 +6,10 @@ bt_navigator:
     odom_topic: odom
     bt_loop_duration: 10
     default_server_timeout: 20
-    wait_for_service_timeout: 1000
+    # 2026-10-13: 1000 → 10000 ms. bt_navigator가 활성화될 때 compute_path_to_pose 등 action server를 이 시간 안에 못 찾으면
+    #   "action server not available after waiting for 1.00s"로 BT 로드에 실패하고 lifecycle manager가 시작을 중단했다(real_nav46_261013_181242).
+    #   네트워크(Discovery Server)에서 서버 발견이 1초 넘게 걸리는 환경이라 넉넉히 둔다. 서버가 있으면 기다리지 않고 바로 진행한다.
+    wait_for_service_timeout: 10000
     action_server_result_timeout: 900.0
     navigators: ["navigate_to_pose", "navigate_through_poses"]
     navigate_to_pose:
