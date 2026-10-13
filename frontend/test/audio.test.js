@@ -10,6 +10,10 @@
 //   3. 배경음   playBgm      1초 안에 반복 재생되고, 다른 곡을 틀면 앞 곡이 멈춘다 (한 번에 한 곡)
 //   4. 음소거   setMuted     효과음·배경음·카운트다운 "띵"이 스피커까지 볼륨 0, 두근두근은 아예 재생하지 않는다
 //   5. 음소거 해제           다시 들린다
+//   6. 종류별 볼륨 setVolume 배경음 볼륨을 0으로 하면 배경음만 안 들리고, 효과음·대사는 그대로 들린다
+//   7. 종류별 볼륨           효과음 볼륨 0.5는 효과음 크기를 반으로 만든다
+//   8. 이어 틀기     playSfx      시작초를 주면 파일의 그 지점부터 튼다 (일시정지 뒤 째깍)
+//   9. 일시정지      setBgmPaused 배경음 소리만 0이 됐다가 되돌아오고, 곡은 새로 틀지 않는다 (이어서 나온다)
 //
 // 방법: Node에는 브라우저 소리 기능(Web Audio)이 없어서, 실제 소리 대신
 // "어떤 소리를 언제 틀었고, 스피커까지 가는 길의 볼륨이 얼마인지"를 기록하는 가짜 AudioContext를 쓴다.
@@ -50,7 +54,7 @@ class FakeAudioContext {
   createBufferSource() {
     return fakeNode({
       buffer: null, loop: false, loopStart: 0, loopEnd: 0, playbackRate: fakeParam(1), onended: null,
-      start() { played.push({ node: this, name: this.buffer.name, at: Date.now() }); },
+      start(when = 0, offset = 0) { played.push({ node: this, name: this.buffer.name, at: Date.now(), offset }); },
       stop() { this.stopped = true; },
       addEventListener() {},
     });
@@ -152,4 +156,60 @@ test('음소거를 풀면 다시 들린다', async () => {
   audio.setMuted(false);
   await audio.playSfx('candy_get');
   assert.ok(loudness(lastPlayed('sfx/candy_get.mp3').node) > 0, '음소거를 풀었는데 소리가 0이다');
+});
+
+test('볼륨: 배경음 볼륨을 0으로 하면 배경음만 들리지 않는다', async () => {
+  audio.setVolume('bgm', 0);
+  try {
+    await audio.playBgm('lobby');
+    assert.equal(loudness(lastPlayed('bgm/lobby.mp3').node), 0, '배경음 볼륨이 0인데 배경음이 들린다');
+
+    await audio.playSfx('candy_get');
+    assert.ok(loudness(lastPlayed('sfx/candy_get.mp3').node) > 0, '배경음만 줄였는데 효과음이 안 들린다');
+
+    await audio.playVoice('boo_hmm');
+    const voice = played.filter(x => x.name.startsWith('voice/boo_hmm_')).at(-1);
+    assert.ok(loudness(voice.node) > 0, '배경음만 줄였는데 대사가 안 들린다');
+  } finally {
+    audio.setVolume('bgm', 1);
+    audio.stopBgm();
+  }
+});
+
+test('볼륨: 효과음 볼륨 0.5는 효과음 크기를 반으로 만든다', async () => {
+  audio.setVolume('sfx', 0.5);
+  try {
+    await audio.playSfx('candy_get');
+    assert.equal(loudness(lastPlayed('sfx/candy_get.mp3').node), 0.5, '효과음 볼륨이 반영되지 않았다');
+    assert.equal(audio.getVolume('sfx'), 0.5);
+  } finally {
+    audio.setVolume('sfx', 1);
+  }
+});
+
+test('이어 틀기: 시작초를 주면 효과음을 파일의 그 지점부터 튼다', async () => {
+  await audio.playSfx('clock_tick', 5);
+  assert.equal(lastPlayed('sfx/clock_tick.mp3').offset, 5, '5초 지점부터 틀지 않았다');
+
+  await audio.playSfx('candy_get');
+  assert.equal(lastPlayed('sfx/candy_get.mp3').offset, 0, '시작초가 없으면 처음부터 틀어야 한다');
+  audio.stopGameSounds();
+});
+
+test('일시정지: 배경음은 소리만 줄었다가 되돌아오고, 곡을 새로 틀지 않는다', async () => {
+  await audio.playBgm('patrol_sneaky');
+  const patrol = lastPlayed('bgm/patrol_sneaky.mp3');
+  try {
+    audio.setBgmPaused(true);
+    assert.equal(loudness(patrol.node), 0, '일시정지인데 배경음이 들린다');
+    assert.notEqual(patrol.node.stopped, true, '일시정지에서 곡을 멈추면 재개 때 처음부터 나온다');
+
+    const before = played.length;
+    await audio.playBgm('patrol_sneaky');  // 재개: 같은 곡
+    audio.setBgmPaused(false);
+    assert.equal(played.length, before, '같은 곡인데 새로 틀었다');
+    assert.ok(loudness(patrol.node) > 0, '재개했는데 배경음이 안 들린다');
+  } finally {
+    audio.stopBgm();
+  }
 });
