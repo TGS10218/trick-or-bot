@@ -5,8 +5,8 @@
 
 Writes an annotated top-down map and JSON under artifacts/art-preview/level3/geometry. This
 does not start a bridge, initialize localization, or send robot commands.
-The proposed second camera extends the PGM's coordinate grid; it is not a
-measured physical camera installation or a camera calibration.
+The second camera uses the same PGM coordinate frame on exterior ground;
+its placement is not a physical camera installation or camera calibration.
 """
 import argparse
 from collections import deque
@@ -22,18 +22,18 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from backend.app.levels import _read_pgm, load_level
+from backend.app.levels import _read_pgm, load_level, public_session
 from backend.app.bridge.mock_bridge import CM_FRONT, CM_HALF_W, _seg_hits_box, _wall_segments
 
 
-def rendered_geometry(layout):
+def rendered_geometry(layout, map_data=None):
     """Read bounds/FOV from real Three.js models, without duplicating art offsets."""
     code = r"""
 import * as THREE from './frontend/node_modules/three/build/three.module.js';
-import { createTreatHouseModel, createWatcherModel } from './frontend/src/game/interactionModels.js';
+import { createInteractionEnvironment } from './frontend/src/game/createInteractionEnvironment.js';
+import { createMapEnvironment } from './frontend/src/game/createMapEnvironment.js';
 import { getLevelTheme } from './frontend/src/game/levelThemes.js';
-import { toWorld, yawToRotY } from './frontend/src/game/quarterProjection.js';
-const layout = JSON.parse(process.argv[1]);
+const { layout, map } = JSON.parse(process.argv[1]);
 const theme = getLevelTheme(3);
 function bounds(object) {
   const box = new THREE.Box3().setFromObject(object);
@@ -41,16 +41,44 @@ function bounds(object) {
     height_m: box.max.y - box.min.y };
 }
 const pad = layout.art_zones.treat[0];
-const house = createTreatHouseModel({ themeLevel: 3, padRadius: pad.radius_m,
-  appearance: theme.interactions.treat });
-house.group.position.copy(toWorld(pad.position.x, pad.position.y));
-house.group.updateMatrixWorld(true);
+const environment = createInteractionEnvironment({ artZones: layout.art_zones, items: layout.items }, theme, { labels: false });
+environment.group.updateMatrixWorld(true);
+const house = environment.treats.get(pad.id);
+const wallBoxes = [];
+if (map) {
+  const walls = createMapEnvironment(map, theme); walls.updateMatrixWorld(true);
+  walls.traverse(object => {
+    if (!object.isInstancedMesh) return;
+    object.geometry.computeBoundingBox();
+    for (let i = 0; i < object.count; i++) {
+      const matrix = new THREE.Matrix4(); object.getMatrixAt(i, matrix); matrix.premultiply(object.matrixWorld);
+      wallBoxes.push(object.geometry.boundingBox.clone().applyMatrix4(matrix));
+    }
+  });
+}
+function pointMap(point) { return { x: point.x, y: -point.z }; }
+function objectAnchor(object) { return pointMap(object.getWorldPosition(new THREE.Vector3())); }
+function firstVertex(object) {
+  return pointMap(object.localToWorld(new THREE.Vector3().fromBufferAttribute(object.geometry.getAttribute('position'), 0)));
+}
+function boxGap(a, b) {
+  return Math.hypot(...['x', 'y', 'z'].map(axis => Math.max(a.min[axis] - b.max[axis], b.min[axis] - a.max[axis], 0)));
+}
+function wallClearance(model) {
+  if (!wallBoxes.length) return null;
+  const overall = new THREE.Box3().setFromObject(model.body);
+  const nearby = wallBoxes.filter(box => boxGap(box, overall) < .5);
+  let distance = Infinity;
+  model.body.traverse(object => {
+    if (!object.isMesh) return;
+    object.geometry.computeBoundingBox();
+    const box = object.geometry.boundingBox.clone().applyMatrix4(object.matrixWorld);
+    for (const wall of nearby) distance = Math.min(distance, boxGap(box, wall));
+  });
+  return Number.isFinite(distance) ? distance : null;
+}
 const cameras = layout.art_zones.webcam.map(zone => {
-  const model = createWatcherModel({ themeLevel: 3, fanRadius: zone.range_m,
-    fanAngleRad: zone.fov_rad, appearance: theme.interactions.watcher });
-  model.group.position.copy(toWorld(zone.position.x, zone.position.y));
-  model.group.rotation.y = Math.PI / 2 + yawToRotY(zone.yaw_rad);
-  model.group.updateMatrixWorld(true);
+  const model = environment.webcams.get(zone.id);
   const fan = model.group.getObjectByName('visual-fan-only');
   const vertices = fan.geometry.getAttribute('position'), offsets = [], distances = [];
   for (let i = 0; i < vertices.count; i++) {
@@ -61,14 +89,29 @@ const cameras = layout.art_zones.webcam.map(zone => {
     offsets.push(Math.atan2(Math.sin(angle), Math.cos(angle)));
     distances.push(Math.hypot(dx, dy));
   }
-  return { id: zone.id, figure_bounds: bounds(model.group.getObjectByName('watcher-pedestal-and-figure')),
+  const figureBounds = bounds(model.body), anchors = {
+    model: objectAnchor(model.group), pedestal: objectAnchor(model.body), fan: firstVertex(fan),
+    outline: firstVertex(model.border), debug: objectAnchor(environment.markers.getObjectByName(`coordinate-${zone.id}`)),
+  };
+  const normalWallGap = wallClearance(model);
+  model.setVisualState({ detected: true }); model.group.updateMatrixWorld(true);
+  anchors.warning = objectAnchor(model.group);
+  let alertWallGap = wallClearance(model);
+  for (let i = 0; i < 10; i++) {
+    model.update(.1); model.group.updateMatrixWorld(true);
+    if (alertWallGap !== null) alertWallGap = Math.min(alertWallGap, wallClearance(model));
+  }
+  model.setVisualState({ detected: false }); model.group.updateMatrixWorld(true);
+  return { id: zone.id, figure_bounds: figureBounds, anchors,
+    wall_mesh_aabb_gap_m: normalWallGap, alert_wall_mesh_aabb_gap_m: alertWallGap,
     rendered_boundary_offsets_rad: [Math.min(...offsets), Math.max(...offsets)],
     rendered_range_m: Math.max(...distances) };
 });
-console.log(JSON.stringify({ house: bounds(house.house), fence: bounds(house.fence), cameras }));
+console.log(JSON.stringify({ house: bounds(house.house), fence: bounds(house.fence),
+  webcam_count: environment.webcams.size, cameras }));
 """
     node = shutil.which('node') or str(Path.home() / '.local/bin/node')
-    result = subprocess.run([node, '--input-type=module', '-e', code, json.dumps(layout)],
+    result = subprocess.run([node, '--input-type=module', '-e', code, json.dumps({'layout': layout, 'map': map_data})],
                             cwd=ROOT, text=True, capture_output=True, check=True)
     return json.loads(result.stdout)
 
@@ -116,7 +159,8 @@ def audit():
     assert layout['treat_zones'] == old['treat_zones'], 'Level 2 treat gameplay must be reused'
     for key in ('position', 'yaw_rad', 'range_m'):
         assert cameras[0][key] == old['art_zones']['webcam'][0][key], f'Left camera {key} changed'
-    geometry = rendered_geometry(layout)
+    geometry = rendered_geometry(layout, public_session(cfg, mock=True)['map'])
+    assert geometry['webcam_count'] == 2
     camera_reports = []
     for camera, model in zip(cameras, geometry['cameras']):
         assert math.isclose(camera['fov_rad'], math.radians(25), abs_tol=1e-12)
@@ -125,6 +169,8 @@ def audit():
         assert math.isclose(hi, math.radians(12.5), abs_tol=1e-6)
         assert math.isclose(model['rendered_range_m'], camera['range_m'], abs_tol=1e-6)
         x, y = camera['position']['x'], camera['position']['y']
+        for name, anchor in model['anchors'].items():
+            assert math.isclose(anchor['x'], x, abs_tol=1e-9) and math.isclose(anchor['y'], y, abs_tol=1e-9), f'{camera["id"]} {name} anchor differs'
         yaw, distance = camera['yaw_rad'], camera['range_m']
         tip = x + math.cos(yaw) * distance, y + math.sin(yaw) * distance
         assert not free(*cell(x, y)), 'Camera anchor must stay outside known playable space'
@@ -134,16 +180,20 @@ def audit():
                                'measured_floor_fov_deg': math.degrees(hi - lo)})
 
     right = cameras[1]
-    # This target is documented in the canonical YAML proposal. It is a PGM
-    # cell, not a pixel of the reference drawing or a second runtime config.
-    target = point(76, 74)
-    assert free(76, 74)
+    # Derive the approach from this camera's configured anchor, yaw and range.
+    # Moving the anchor must not rotate it toward the previous fixed target.
+    target = tuple(camera_reports[1]['axis_endpoint'][axis] for axis in ('x', 'y'))
+    target_cell = cell(*target)
+    assert free(*target_cell)
     dx, dy = target[0] - right['position']['x'], target[1] - right['position']['y']
     assert dx < 0 < dy, 'Second camera should face map northwest'
     assert math.isclose(math.atan2(dy, dx), right['yaw_rad'], abs_tol=1e-12)
-    assert math.hypot(dx, dy) <= right['range_m']
+    assert math.isclose(math.hypot(dx, dy), right['range_m'], abs_tol=1e-12)
     house, figure = geometry['house'], geometry['cameras'][1]['figure_bounds']
-    assert figure['min_x'] > house['max_x'], 'New watcher overlaps the house footprint'
+    assert figure['max_y'] < house['min_y'], 'Right watcher must stay south of the house'
+    assert figure['max_y'] < geometry['fence']['min_y'], 'Right watcher overlaps the low south fence'
+    for key in ('wall_mesh_aabb_gap_m', 'alert_wall_mesh_aabb_gap_m'):
+        assert geometry['cameras'][1][key] > 0, 'Right watcher overlaps rendered map walls'
     assert house['min_x'] > treat['position']['x'] + treat['radius_m'], 'House overlaps blue pad'
     assert geometry['fence']['max_y'] < treat['position']['y'] - treat['radius_m'], 'Fence crosses pad'
 
@@ -177,7 +227,7 @@ def audit():
 
     start = layout['start_poses']['pumpkin']
     start_cell = cell(start['x'], start['y'])
-    goals = {'treat': cell(pad_x, pad_y), 'hourglass': cell(item_x, item_y), 'camera_approach': (76, 74)}
+    goals = {'treat': cell(pad_x, pad_y), 'hourglass': cell(item_x, item_y), 'camera_approach': target_cell}
     previous, pending = {start_cell: None}, deque([start_cell])
     while pending and not all(goal in previous for goal in goals.values()):
         current = pending.popleft()
@@ -205,12 +255,13 @@ def audit():
         'display_config': str(Path(cfg['_display_path']).relative_to(ROOT)),
         'map_yaml': str(Path(cfg['_map_path']).relative_to(ROOT)),
         'map': {key: value for key, value in grid.items() if key != 'occ'},
-        'proposal_basis': 'Actual PGM grid plus rendered house bounds; reference image supplies topology only',
+        'proposal_basis': 'Common YAML map anchors; actual PGM and rendered house, fence, watcher and wall geometry',
         'treat': {**treat, 'pgm_row_col': cell(pad_x, pad_y), 'matches_level2': True,
                   'pad_nonfree_clearance_m': nearest_nonfree(pad_x, pad_y) - treat['radius_m']},
         'webcams': camera_reports,
-        'right_camera_target': {'position': dict(zip(('x', 'y'), target)), 'pgm_row_col': [76, 74],
-                                'house_figure_gap_m': figure['min_x'] - house['max_x']},
+        'right_camera_target': {'position': dict(zip(('x', 'y'), target)), 'pgm_row_col': target_cell,
+                                'house_figure_gap_m': house['min_y'] - figure['max_y'],
+                                'fence_figure_gap_m': geometry['fence']['min_y'] - figure['max_y']},
         'hourglass': {**hourglass, 'pgm_row_col': cell(item_x, item_y),
                       'nonfree_clearance_m': nearest_nonfree(item_x, item_y)},
         'geometry': geometry, 'paths': paths,
@@ -287,7 +338,7 @@ def annotate(report, pixels, destination):
     item = report['hourglass']
     lines.extend(['Hourglass (proposed):', f"x {item['position']['x']:.3f}  y {item['position']['y']:.3f}",
                   f"PGM cell {item['pgm_row_col']}", f"Enabled: {item['enabled']}", '',
-                  'Camera 2: proposed position', 'Grid extended beyond PGM', 'Faces known-free approach', 'No physical calibration', '',
+                  'Camera 2: exterior position', 'Below the house / low fence', 'Faces known-free approach', 'No physical calibration', '',
                   'Teal box: real house bounds', 'Red boxes: real spider bounds', 'Blue: authoritative pad center', 'Yellow: hourglass anchor'])
     for line in lines:
         draw.text((panel_x, panel_y), line, fill='#294753', font=font)
@@ -307,6 +358,9 @@ def main():
     print(json.dumps({'passed': True, 'output': str(args.output),
                       'floor_fov_degrees': [camera['measured_floor_fov_deg'] for camera in report['webcams']],
                       'house_watcher_gap_m': report['right_camera_target']['house_figure_gap_m'],
+                      'fence_watcher_gap_m': report['right_camera_target']['fence_figure_gap_m'],
+                      'right_watcher_wall_mesh_gap_m': report['webcams'][1]['wall_mesh_aabb_gap_m'],
+                      'right_watcher_alert_wall_mesh_gap_m': report['webcams'][1]['alert_wall_mesh_aabb_gap_m'],
                       'hourglass_enabled': report['hourglass']['enabled']}, indent=2))
 
 
