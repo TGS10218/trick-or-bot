@@ -66,7 +66,9 @@ def generate_launch_description():
         executable='boo_controller_node',
         namespace=namespace,
         parameters=[LaunchConfiguration('control_params'),
-                    {'use_sim_time': use_sim_time}],
+                    {'use_sim_time': use_sim_time,
+                     # 복귀 노드가 시작 절차(초기 위치·언도킹)를 맡으므로, 복귀 노드를 끄면 시작 준비 신호를 기다리지 않는다
+                     'wait_start_ready': LaunchConfiguration('return_home')}],
         output='screen')
 
     # 게임 종료 뒤 도크 복귀(구성에서 선택한 경우에만 실행). 도크 앞 위치는 레벨 YAML(TOB_LEVEL_PATH)의 시작 위치에서 계산한다.
