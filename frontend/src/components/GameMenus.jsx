@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import './GameMenus.css';
+import { getVolume, isMuted, setMuted, setVolume } from '../game/audio.js';
 
 const settingTabs = [
   { id: 'language', icon: '文', label: '언어' },
@@ -11,13 +12,6 @@ const settingItems = {
   language: [
     ['텍스트 언어', '한국어'],
     ['음성 언어', '한국어'],
-  ],
-  sound: [
-    ['마스터 볼륨', '10'],
-    ['배경음', '10'],
-    ['보이스', '10'],
-    ['효과음', '10'],
-    ['다이내믹 레인지', '기본값'],
   ],
   graphics: [
     ['그래픽 품질', '높음'],
@@ -140,7 +134,16 @@ export default function GameMenus({ onAdminLogin }) {
                       {' '}설정
                     </h3>
 
-                    {settingItems[tab].map(([name, value]) => (
+                    {tab === 'sound' && (
+                      <>
+                        <VolumeRow kind="bgm" label="배경음" />
+                        <VolumeRow kind="voice" label="대사" />
+                        <VolumeRow kind="sfx" label="효과음" />
+                        <MuteRow />
+                      </>
+                    )}
+
+                    {tab !== 'sound' && settingItems[tab].map(([name, value]) => (
                       <div className="settings-row" key={name}>
                         <span>{name}</span>
                         <div className="settings-value">
@@ -193,5 +196,47 @@ export default function GameMenus({ onAdminLogin }) {
         </div>
       )}
     </>
+  );
+}
+
+// 사운드 설정: 종류별 볼륨 조절바(0~10). 움직이는 즉시 소리에 적용된다 (새로 열면 10으로 시작)
+//   kind: 'bgm' 배경음, 'voice' 대사, 'sfx' 효과음 (src/game/audio.js)
+function VolumeRow({ kind, label }) {
+  const [step, setStep] = useState(Math.round(getVolume(kind) * 10));
+
+  const change = (e) => {
+    const value = Number(e.target.value);
+    setStep(value);
+    setVolume(kind, value / 10);
+  };
+
+  return (
+    <div className="settings-row">
+      <span>{label}</span>
+      <div className="settings-value settings-volume">
+        <input type="range" min="0" max="10" step="1" value={step} onChange={change} aria-label={`${label} 볼륨`} />
+        <span className="settings-number">{step}</span>
+      </div>
+    </div>
+  );
+}
+
+// 음소거: 모든 소리를 끄고 켠다. 게임 중 M 키와 같은 값이다
+function MuteRow() {
+  const [on, setOn] = useState(isMuted());
+
+  const change = (e) => {
+    setOn(e.target.checked);
+    setMuted(e.target.checked);
+  };
+
+  return (
+    <div className="settings-row">
+      <span>음소거 <small className="settings-hint">게임 중 M 키</small></span>
+      <label className="settings-value settings-mute">
+        <input type="checkbox" checked={on} onChange={change} />
+        {on ? '켜짐' : '꺼짐'}
+      </label>
+    </div>
   );
 }

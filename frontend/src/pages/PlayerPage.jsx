@@ -3,7 +3,7 @@ import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';
 import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
 import {
-  isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setMuted, stopBgm, stopGameSounds,
+  isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setBgmPaused, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
 } from '../game/audio.js';
 import { createTreatEventTracker } from '../game/treatZone.js';
@@ -283,7 +283,28 @@ function useGameSounds(s, remaining) {
     // 시작·끝
     if (game !== p.game) {
       if (game === 'clear' || game === 'over') stopAll();  // 게임 중 소리(째깍, 문 열림, 대사, 예약)를 끄고 끝 소리만
-      if (game === 'run') playBgm('patrol_sneaky', patrolSpeed(lv));
+      // 일시정지: 게임 중 소리(째깍, 대사, 예약)는 끄고, 배경음은 소리만 줄인다 (재개하면 곡이 이어진다)
+      if (game === 'paused') {
+        stopAll();
+        setBgmPaused(true);
+      }
+      // 시작하거나 일시정지에서 돌아올 때: 부우가 쫓아오는 중이면 추격 곡, 아니면 순찰 곡
+      //   일시정지 전과 같은 곡이면 playBgm은 아무것도 하지 않는다 (줄여 둔 곡이 그대로 남아 있다)
+      if (game === 'run') {
+        if (bs === 'chase') playBgm(chaseBgm(lv));
+        else playBgm('patrol_sneaky', patrolSpeed(lv));
+      }
+      // 일시정지에서 돌아올 때
+      if (game === 'run' && p.game === 'paused') {
+        // 줄여 둔 배경음을 되돌린다 (곡이 멈춘 자리에서 이어진다)
+        setBgmPaused(false);
+        // 째깍이 나오던 중이었으면 끊긴 자리부터 이어서 튼다
+        //   30초 째깍은 30 → 14초, 13초 째깍은 13 → 0초 동안 나온다 (아래 '남은 시간' 참고)
+        if (remaining != null) {
+          if (remaining <= 13) playSfx('clock_tick', 13 - remaining);
+          else if (remaining <= 30) playSfx('clock_tick', 30 - remaining);
+        }
+      }
       if (game === 'clear') {
         playSfx('clear_fanfare');
         playBgm('clear_party');  // 결과·리더보드 화면까지 이어서 나온다
