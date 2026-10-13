@@ -159,6 +159,8 @@ class BooControllerNode(Node):
         self.create_subscription(SafetyState, '/tob/boo/safety', self._on_safety, STATE_QOS)
         self.create_subscription(GameEvent, '/tob/game/event', self._on_event, STATE_QOS)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, POSE_QOS)
+        self._obs_stat = {'n': 0, 'det': 0, 'ok': 0, 'why': {}}   # 최근 5초 관측 통계(감지·무시 이유)
+        self._obs_report_at = None
         self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', POSE_QOS)
         self._state_pub = self.create_publisher(BooState, '/tob/boo/state', STATE_QOS)
         self.create_timer(self._period, self._tick)
@@ -228,6 +230,47 @@ class BooControllerNode(Node):
     # 아래 세 콜백은 최신 메시지와 받은 시각만 저장한다. 판단은 _tick에서 한다.
     def _on_obs(self, msg: TargetObservation) -> None:
         self._obs, self._obs_rx = msg, self.get_clock().now()
+        st = self._obs_stat
+        st['n'] += 1
+        if msg.detected:
+            st['det'] += 1
+            reason = self._obs_reject_reason(msg)
+            if reason:
+                st['why'][reason] = st['why'].get(reason, 0) + 1
+            else:
+                st['ok'] += 1
+
+    def _obs_reject_reason(self, obs: TargetObservation) -> str:
+        """감지된(detected) 관측을 추격에 못 쓰는 이유(받는 순간 확인할 수 있는 것). 쓸 수 있으면 빈 문자열."""
+        if not obs.map_valid:
+            return ('map_valid=false: 지도 좌표를 못 만들었다(두 로봇 위치 /tob/boo/pose·/tob/pumpkin/pose가 없거나 '
+                    '시각이 1초·0.3초 안에 맞지 않음, 컴퓨터 시계 차이 의심)')
+        if obs.source not in self._sources:
+            return f'출처 {obs.source!r}는 허용 목록 {list(self._sources)}에 없다'
+        frame = obs.target_position.header.frame_id
+        if frame and frame != self._frame:
+            return f'좌표 프레임 {frame!r} ≠ {self._frame!r}'
+        if not (math.isfinite(obs.target_position.point.x) and math.isfinite(obs.target_position.point.y)):
+            return '좌표가 유한한 수가 아니다'
+        return ''
+
+    def _obs_report(self, now) -> None:
+        """게임 중 5초마다 관측이 왜 추격에 안 쓰이는지 요약해 알린다(정상이면 아무 말도 하지 않는다)."""
+        if self._obs_report_at is not None and (now - self._obs_report_at).nanoseconds / 1e9 < 5.0:
+            return
+        self._obs_report_at = now
+        st, self._obs_stat = self._obs_stat, {'n': 0, 'det': 0, 'ok': 0, 'why': {}}
+        if st['n'] == 0:
+            self.get_logger().warn('[관측] 5 s 동안 /tob/target/observation이 한 개도 안 왔다: 감지 노드(boo_detector_node)·좌표 변환 노드'
+                                   '(target_localizer_node)가 켜져 있는지, Boo 카메라 영상이 들어오는지 확인할 것')
+        elif st['det'] == 0:
+            self._obs_quiet = getattr(self, '_obs_quiet', 0) + 1
+            if self._obs_quiet % 6 == 1:      # 30초에 한 번만: 펌킨이 안 보일 때가 정상이라 조용히
+                self.get_logger().info(f'[관측] 관측 {st["n"]}개, 모두 detected=false (펌킨이 화면에 없거나 감지를 못 한다)')
+        elif st['ok'] == 0:
+            why = '; '.join(f'{k} ×{v}' for k, v in st['why'].items())
+            self.get_logger().warn(f'[관측] 펌킨은 {st["det"]}번 감지됐지만 추격에 못 쓴다: {why}')
+
 
     def _on_game(self, msg: GameState) -> None:
         if self._round_id is not None and msg.round_id != self._round_id:
@@ -426,6 +469,8 @@ class BooControllerNode(Node):
                 self._gesture.cancel()
                 self.get_logger().info('제자리 동작 중단: 이동 금지 또는 게임 중단')
         seen = self._seen_point() if enabled else None
+        if enabled:
+            self._obs_report(now)
 
         cmd = self._fsm.step(dt, seen)
         if cmd.kind == CmdKind.STOP:

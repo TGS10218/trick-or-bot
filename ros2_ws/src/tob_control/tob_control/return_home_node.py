@@ -78,8 +78,9 @@ from typing import Optional, Tuple
 import rclpy
 import yaml
 from ament_index_python.packages import get_package_share_directory
-from geometry_msgs.msg import PoseWithCovarianceStamped
-from irobot_create_msgs.action import Dock
+from geometry_msgs.msg import PoseWithCovarianceStamped, TwistStamped
+from irobot_create_msgs.action import Dock, Undock
+from nav_msgs.msg import Odometry
 from irobot_create_msgs.msg import DockStatus
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -209,6 +210,18 @@ def load_start_pose(path: str, robot_key: str) -> Tuple[float, float, float]:
     return float(pose['x']), float(pose['y']), float(pose['yaw_rad'])
 
 
+def load_exit_zone(path: str) -> Tuple[float, float, float]:
+    """레벨 YAML의 탈출존 (중심 x, 중심 y, 반경[m])을 읽는다. 읽지 못하면 예외를 낸다."""
+    with open(path, encoding='utf-8') as f:
+        zone = yaml.safe_load(f)['layout']['exit_zone']
+    return float(zone['position']['x']), float(zone['position']['y']), float(zone['radius_m'])
+
+
+def wrap_angle(a: float) -> float:
+    """각도를 -π ~ π로 만든다."""
+    return math.atan2(math.sin(a), math.cos(a))
+
+
 def load_stage_pose(path: str, robot_key: str, offset_m: float = 0.0) -> Tuple[float, float, float]:
     """레벨 YAML의 시작 위치에서 "도크 앞" 목표(x, y, 도크를 바라보는 방향[rad])를 계산한다.
 
@@ -259,6 +272,12 @@ class ReturnHomeNode(Node):
             'initial_pose_wait_s': 5.0,      # 시작 직후 이 시간[s] 동안 AMCL의 기존 위치를 기다린 뒤에도 없을 때만 알린다
             'initial_pose_retry_s': 1.0,     # AMCL이 확인할 때까지 다시 알리는 간격 [s]
             'initial_pose_tol_m': 0.5,       # AMCL 위치가 알린 위치와 이 거리 안이면 확인된 것으로 본다 [m]
+            'auto_undock': True,             # 시작 직후 로봇이 도킹 상태이고 게임이 진행 중이 아니면 Undock을 한 번 실행한다
+            'exit_move_enabled': False,      # 복귀 이동 전에 탈출존에서 exit_heading_deg 쪽으로 /cmd_vel로 조금 빠져나온다(좁은 탈출존에서 코스트맵에 갇히는 것 대비)
+            'exit_heading_deg': 90.0,        # 빠져나오는 방향(map 기준 도). 90 = +y
+            'exit_distance_m': 0.5,          # 빠져나오는 거리 [m]
+            'exit_speed_mps': 0.08,          # 직진 속도 [m/s]
+            'exit_zone_margin_m': 0.5,       # 탈출존 반경 + 이 값 안에 있을 때만 빠져나온다 [m]
             'goal_accept_timeout_s': 10.0,   # 이동 목표를 보낸 뒤 수락·거절 응답이 이 시간[s] 안에 안 오면 목표를 버리고 다시 보낸다(응답 유실 대비)
         }
         for name, value in defaults.items():
@@ -275,6 +294,12 @@ class ReturnHomeNode(Node):
         self._nav2_ready_timeout = p('nav2_ready_timeout_s').value
         self._accept_timeout = p('goal_accept_timeout_s').value
         self._auto_pose = bool(p('auto_initial_pose').value)
+        self._auto_undock = bool(p('auto_undock').value)
+        self._exit_on = bool(p('exit_move_enabled').value)
+        self._exit_heading = math.radians(p('exit_heading_deg').value)
+        self._exit_dist = p('exit_distance_m').value
+        self._exit_speed = p('exit_speed_mps').value
+        self._exit_margin = p('exit_zone_margin_m').value
         self._ip_wait = p('initial_pose_wait_s').value
         self._ip_retry = p('initial_pose_retry_s').value
         self._ip_tol = p('initial_pose_tol_m').value
@@ -308,6 +333,25 @@ class ReturnHomeNode(Node):
         self._ip_warn = None
         self._amcl_stamp = None                  # 마지막으로 받은 amcl_pose의 시각
         self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', LATCH_QOS)
+        self._exit_zone: Optional[Tuple[float, float, float]] = None
+        if self._exit_on:
+            try:
+                self._exit_zone = load_exit_zone(p('level_path').value or os.environ.get('TOB_LEVEL_PATH', ''))
+            except Exception as exc:
+                self._exit_on = False
+                self.get_logger().warn(f'탈출존을 읽지 못해 빠져나오기를 끈다 ({type(exc).__name__}: {exc})')
+        self._exit_phase = ''                    # '' 대기 / TURN 방향 맞추기 / MOVE 직진 / DONE 끝
+        self._exit_t0 = None
+        self._exit_off = 0.0                     # map 방향 = odom 방향 + 이 값(시작할 때 AMCL과 odom의 차이)
+        self._exit_xy0 = None
+        self._odom: Optional[Tuple[float, float, float]] = None   # odom 위치·방향(빠르게 갱신되어 회전·직진 피드백에 쓴다)
+        self._cmd_pub = self.create_publisher(TwistStamped, 'cmd_vel', 10)
+        self.create_subscription(Odometry, 'odom', self._on_odom, qos_profile_sensor_data)
+        self.create_timer(0.1, self._exit_tick)
+        self._undock_client = ActionClient(self, Undock, 'undock')
+        self._undock_done = not self._auto_undock    # 자동 undock을 끝냈는가(또는 할 필요가 없는가)
+        self._undock_sent = False
+        self._undock_warn = None
         self._seq = DockSequence(int(p('nav_tries').value), int(p('dock_tries').value))
         self._nav = Nav2Client(self, p('nav2_action').value, p('frame_id').value, self._on_nav_result)
         self._dock_client = ActionClient(self, Dock, p('dock_action').value)
@@ -426,6 +470,7 @@ class ReturnHomeNode(Node):
         now = self.get_clock().now()
         self._poll_nav2_process(now)
         self._auto_pose_tick(now)
+        self._auto_undock_tick(now)
         round_id = self._game.round_id if self._game is not None else None
         new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
         if round_id is not None:
@@ -462,6 +507,11 @@ class ReturnHomeNode(Node):
                 return
             if self._docked:
                 self._seq.on_already_docked()
+            elif self._exit_phase in ('TURN', 'MOVE'):
+                return                        # 빠져나오는 중(_exit_tick이 /cmd_vel을 낸다)
+            elif self._exit_phase == '' and not self._at_stage() and self._exit_needed():
+                self._exit_start(now)         # 좁은 탈출존에서 Nav2 코스트맵에 갇히지 않게 먼저 빠져나온다
+                return
             elif self._at_stage():
                 self.get_logger().info(
                     f'이미 도크 앞이다(위치추정 ({self._pose[0]:.2f}, {self._pose[1]:.2f}), 방향 {math.degrees(self._pose[2]):.0f}°): '
@@ -475,6 +525,7 @@ class ReturnHomeNode(Node):
             self._stop_nav2('도킹 단계부터는 Nav2가 필요 없다')
         if self._seq.phase in (DockPhase.DONE, DockPhase.FAILED):
             self._latched = False    # 끝났다: 이제부터는 게임 상태가 다시 종료(또는 새 게임)일 때만 움직인다
+            self._exit_phase = ''    # 다음 복귀에서 다시 빠져나오기를 판단한다
         self._check_timeouts(now)
         if self._todo == DockAct.NONE and now >= self._not_before:
             self._todo = self._seq.take_action()
@@ -517,6 +568,111 @@ class ReturnHomeNode(Node):
             future = self._dock_client.send_goal_async(Dock.Goal())
             future.add_done_callback(lambda f, t=token: self._on_dock_response(t, f))
         self._todo = DockAct.NONE
+
+    # ---- 자동 undock ----
+    def _auto_undock_tick(self, now) -> None:
+        """시작 직후 로봇이 도킹 상태이고 게임이 진행 중이 아니며 복귀 중도 아니면 Undock 액션을 한 번 실행한다.
+        끝나면 처음 위치 자동 알림(_auto_pose_tick)이 도킹 해제(is_docked=False)를 보고 이어서 동작한다."""
+        if self._undock_done:
+            return
+        if self._game_running() or self._latched or self._seq.active:
+            self._undock_done = True          # 진행 중인 게임·복귀를 방해하지 않는다
+            return
+        if (now - self._ip_born).nanoseconds / 1e9 < self._ip_wait or self._docked is None:
+            return                            # 도킹 상태를 알 때까지 기다린다
+        if self._docked is False:
+            self._undock_done = True          # 이미 도크 밖
+            return
+        if self._undock_sent:
+            return
+        if not self._undock_client.server_is_ready():
+            if self._undock_warn is None or (now - self._undock_warn).nanoseconds / 1e9 >= 30.0:
+                self._undock_warn = now
+                self.get_logger().warn('Undock 서버(<ns>/undock)가 아직 안 보여 자동 undock을 기다린다')
+            return
+        self._undock_sent = True
+        self.get_logger().info('시작 때 도킹 상태라서 자동으로 언도킹한다')
+        future = self._undock_client.send_goal_async(Undock.Goal())
+        future.add_done_callback(self._on_undock_response)
+
+    def _on_undock_response(self, future) -> None:
+        handle = future.result()
+        if handle is None or not handle.accepted:
+            self.get_logger().warn('언도킹 요청이 거절됐다. 한 번만 시도하고 멈춘다')
+            self._undock_done = True
+            return
+        handle.get_result_async().add_done_callback(self._on_undock_done)
+
+    def _on_undock_done(self, future) -> None:
+        self._undock_done = True
+        result = future.result()
+        ok = bool(result is not None and result.result.is_docked is False)
+        self.get_logger().info(f'언도킹 {"끝: 도크 밖" if ok else "결과가 도크 밖이 아니다. 로봇을 확인할 것"}')
+
+    # ---- 탈출존에서 빠져나오기 ----
+    def _on_odom(self, msg: Odometry) -> None:
+        q = msg.pose.pose.orientation
+        self._odom = (msg.pose.pose.position.x, msg.pose.pose.position.y, 2.0 * math.atan2(q.z, q.w))
+
+    def _exit_needed(self) -> bool:
+        """복귀 이동 전에 빠져나와야 하는가: 켜져 있고 위치추정으로 탈출존(반경 + 여유) 안이다."""
+        if not self._exit_on or self._exit_zone is None or self._pose is None:
+            return False
+        cx, cy, r = self._exit_zone
+        return math.hypot(self._pose[0] - cx, self._pose[1] - cy) <= r + self._exit_margin
+
+    def _exit_publish(self, lin: float, ang: float) -> None:
+        msg = TwistStamped()
+        msg.header.stamp = self.get_clock().now().to_msg()
+        msg.header.frame_id = 'base_link'
+        msg.twist.linear.x = lin
+        msg.twist.angular.z = ang
+        self._cmd_pub.publish(msg)
+
+    def _exit_start(self, now) -> None:
+        if self._odom is None or self._pose is None:
+            self.get_logger().warn('odom·위치추정을 못 받아 빠져나오기를 건너뛴다')
+            self._exit_phase = 'DONE'
+            return
+        self._exit_off = wrap_angle(self._pose[2] - self._odom[2])     # map 방향 = odom 방향 + off
+        self._exit_phase, self._exit_t0 = 'TURN', now
+        cx, cy, _ = self._exit_zone
+        self.get_logger().info(
+            f'탈출존({cx:.2f}, {cy:.2f}) 근처라서 복귀 이동 전에 {math.degrees(self._exit_heading):.0f}° 쪽으로 '
+            f'{self._exit_dist:.2f} m 빠져나온다 (/cmd_vel 직접)')
+
+    def _exit_tick(self) -> None:
+        """빠져나오기 동작(10 Hz): TURN(방향 맞추기) → MOVE(직진) → DONE. 허가가 꺼지거나 복귀가 중단되면 멈춘다."""
+        if self._exit_phase not in ('TURN', 'MOVE'):
+            return
+        now = self.get_clock().now()
+        if not self._latched or not self._motion_allowed() or self._odom is None:
+            self._exit_publish(0.0, 0.0)
+            self._exit_phase = ''
+            return
+        t = (now - self._exit_t0).nanoseconds / 1e9
+        err = wrap_angle(self._exit_heading - (self._odom[2] + self._exit_off))
+        if self._exit_phase == 'TURN':
+            if abs(err) < math.radians(8.0):
+                self._exit_phase, self._exit_t0, self._exit_xy0 = 'MOVE', now, (self._odom[0], self._odom[1])
+                self._exit_publish(0.0, 0.0)
+                return
+            if t > 15.0:
+                self.get_logger().warn('빠져나오기: 15 s 안에 방향을 못 맞춰 건너뛴다')
+                self._exit_publish(0.0, 0.0)
+                self._exit_phase = 'DONE'
+                return
+            ang = max(0.25, min(0.6, abs(err))) * (1.0 if err > 0 else -1.0)
+            self._exit_publish(0.0, ang)
+            return
+        moved = math.hypot(self._odom[0] - self._exit_xy0[0], self._odom[1] - self._exit_xy0[1])
+        limit = self._exit_dist / max(self._exit_speed, 0.01) * 2.0 + 3.0
+        if moved >= self._exit_dist or t > limit:
+            self._exit_publish(0.0, 0.0)
+            self._exit_phase = 'DONE'
+            self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동' + ('' if moved >= self._exit_dist else '(시간 초과)'))
+            return
+        self._exit_publish(self._exit_speed, max(-0.3, min(0.3, 0.8 * err)))
 
     def _auto_pose_tick(self, now) -> None:
         """AMCL이 위치를 못 가진 채로 로봇이 도킹 상태가 아니면 시작 위치를 처음 위치로 알리고, AMCL이 그 근처로 갱신될 때까지
@@ -667,6 +823,10 @@ class ReturnHomeNode(Node):
         """진행 중인 이동·도킹을 취소하고 처음 상태로 돌린다. 끝난 결과(DONE·FAILED)도 이때 지워 다음 종료에서 다시 할 수 있게 한다."""
         if self._proc is not None and self._proc_stop_at is None:
             self._stop_nav2('복귀가 끝났거나 중단됐다')
+        if self._exit_phase:
+            if self._exit_phase in ('TURN', 'MOVE'):
+                self._exit_publish(0.0, 0.0)     # 빠져나오는 중이었다면 멈춘다
+            self._exit_phase = ''
         if self._seq.phase == DockPhase.IDLE and self._todo == DockAct.NONE:
             return
         if self._seq.active and why:

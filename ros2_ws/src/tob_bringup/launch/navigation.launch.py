@@ -6,7 +6,7 @@ control_params(tob_control/config/control.yaml).
 [구성]
 - turtlebot4_navigation의 nav2.launch.py (플래너·컨트롤러·속도 평활기·충돌 감시)
 - boo_controller_node (FSM 결정을 Nav2 목표로 실행)
-- return_home_node (return_home:=true일 때만. 게임 종료 뒤 도크 앞 이동·도킹. 기본은 꺼짐)
+- return_home_node (기본 켬. 시작 때 자동 언도킹·처음 위치 알림, 게임 종료 뒤 도크 앞 이동·도킹. return_home:=false로 끈다)
 [통신 환경]
 이 launch가 켜는 모든 프로세스는 ROS_SUPER_CLIENT=False로 실행한다. 터미널이 /etc/turtlebot4_discovery/setup.bash의 기본값(True)을 그대로 쓰면
 Nav2 생명주기 전환의 응답이 유실돼 bt_navigator가 활성이 안 되고 목표가 "Action server is inactive"로 계속 거절된다
@@ -16,6 +16,7 @@ Nav2 생명주기 전환의 응답이 유실돼 bt_navigator가 활성이 안 �
 """
 
 import os
+from pathlib import Path
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -25,6 +26,14 @@ from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
 from launch_ros.actions import Node
+
+
+def _default_level():
+    """레벨 YAML 기본 경로: 환경변수 TOB_LEVEL_PATH가 있으면 그것, 없으면 tob_game의 level1.yaml."""
+    env = os.environ.get('TOB_LEVEL_PATH', '')
+    if env:
+        return env
+    return str(Path(get_package_share_directory('tob_game')) / 'config' / 'levels' / 'level1.yaml')
 
 
 def _super_client_guard(context):
@@ -65,7 +74,7 @@ def generate_launch_description():
         executable='return_home_node',
         namespace=namespace,
         parameters=[LaunchConfiguration('control_params'),
-                    {'use_sim_time': use_sim_time}],
+                    {'use_sim_time': use_sim_time, 'level_path': LaunchConfiguration('level_path')}],
         condition=IfCondition(LaunchConfiguration('return_home')),
         output='screen')
 
@@ -82,9 +91,11 @@ def generate_launch_description():
         DeclareLaunchArgument('control_params',
                               default_value=PathJoinSubstitution(
                                   [control_share, 'config', 'control.yaml'])),
-        DeclareLaunchArgument('return_home', default_value='false',
+        DeclareLaunchArgument('return_home', default_value='true',
                               choices=['true', 'false'],
-                              description='게임 종료 뒤 도크 복귀·도킹 노드를 함께 실행할지'),
+                              description='복귀 노드를 함께 실행할지. 이 노드가 시작 때 자동 언도킹·처음 위치 알림, 게임 종료 뒤 도크 복귀·도킹을 맡는다'),
+        DeclareLaunchArgument('level_path', default_value=_default_level(),
+                              description='레벨 YAML(시작 위치·도크 앞 계산). 기본: 환경변수 TOB_LEVEL_PATH 또는 level1.yaml'),
         nav2,
         controller,
         return_home,
