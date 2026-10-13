@@ -6,8 +6,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.duration import Duration
+from rclpy.qos import (DurabilityPolicy, LivelinessPolicy, qos_check_compatible, QoSCompatibility,
+                       QoSProfile, ReliabilityPolicy)
 from rclpy.topic_endpoint_info import TopicEndpointInfo
+from rclpy.type_hash import TypeHash
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tob_game.capture_diagnostics import connection_report  # noqa: E402,I100
@@ -49,7 +52,8 @@ def graph():
         return readers[topic]
 
     node = SimpleNamespace(get_publishers_info_by_topic=get_publishers,
-                           get_subscriptions_info_by_topic=get_subscriptions)
+                           get_subscriptions_info_by_topic=get_subscriptions,
+                           get_name=lambda: 'manager', get_namespace=lambda: '/pc3')
     return SimpleNamespace(node=node, observation=observation, state=state, event=event,
                            endpoints=endpoints, queries=queries,
                            readers=readers, reader_queries=reader_queries)
@@ -64,7 +68,8 @@ def test_resolved_topics_and_delivery_limit_are_reported(graph):
     """remap한 실제 토픽과 endpoint 신원을 출력하되 UI 전달 성공을 단정하지 않는다."""
     text, warning = report(graph)
     assert not warning
-    assert graph.queries == ['/remapped/observation', '/remapped/state', '/remapped/event']
+    assert graph.queries == ['/remapped/observation', '/remapped/state',
+                             '/remapped/state', '/remapped/event']
     assert graph.reader_queries == ['/remapped/state']
     for expected in ['/pc3/localizer', 'TargetObservation', 'RELIABLE/VOLATILE',
                      'gid=0101010101010101', 'state 구독자 연결 수=1',
@@ -180,7 +185,8 @@ def test_count_exception_is_unknown_instead_of_zero(graph):
 
 def test_state_reader_qos_uses_actual_publisher_as_offered_side(graph):
     """상태 발행자가 BEST_EFFORT면 RELIABLE 백엔드와의 비호환을 관측 경로와 구분한다."""
-    graph.state.qos_profile.reliability = ReliabilityPolicy.BEST_EFFORT
+    local = graph.endpoints[graph.state.topic_name][0]
+    local.qos_profile.reliability = ReliabilityPolicy.BEST_EFFORT
     text, warning = report(graph)
     assert warning
     assert 'state→구독자 QoS 비호환=1' in text
@@ -256,3 +262,73 @@ def test_gid_tail_distinguishes_endpoints_in_same_participant(graph):
     assert warning
     assert f'gid={bytes(first.endpoint_gid).hex()}' in text
     assert f'gid={bytes(second.endpoint_gid).hex()}' in text
+
+
+def resolved_qos(deadline_ns=2**63 - 1):
+    """Fast DDS 그래프가 기본 무한 기간을 해석해서 돌려주는 QoS를 재현한다."""
+    return QoSProfile(
+        depth=1, reliability=ReliabilityPolicy.RELIABLE, durability=DurabilityPolicy.VOLATILE,
+        liveliness=LivelinessPolicy.AUTOMATIC, deadline=Duration(nanoseconds=deadline_ns),
+        liveliness_lease_duration=Duration(nanoseconds=2**63 - 1))
+
+
+def test_resolved_infinite_durations_do_not_create_false_qos_error(graph):
+    """실제 rclpy에서 발생하는 생성 기본값 0 대 DDS 무한 기간 오탐을 방지한다."""
+    local = graph.endpoints[graph.state.topic_name][0]
+    reader = graph.readers[graph.state.topic_name][0]
+    local.qos_profile = resolved_qos()
+    reader.qos_profile = resolved_qos()
+    compatibility, reason = qos_check_compatible(graph.state.qos_profile, reader.qos_profile)
+    assert compatibility == QoSCompatibility.ERROR
+    assert 'Subscription has a deadline, but publisher does not' in reason
+    text, warning = report(graph)
+    assert not warning
+    assert 'state→구독자 QoS 비호환' not in text
+    assert graph.state.qos_profile.deadline.nanoseconds == 0  # 판정·발행 QoS 변경 없음
+
+
+def test_resolved_finite_deadline_mismatch_is_still_reported(graph):
+    """무한 기간 오탐 수정이 실제 유한 deadline 요구의 비호환을 숨기지 않는다."""
+    graph.endpoints[graph.state.topic_name][0].qos_profile = resolved_qos()
+    graph.readers[graph.state.topic_name][0].qos_profile = resolved_qos(1_000_000_000)
+    text, warning = report(graph)
+    assert warning
+    assert 'state→구독자 QoS 비호환=1' in text
+
+
+@pytest.mark.parametrize('candidates', [0, 2])
+def test_missing_or_ambiguous_local_writer_does_not_compare_requested_defaults(graph, candidates):
+    """동명 중복의 임의 endpoint나 미해석 기본값을 로컬 DDS 정책으로 쓰지 않는다."""
+    graph.endpoints[graph.state.topic_name] = [
+        writer('manager', 'GameState', gid=index + 1) for index in range(candidates)]
+    graph.readers[graph.state.topic_name][0].qos_profile = resolved_qos()
+    text, _ = report(graph)
+    assert f'로컬 발행 endpoint 후보={candidates}' in text
+    assert 'state 발행 QoS·스키마 해시 미확정' in text
+    assert 'state→구독자 QoS 비호환' not in text
+
+
+def test_known_game_state_schema_mismatch_is_separate_from_qos(graph):
+    """실제 로그의 신·구 GameState 해시 차이를 QoS 및 수신 실패와 구분한다."""
+    current = bytes.fromhex('577b6e3805aea5c3d830b8cbaf61681a0bcd574146d271b6bb361c9a13629dc9')
+    old = bytes.fromhex('d70890e81ef494f63314ec499cb459ecce9b7dbccf55432910ba5204567627e7')
+    graph.endpoints[graph.state.topic_name][0].topic_type_hash = TypeHash(version=1, value=current)
+    graph.readers[graph.state.topic_name][0].topic_type_hash = TypeHash(version=1, value=old)
+    text, warning = report(graph)
+    assert warning
+    assert 'GameState 스키마 해시 불일치=1' in text
+    assert f'발행=RIHS01_{current.hex()}, 구독=RIHS01_{old.hex()}' in text
+    assert '수신 실패 확정 아님' in text
+    assert 'state→구독자 QoS 비호환' not in text
+
+
+@pytest.mark.parametrize('same_hash', [False, True])
+def test_unknown_or_matching_hash_does_not_report_schema_mismatch(graph, same_hash):
+    """보고되지 않은 해시나 일치하는 해시는 배포 불일치의 증거가 아니다."""
+    local = graph.endpoints[graph.state.topic_name][0]
+    local.topic_type_hash = TypeHash(version=1, value=bytes([1] * 32))
+    if same_hash:
+        graph.readers[graph.state.topic_name][0].topic_type_hash = local.topic_type_hash
+    text, warning = report(graph)
+    assert not warning
+    assert '스키마 해시 불일치' not in text

@@ -16,5 +16,6 @@ game_manager:
     safety_max_valid_for_s: 1.0
     max_clock_step_s: 1.0
     observation_sources: [boo_camera]
-    # 원본 영상의 실제 header.frame_id와 일치하도록 지정한다.
-    observation_frame_ids: [camera_optical_frame]
+    # Boo OAK-D 실물 관측에서 확인한 원본 영상 header.frame_id.
+    # 카메라 구성이 바뀌면 실제 관측 프레임과 함께 변경한다.
+    observation_frame_ids: [oakd_rgb_camera_optical_frame]

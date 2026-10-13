@@ -72,7 +72,7 @@ class GameManagerNode(Node):
             'safety_max_valid_for_s': 1.0,
             'max_clock_step_s': 1.0,
             'observation_sources': ['boo_camera'],
-            'observation_frame_ids': ['camera_optical_frame'],
+            'observation_frame_ids': ['oakd_rgb_camera_optical_frame'],
         }
         self.settings = {}
         for name, default in defaults.items():

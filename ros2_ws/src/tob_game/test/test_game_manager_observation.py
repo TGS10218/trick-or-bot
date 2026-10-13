@@ -138,6 +138,29 @@ def test_boo_observations_keep_capture_and_cooldown(manager):
     assert len(manager.events) == 1
 
 
+@pytest.mark.parametrize(('distance_m', 'hit_count'), [(0.65, 1), (0.856, 0)])
+def test_real_oakd_frame_uses_capture_rules_with_shipped_config(manager, distance_m, hit_count):
+    """실측 OAK-D 프레임을 허용하되 실제 거리·유지시간 조건을 계속 적용한다."""
+    capture = manager.level['rules']['capture']
+    hold_ticks = round(capture['hold_s'] * 10)
+    for tick in range(1, hold_ticks + 3):
+        set_time(manager, 10 + tick / 10)
+        msg = observation(manager)
+        # 운영 로그에서 확인한 프레임. 설정에서 가져오면 잘못된 설정도 통과한다.
+        msg.header.frame_id = 'oakd_rgb_camera_optical_frame'
+        msg.distance_m = distance_m
+        manager._receive('observation', msg)
+        manager._tick()
+        if tick <= hold_ticks:
+            assert manager.round.hp == manager.level['rules']['initial_hp']
+    assert not any('header.frame_id=' in line for line in manager.warnings)
+    assert [event.event_type for event in manager.events] == [GameEvent.HIT] * hit_count
+    expected_hp = manager.level['rules']['initial_hp'] - hit_count * capture['damage_hp']
+    assert manager.round.hp == expected_hp
+    if hit_count:
+        assert manager.states[-1].hp == manager.round.hp
+
+
 @pytest.mark.parametrize(('case', 'expected'), [
     ('frame', "header.frame_id='unconfigured_camera_frame'"),
     ('source', "source='cctv_test'"),

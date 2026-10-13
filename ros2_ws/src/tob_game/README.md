@@ -159,7 +159,7 @@ START의 레벨이 그 파일의 `level`과 같으면 해당 파일을 사용하
 | `safety_max_valid_for_s` | 1.0초 | 안전 허가 기간 상한 |
 | `max_clock_step_s` | 1.0초 | 연속 콜백에서 허용하는 ROS 시계 도약 |
 | `observation_sources` | `[boo_camera]` | 잡힘 판정에 허용된 Boo 직접 관측 출처. 웹캠은 추가하지 않음 |
-| `observation_frame_ids` | `[camera_optical_frame]` | 원본 영상 좌표계의 초기 자리표시 값. 실제 Boo 영상 frame_id로 지정 필요 |
+| `observation_frame_ids` | `[oakd_rgb_camera_optical_frame]` | Boo OAK-D 실물 관측에서 확인한 원본 영상 좌표계. 카메라 구성이 바뀌면 실제 header.frame_id와 일치하도록 변경 |
 | `level_path` | `levels/level1.yaml` | launch에서는 실제 `params_file`의 부모 기준. `TOB_LEVEL_PATH` 또는 명시한 절대 경로로 원본 선택 |
 | `result_log_path` | `~/.local/state/tob_game/rounds.jsonl` | 운영 JSONL. 확장 후 절대 경로 필요 |
 
@@ -273,6 +273,21 @@ Boo의 `[잡힘 조건 충족]`은 Boo 자체 계산이며 manager의 판정·HI
 manager는 관측을 검증한 뒤 HP를 차감하고 `/tob/game/event`와 `/tob/game/state`를 발행한다.
 웹의 HP 표시는 `GameState.hp`를 따른다. 아래 진단은 원인을 구분하기 위한 것이며,
 현장에서 발생한 HP 미차감 문제가 해결되었다는 뜻은 아니다.
+
+2026-10-13 실물 로그에서는 `RUNNING hp=3`인 동안 원본 관측 프레임이
+`oakd_rgb_camera_optical_frame`인데 기존 허용 목록은 `camera_optical_frame`이어서
+관측을 계속 제외했다. 기본 YAML과 직접 실행 기본값을 실제 프레임으로 맞췄다.
+`target_position.header.frame_id: map`은 별도의 지도 좌표계이므로 변경하지 않는다.
+파라미터는 읽기 전용이므로 설치된 설정을 빌드한 뒤 manager를 재시작해야 적용된다.
+프레임을 맞춰도 유효한 관측이 레벨의 거리·유지시간 조건을 만족해야 HIT가 발생한다.
+레벨 1은 0.7m 이내에서 2초 유지이며, 미탐지·시각 차이 초과·거리 초과는 누적을 끊는다.
+
+같은 로그에서 백엔드의 `/tob/game/state` 타입 해시는 manager와 달랐다.
+타입 이름이 같아도 메시지 정의가 다른 것이므로 backend PC의 소스를 같은 버전으로 맞추고
+`tob_interfaces`를 재빌드한 뒤 해당 workspace의 `install/setup.bash`를 source하여
+백엔드 프로세스를 재시작한다. `git pull`이나 새 터미널의 source만으로 이미 실행 중인
+백엔드가 로딩한 메시지 정의는 바뀌지 않는다. 타입 일치 후에도 같은 round의 HP를
+backend PC에서 실제로 수신하는지 확인해야 한다.
 
 기존 manager를 종료하고, 수정된 코드를 실제 manager 실행 PC에 반영한 뒤 빌드·재시작한다.
 ROS_DOMAIN_ID·RMW·Discovery Server 설정은 팀에서 사용 중인 환경을 그대로 적용한다.
