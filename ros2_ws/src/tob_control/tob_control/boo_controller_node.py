@@ -9,7 +9,9 @@
 - detected와 map_valid가 모두 참이고, 허용한 출처이며, 만료되지 않은 관측만 추격에 쓴다.
 - 펌킨까지의 거리는 의심 시작 조건이 아니다(개발팀장 구두 지시 2026-10-11). 지도 어디에서든 유효한 관측이면
   의심을 시작하고, 계속 보이면 suspicion_fill_s(3초) 뒤 추격한다. 몇 m까지 보이는지는 탐지 노드가 정한다.
-- confidence는 보지 않는다(탐지 노드가 detected를 정할 때 이미 반영했다고 본다. 탐지 담당 팀원 설명: 먼 거리에서도 0.7 안팎).
+- confidence가 min_confidence보다 낮은 관측은 쓰지 않는다(2026-10-13 실측: 펌킨이 Boo 뒤쪽이라 보일 수 없을 때의 거짓 감지는
+  0.50~0.84(중앙값 0.66), 정면의 진짜 감지는 0.88~0.98(중앙값 0.95)이었다. 0.80이면 진짜 98%를 두고 거짓 98%를 거른다).
+  0이면 거르지 않는다. confidence가 0(채워지지 않음)인 관측은 모르는 값으로 보고 거르지 않는다.
 - 펌킨의 실제 위치(/tob/pumpkin/pose)는 구독하지 않는다. 추격 정보는 관측뿐이다.
 - 게임이 RUNNING이 아니거나 이동이 허용되지 않으면 진행 중인 목표를 취소하고 IDLE로 둔다.
 - 같은 목표를 매 주기 다시 보내지 않는다(목표가 goal_update_dist_m 이상 움직였을 때만 교체).
@@ -25,6 +27,11 @@
   (거리 capture.distance_m 이하 + 감지 유지 capture.hold_s → HIT, 이후 쿨다운). Boo는 그 조건을 채우는 자리에 서서
   펌킨이 계속 보이게 하고, 같은 규칙을 Boo 쪽에서도 세어(capture_monitor.py) 조건이 충족됐는데 HIT가 안 오면 로그로 알린다.
   정지한 자리가 잡힘 거리 밖이면 정지 거리를 조금씩 줄여(최소 chase_min_standoff_m) 한 번 더 접근한다.
+- 충돌 예방(2026-10-13 실측: 멈추라는 판단 뒤에도 0.1~0.2 m 더 가서 펌킨과 닿았다):
+  ① 정지 판단은 Nav2의 경로상 남은 거리와 Boo 현재 위치~목표 직선거리 중 작은 값으로 한다.
+  ② 주행 중에는 멈추라는 명령이 전달·감속되는 동안 가는 거리만큼(chase_brake_margin_m, 속도가 붙는 chase_brake_ramp_s에 걸쳐 커짐) 일찍 멈춘다.
+  ③ 이미 정지 거리 안인 목표는 Nav2에 보내지 않는다(다시 발견될 때마다 새 목표를 보내 0.2 m씩 밀고 들어가던 문제).
+  ④ 수색(SEARCH)의 목표는 마지막으로 본 펌킨의 '중심'이므로, 그 중심에서 search_standoff_m 안으로는 들어가지 않고 도착으로 본다.
 - 제자리 동작(팀 합의 2026-10-12, Nav2 spin 액션): ① 수색 지점에 도착하면 좌우로 두리번거린다(Lv1부터, look_angles_deg).
   ② 피격(HIT 이벤트)이 오면 좌우로 살짝 몸을 흔든다(shake_angles_deg, 개발팀장 지시: 실물 피드백).
   흔드는 동안에도 잡힘 쿨다운은 게임 관리 노드가 그대로 센다(Boo는 쿨다운에 손대지 않는다). 동작 중에는 주행 목표를 보내지 않고,
@@ -38,7 +45,7 @@ import os
 from typing import Optional, Tuple
 
 import rclpy
-from geometry_msgs.msg import PointStamped, PoseWithCovarianceStamped
+from geometry_msgs.msg import PointStamped, PoseStamped, PoseWithCovarianceStamped
 from rclpy.node import Node
 from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 from tob_interfaces.msg import BooState, GameEvent, GameState, SafetyState, TargetObservation
@@ -81,6 +88,10 @@ class BooControllerNode(Node):
         self._need_safety = p('require_safety').value
         self._frame = p('frame_id').value
         self._min_standoff = min(p('chase_min_standoff_m').value, self._standoff)   # 정지 거리를 줄여도 이보다 가까이는 가지 않는다
+        self._brake_margin = max(0.0, p('chase_brake_margin_m').value)             # 주행 중 멈추라는 판단을 이만큼 일찍 한다
+        self._brake_ramp = max(0.1, p('chase_brake_ramp_s').value)                 # 목표를 보낸 뒤 이 시간에 걸쳐 위 값이 다 적용된다(속도가 붙는 시간)
+        self._search_standoff = p('search_standoff_m').value                       # 수색 지점(마지막으로 본 펌킨의 중심)에서 이 거리 안으로는 들어가지 않는다
+        self._min_conf = p('min_confidence').value
         self._creep_after = p('capture_creep_after_s').value
         self._creep_step = p('capture_creep_step_m').value
         self._report_s = p('capture_report_s').value
@@ -110,6 +121,7 @@ class BooControllerNode(Node):
         self._shake_rad = [math.radians(a) for a in p('shake_angles_deg').value] if p('shake_on_hit').value else []
         self._gesture = GestureClient(self, p('gesture_action').value, self._on_gesture_done,
                                       p('gesture_step_timeout_s').value)
+        self._nav_idle_ticks = 0        # 주행 목표가 없는 상태가 이어진 제어 주기 수
         self._look_pending = False      # 두리번거림을 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
         self._moving_enabled = False    # 직전 주기에서 이동이 허용됐는지
         self._shake_pending = False     # 피격 흔들기를 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
@@ -142,6 +154,8 @@ class BooControllerNode(Node):
         self._cap_last_report = None
         self._cap_out_s = 0.0                        # 정지했는데 잡힘 거리 밖인 상태가 이어진 시간
         self._amcl_xy: Optional[Point] = None        # AMCL이 알려 준 Boo 위치(정지 중 펌킨과의 거리 계산용)
+        self._boo_xy: Optional[Point] = None         # /tob/boo/pose의 Boo 위치(TF 기준이라 계속 갱신된다. 게임 규칙의 거리 계산과 같은 출처)
+        self._boo_xy_rx = None
 
         # --- 초기 위치 자동 지정 ---
         self._auto_pose = p('auto_initial_pose').value
@@ -159,6 +173,7 @@ class BooControllerNode(Node):
         self.create_subscription(SafetyState, '/tob/boo/safety', self._on_safety, STATE_QOS)
         self.create_subscription(GameEvent, '/tob/game/event', self._on_event, STATE_QOS)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, POSE_QOS)
+        self.create_subscription(PoseStamped, '/tob/boo/pose', self._on_boo_pose, 10)
         self._obs_stat = {'n': 0, 'det': 0, 'ok': 0, 'why': {}}   # 최근 5초 관측 통계(감지·무시 이유)
         self._obs_report_at = None
         self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', POSE_QOS)
@@ -210,6 +225,10 @@ class BooControllerNode(Node):
             'capture_monitor': True,
             'level_path': '',
             'chase_min_standoff_m': 0.64,
+            'chase_brake_margin_m': 0.10,
+            'chase_brake_ramp_s': 2.0,
+            'search_standoff_m': 0.90,
+            'min_confidence': 0.0,
             'capture_creep_after_s': 1.0,
             'capture_creep_step_m': 0.01,
             'capture_report_s': 1.0,
@@ -240,6 +259,10 @@ class BooControllerNode(Node):
             else:
                 st['ok'] += 1
 
+    def _low_confidence(self, obs: TargetObservation) -> bool:
+        """신뢰도가 기준보다 낮은가. 신뢰도가 채워지지 않은(0 이하) 관측은 모르는 값이라 거르지 않는다."""
+        return self._min_conf > 0.0 and 0.0 < obs.confidence < self._min_conf
+
     def _obs_reject_reason(self, obs: TargetObservation) -> str:
         """감지된(detected) 관측을 추격에 못 쓰는 이유(받는 순간 확인할 수 있는 것). 쓸 수 있으면 빈 문자열."""
         if not obs.map_valid:
@@ -252,6 +275,8 @@ class BooControllerNode(Node):
             return f'좌표 프레임 {frame!r} ≠ {self._frame!r}'
         if not (math.isfinite(obs.target_position.point.x) and math.isfinite(obs.target_position.point.y)):
             return '좌표가 유한한 수가 아니다'
+        if self._low_confidence(obs):
+            return f'신뢰도 {obs.confidence:.2f} < min_confidence {self._min_conf:.2f} (거짓 감지로 본다)'
         return ''
 
     def _obs_report(self, now) -> None:
@@ -357,6 +382,10 @@ class BooControllerNode(Node):
         msg.pose.covariance[35] = 0.0685
         self._pose_pub.publish(msg)
 
+    def _on_boo_pose(self, msg: PoseStamped) -> None:
+        self._boo_xy = (msg.pose.position.x, msg.pose.position.y)
+        self._boo_xy_rx = self.get_clock().now()
+
     def _on_amcl(self, msg: PoseWithCovarianceStamped) -> None:
         """AMCL 위치를 저장하고, 초기 위치를 발행한 뒤의 갱신이면 요청한 위치와 비교해 확인한다."""
         p = msg.pose.pose.position
@@ -419,7 +448,7 @@ class BooControllerNode(Node):
         obs = self._obs
         if obs is None or not (obs.detected and obs.map_valid):
             return None
-        if obs.source not in self._sources:
+        if obs.source not in self._sources or self._low_confidence(obs):
             return None
         frame = obs.target_position.header.frame_id
         if frame and frame != self._frame:
@@ -512,7 +541,9 @@ class BooControllerNode(Node):
             self._look_pending = False
             self._gesture.cancel()    # 수색을 벗어났다(펌킨을 다시 봤다 등): 두리번거림을 멈추고 주행을 이어간다
             self.get_logger().info('두리번거림 중단: 수색 상태가 끝났다')
-        if self._look_pending and not self._nav.busy:
+        # 취소한 주행 목표가 끝난 바로 그 주기에는 회전을 시작하지 않고 한 주기 쉰다(BooState.goal_active가 거짓으로 나간 뒤 시작)
+        self._nav_idle_ticks = 0 if self._nav.busy else self._nav_idle_ticks + 1
+        if self._look_pending and self._nav_idle_ticks >= 2:
             self._start_look()
         if not self._shake_pending or self._nav.busy:
             return
@@ -542,6 +573,13 @@ class BooControllerNode(Node):
         if not self._nav.server_ready():
             return   # 서버가 준비되지 않은 상태를 이동 가능으로 취급하지 않는다(실패로도 세지 않는다)
         now = self.get_clock().now()
+        # 이미 정지 거리 안이면 새 목표를 보내지 않는다(보내면 Nav2 첫 피드백까지 최대 0.2 m를 더 밀고 들어간다)
+        if self._inside_standoff(target):
+            self._hold = target
+            if self._fsm.behavior == Behavior.SEARCH:
+                self._hold = None
+                self._fsm.on_nav_result(success=True)   # 수색 지점 앞에 이미 와 있으므로 도착으로 본다
+            return
         # 목표가 충분히 움직였는지(처음 보내는 것도 포함)
         moved = self._last_target is None or _dist(target, self._last_target) >= self._update_dist
         if self._hold is not None:
@@ -570,14 +608,53 @@ class BooControllerNode(Node):
             return 0.0
         return math.atan2(target[1] - pose.pose.position.y, target[0] - pose.pose.position.x)
 
+    def _own_xy(self) -> Optional[Point]:
+        """Boo의 현재 지도 위치. 우선순위: ① /tob/boo/pose(1초 안에 받은 것, 게임 규칙의 거리와 같은 출처)
+        ② 주행 중이면 Nav2 피드백 ③ 마지막 AMCL 위치(AMCL은 0.25 m쯤 움직여야 갱신되므로 가장 낡을 수 있다)."""
+        if self._boo_xy is not None and self._boo_xy_rx is not None \
+                and (self.get_clock().now() - self._boo_xy_rx).nanoseconds / 1e9 <= 1.0:
+            return self._boo_xy
+        pose = self._nav.current_pose if self._nav.busy else None
+        if pose is not None:
+            return (pose.pose.position.x, pose.pose.position.y)
+        return self._amcl_xy
+
+    def _stop_dist(self) -> float:
+        """지금 상태(추격/수색)에서 목표 중심까지 이 거리 안으로는 들어가지 않는다."""
+        return self._search_standoff if self._fsm.behavior == Behavior.SEARCH else self._standoff_now
+
+    def _inside_standoff(self, target: Point) -> bool:
+        """Boo가 이미 목표(펌킨 중심) 정지 거리 안에 있는가. 위치를 모르면 아니라고 본다."""
+        if self._fsm.behavior not in (Behavior.CHASE, Behavior.SEARCH):
+            return False   # 순찰 등의 목표는 펌킨과 무관하다
+        own = self._own_xy()
+        return own is not None and _dist(own, target) <= self._stop_dist()
+
     def _check_standoff(self) -> None:
-        # 정지 거리는 직선이 아니라 Nav2가 알려 준 "경로상 남은 거리"로 잰다.
-        """추격 중 경로상 남은 거리가 정지 거리 안이면 목표를 취소하고 그 자리에서 기다린다."""
-        remaining = self._nav.remaining_m
-        if (self._fsm.behavior == Behavior.CHASE and self._nav.busy and remaining is not None
-                and remaining <= self._standoff_now and self._last_target is not None):
-            self._hold = self._last_target
+        """추격·수색 중 정지 거리 안이면 목표를 취소하고 그 자리에서 기다린다.
+
+        거리는 Nav2의 경로상 남은 거리와 직선거리 중 작은 값이다(경로는 돌아가면 직선보다 길어 늦게 멈춘다).
+        주행 중에는 멈추라는 판단이 전달·감속되는 동안 가는 거리를 chase_brake_margin_m로 미리 뺀다
+        (목표를 보낸 직후에는 속도가 안 붙었으므로 chase_brake_ramp_s에 걸쳐 서서히 적용한다).
+        """
+        if (self._fsm.behavior not in (Behavior.CHASE, Behavior.SEARCH) or not self._nav.busy
+                or self._last_target is None):
+            return
+        dists = [d for d in (self._nav.remaining_m,
+                             _dist(self._own_xy(), self._last_target) if self._own_xy() is not None else None)
+                 if d is not None]
+        if not dists:
+            return
+        age = (self.get_clock().now() - self._last_send).nanoseconds / 1e9 if self._last_send is not None else 0.0
+        margin = self._brake_margin * min(1.0, max(0.0, age) / self._brake_ramp)
+        if min(dists) <= self._stop_dist() + margin:
             self._nav.cancel()
+            if self._fsm.behavior == Behavior.SEARCH:
+                # 수색은 FSM이 목표를 한 번만 내므로, 수색 지점 앞에 섰으면 도착으로 알려 두리번거림으로 넘어가게 한다
+                self._last_target = None
+                self._fsm.on_nav_result(success=True)
+            else:
+                self._hold = self._last_target
 
     def _target_distance(self, seen: Point) -> Optional[float]:
         """게임 관리 노드가 쓰는 값과 같은 관측의 distance_m을 우선 쓴다. 비어 있으면(0 이하) AMCL 위치로 직접 잰다."""

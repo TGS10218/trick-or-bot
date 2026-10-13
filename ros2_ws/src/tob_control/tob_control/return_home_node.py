@@ -203,17 +203,35 @@ class DockSequence:
 
 
 
+def _read_level(path: str, _seen: Tuple[str, ...] = ()) -> dict:
+    """레벨 YAML을 읽는다. `extends:`(부모 파일, 이 파일 기준 경로)가 있으면 tob_game의 level_loader와 같게 딕셔너리를 깊게 합친다."""
+    path = os.path.abspath(path)
+    if path in _seen:
+        raise ValueError(f'{path}: extends 순환')
+    with open(path, encoding='utf-8') as f:
+        data = yaml.safe_load(f)
+    parent = data.pop('extends', None)
+    if not parent:
+        return data
+
+    def merge(base, over):
+        out = dict(base)
+        for k, v in over.items():
+            out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+        return out
+
+    return merge(_read_level(os.path.join(os.path.dirname(path), parent), _seen + (path,)), data)
+
+
 def load_start_pose(path: str, robot_key: str) -> Tuple[float, float, float]:
     """레벨 YAML의 시작 위치 (x, y, 방향[rad])를 읽는다. 언도킹한 로봇이 서는 자리이고 방향은 도크에서 멀어지는 쪽이다."""
-    with open(path, encoding='utf-8') as f:
-        pose = yaml.safe_load(f)['layout']['start_poses'][robot_key]
+    pose = _read_level(path)['layout']['start_poses'][robot_key]
     return float(pose['x']), float(pose['y']), float(pose['yaw_rad'])
 
 
 def load_exit_zone(path: str) -> Tuple[float, float, float]:
     """레벨 YAML의 탈출존 (중심 x, 중심 y, 반경[m])을 읽는다. 읽지 못하면 예외를 낸다."""
-    with open(path, encoding='utf-8') as f:
-        zone = yaml.safe_load(f)['layout']['exit_zone']
+    zone = _read_level(path)['layout']['exit_zone']
     return float(zone['position']['x']), float(zone['position']['y']), float(zone['radius_m'])
 
 
@@ -228,8 +246,7 @@ def load_stage_pose(path: str, robot_key: str, offset_m: float = 0.0) -> Tuple[f
     시작 위치는 도크에서 나온 자리이고 시작 방향은 도크에서 멀어지는 쪽이다. 도크를 바라보려면 180° 돌린다.
     offset_m > 0이면 시작 방향으로 그만큼 더 나와 선다(도크에서 더 멀리). 읽지 못하면 예외를 낸다.
     """
-    with open(path, encoding='utf-8') as f:
-        pose = yaml.safe_load(f)['layout']['start_poses'][robot_key]
+    pose = _read_level(path)['layout']['start_poses'][robot_key]
     x, y, yaw = float(pose['x']), float(pose['y']), float(pose['yaw_rad'])
     x += offset_m * math.cos(yaw)
     y += offset_m * math.sin(yaw)
