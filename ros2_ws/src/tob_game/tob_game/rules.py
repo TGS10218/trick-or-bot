@@ -127,7 +127,7 @@ def terminal_result(level, state, position):
     return '', ''
 
 
-def evaluate(level, state, elapsed_s, position=None, observation=None):
+def evaluate(level, state, elapsed_s, position=None, observation=None, *, observation_now_ns=None):
     """사탕 → 트릿존 → 피격 → 최종 결과 순서로 한 주기를 판정한다."""
     if state.outcome:
         return []
@@ -135,12 +135,23 @@ def evaluate(level, state, elapsed_s, position=None, observation=None):
         raise ValueError('경과시간은 유한하고 이전 값보다 작지 않아야 합니다')
     state.elapsed_s = elapsed_s
     # Only the countdown freezes. Capture/treat use active time and keep running.
+    was_cloaked = state.interactions['cloak_remaining_s'] > 0
     advance(level['layout'], state.interactions, elapsed_s, position,
             time_limit_s=level['rules']['time_limit_s'])
     events = collect_candies(level, state, position)
     state.treated = completed_treat_ids(level['layout'], state.interactions)
-    events.extend(apply_capture(level, state, observation))
+    cloaked = state.interactions['cloak_remaining_s'] > 0
+    if cloaked or was_cloaked:
+        # Pickup immediately clears a partially accumulated hit. Expiry needs a
+        # new observation, never the last sample buffered during the effect.
+        break_capture(state)
+        state.awaiting_observation = False
+        state.observation_floor = max(state.observation_floor, observation_now_ns or 0,
+                                      observation.stamp_ns if observation is not None else 0)
+    else:
+        events.extend(apply_capture(level, state, observation))
     state.outcome, state.reason = terminal_result(level, state, position)
     if state.outcome:
+        state.interactions['held_items'].clear()  # 쓰지 않은 아이템은 회차와 함께 사라진다
         events.append(Event(state.outcome, state.hp, reason=state.reason))
     return events

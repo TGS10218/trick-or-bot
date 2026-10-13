@@ -1,0 +1,216 @@
+레벨 4 「마녀의 버섯 정원」 구현 기록 — 2026-10-13
+
+범위와 원본
+  동일한 PGM의 벽·장애물·통로, 기존 시작점·사탕·탈출존을 유지한다.
+  게임 이름은 기존 "예측 불가", 테마 이름은 "마녀의 버섯 정원"이다.
+  레벨 1 상속의 240초와 3개 사탕을 유지하고, 기존 오른쪽 트릿존에
+  독립된 왼쪽 트릿존을 추가해 총 2집·2패드·2웹캠으로 구성한다.
+  모래시계 1개와 망토 1개는 사탕 개수에 포함하지 않는다.
+  배치 수치와 선정 근거는 같은 폴더 LEVEL4-PLACEMENT.txt에 정리했다.
+  왼쪽 집·패드의 후속 이동 기록과 최신 화면은 LEVEL4-LEFT-TREAT-RELOCATION.txt 참고.
+  신규 왼쪽 패드와 아이템 좌표는 실제 PGM/렌더 메시로 검증한 제안 배치다.
+  기존 오른쪽 웹캠은 레벨 3에서 이동 완료한 (-0.390,-2.289)를 재사용한다.
+
+탈출 조건
+  현재 로컬 서버 규칙은 모든 사탕 + 해당 레벨의 모든 트릿존 완료이다.
+  레벨 4도 동일한 함수를 사용하므로 사탕 3개와 두 집 모두 완료해야 한다.
+  예전 레퍼런스 문서의 '사탕만 획득' 설명은 최신 로컬 규칙과 다르다.
+  이번 작업에서 별도 탈출 알고리즘이나 문 앞 대기시간을 추가하지 않았다.
+  서버 exit_enabled에 따라 빨강/초록을 표시하며 탈출존 안이면 즉시 성공한다.
+  동시 실패 우선순위, PAUSED 중 판정 중단 및 실물 안전 기능은 유지한다.
+
+확정 아이템 규칙
+  모래시계:
+    pickup_radius_m=0.30, duration_s=10.0, effect.kind=freeze.
+    획득 즉시 카운트다운 차감과 부우 주행·회전·순찰·추적을 멈춘다.
+    게임은 RUNNING이며 펌킨 조작·트릿 진행·기존 상호작용은 계속된다.
+    남은 시간에 10초를 직접 더하지 않는다.
+  망토:
+    pickup_radius_m=0.30, duration_s=5.0, effect.kind=cloak,
+    blocks_webcams=true. 반경/웹캠 면역은 2026-10-13 사용자 답변이다.
+    펌킨은 플레이어 화면에 반투명하게 보이되 부우 모델은 그대로 보인다.
+    부우 직접 감지와 고정 웹캠의 게임상 적발·제보를 함께 억제한다.
+    영상·검출 모델·위치 추정은 계속 동작하며 관측을 사용하는 경계만 막는다.
+    망토만으로 부우를 얼리지 않으며 기존 타깃 상실 SEARCH/PATROL 정책을 따른다.
+  공통:
+    유효하고 최신인 map 위치의 평면 거리 <= 반경으로 서버가 획득한다.
+    아이템 ID별 라운드당 한 번이며 중복 상태/이벤트로 연장하거나 재시작하지 않는다.
+    두 효과는 진행 시간에서 독립적으로 감소한다. 모래시계가 망토 시간을 멈추지 않는다.
+    사용자 PAUSED에서는 둘 다 정지하고 재개 시 남은 효과부터 이어간다.
+    한 효과의 만료가 다른 효과/안전 정지/종료 상태를 해제하지 않는다.
+    종료된 라운드에서 효과 만료가 부우를 다시 움직이게 하지 않는다.
+
+권위 상태와 전달 경로
+  ros2_ws/src/tob_game/tob_game/level_loader.py
+    cloak kind, 효과 종류/양수 지속시간, bool blocks_webcams를 검증한다.
+    아트 rule_id가 실제 트릿 규칙 중심·반경과 연결되는지 검증한다.
+  ros2_ws/src/tob_game/tob_game/interactions.py
+    공통 서버 진행 계산. treat_ms, collected_items, freeze_remaining_s,
+    frozen_total_s, cloak_remaining_s, cloak_blocks_webcams를 관리한다.
+    round 카운트다운과 효과 카운트다운을 분리하고 중복 획득을 차단한다.
+    기존 트릿 총 4초 누적/이탈 보존/3단계/1회 완료를 ID별로 재사용한다.
+  ros2_ws/src/tob_game/tob_game/rules.py
+    같은 진행 스냅샷으로 트릿 완료와 exit_enabled를 계산한다.
+    망토 활성·만료 경계에서 잡힘 누적을 초기화하며 이전 관측 시각을 차단한다.
+    이미 확정된 하트 차감과 피격 cooldown을 소급 취소하지 않는다.
+  ros2_ws/src/tob_game/tob_game/game_manager_node.py
+    유효 pose/관측 freshness를 검사한 뒤 공통 판정을 실행한다.
+    망토 중 원시 입력은 진단에 남기되 직접 관측을 잡힘 판단에 사용하지 않는다.
+    망토 경계/재개/회차 전환에서는 새 관측이 필요하도록 버퍼와 cutoff를 갱신한다.
+    실제 모드의 획득·효과·남은 시간은 이 노드의 GameState가 원본이다.
+  ros2_ws/src/tob_interfaces/msg/GameState.msg
+    기존 freeze 및 트릿 필드에 bool pumpkin_cloaked,
+    float32 cloak_remaining_s, bool cloak_blocks_webcams를 추가했다.
+    round_id, collected_item_ids, treat_zone_ids/treat_elapsed_ms를 함께 전송한다.
+  backend/app/bridge/base.py, mock_bridge.py, ros_bridge.py
+    mock에서는 공통 상호작용 계산 결과를 부우 행동·표시 경계에 적용한다.
+    mock 카메라 원시 이미지에서 펌킨을 지우지 않는다.
+    ROS에서는 GameState를 그대로 전달하며 별도 효과 타이머를 확정하지 않는다.
+    설치된 옛 ROS 메시지에 새 필드가 없으면 interactions_linked=false로 표시한다.
+    ROS HUD/직접 감지 박스도 망토 상태와 관측 freshness를 적용한다.
+    효과 종료 뒤 늦게 도착한 과거 촬영 프레임을 새 감지처럼 재생하지 않는다.
+  backend/app/game.py
+    mock 권위 진행/ID별 카메라 상태 및 WebSocket interactions 스냅샷을 관리한다.
+    실물 모드에서는 ROS 권위 상태를 미러링한다.
+    효과 진입·종료 때 차단된 webcam 보고를 지우고 새 보고를 요구한다.
+    같은 회차의 중복 완료·수집 스냅샷이 트릿 진행이나 아이템을 재시작하지 않는다.
+
+원시 관측 → 제어 → 잡힘
+  원시 TargetObservation(/tob/target/observation)
+    → 출처/라운드/촬영·수신 시각/freshness/유효 위치 확인
+    → 망토 효과 정책으로 게임상 사용할 관측인지 필터링
+    → Boo FSM의 의심·CHASE 목표 선택, GameManager의 잡힘 판정.
+  ros2_ws/src/tob_control/tob_control/boo_controller_node.py
+    직접 구독 우회 경로에도 GameState의 망토 정책을 적용한다.
+    활성 CHASE/SUSPECT 목표, 진행 중 Nav2 액션·제스처 및 늦은 액션 콜백을 취소/무효화한다.
+    망토 중 실시간 펌킨 위치로 추적 목표나 마지막 유효 관측을 갱신하지 않는다.
+    효과 종료 후에는 새 촬영·수신 관측이 필요하며 기존 속도/추격 명령을 무조건 재전송하지 않는다.
+    모래시계 중 시작된 망토는 저장된 이전 추격 목표도 지워 동결 해제 때 부활하지 않게 한다.
+  ros2_ws/src/tob_control/tob_control/boo_fsm.py
+    lose_detection()으로 의심/추적에서 기존 타깃 상실 정책으로 전환한다.
+    발동 전 마지막 유효 위치만 사용할 수 있으며 망토 중 관측으로 갱신하지 않는다.
+  LiDAR·충돌 회피·비상정지·require_safety 등 기존 안전 허가를 변경하지 않았다.
+
+정적 API와 WebSocket
+  backend/app/levels.py의 기존 정적 세션 직렬화를 재사용한다.
+  session.artZones.treat[].rule_id → interactions.treat[].id로 각 집을 연결한다.
+  session.items는 YAML의 ID/종류/좌표/획득 반경/효과를 전달한다.
+  interactions 메시지:
+    t='interactions', lv, round, status, tracking, treat[], items[], webcams[], effects.
+    effects={freeze_remaining_s, boo_frozen, pumpkin_cloaked,
+             cloak_remaining_s, cloak_blocks_webcams}.
+    items[].collected=true이면 해당 모델과 바닥광을 함께 숨긴다.
+  st.frozen/st.el은 카운트다운 표시만 고정하며 st.s='run'은 유지한다.
+  재접속은 현재 스냅샷을 기준점으로 삼아 완료 빵빠레나 효과를 다시 시작하지 않는다.
+  backend/app/main.py의 POST /api/debug/webcam은 MOCK 전용이다.
+    {id, detected, round, target:{x,y}}를 사용하며 현재 회차를 명시해야 한다.
+    detected=true일 때 target은 관측된 펌킨 map 위치다. 파수꾼 앵커가 아니다.
+    ID별 독립 상태이며 한 카메라의 false가 다른 카메라 true를 덮지 않는다.
+    아트 부채꼴 겹침으로 detected=true를 생성하지 않는다.
+
+프런트엔드와 외형
+  frontend/src/game/interactionModels.js
+    버섯집 두 개의 세 램프/완료 창문, 쌍안경·방울 고양이,
+    열린 후드의 반투명 망토와 작은 바닥광을 절차적 메시로 만든다.
+    외부 모델 경로나 강한 조명을 추가하지 않는다.
+  frontend/src/game/levelThemes.js
+    색상/모델 배율/집 오프셋, 망토 외형 기본값만 저장한다.
+    opacityMultiplier=.35, fadeSeconds=.2, emissiveMultiplier=.2, lightMultiplier=.1.
+    게임 좌표·획득 반경·효과 지속시간은 여기에 복사하지 않는다.
+  frontend/src/game/createInteractionEnvironment.js
+    정적 YAML/API 배치와 실시간 ID별 상태를 모델로 연결한다.
+    두 집의 rule_id, ID별 카메라, 두 아이템의 획득 표시를 처리한다.
+    새 왼쪽 집 외형은 treatById override, 게임 중심은 공통 YAML을 사용한다.
+  frontend/src/game/pumpkinCloak.js
+    펌킨 전용 재질을 한 번 분리하고 원래 opacity 기준으로 0.35를 곱한다.
+    몸통·눈·볼·모자·팔·발·막대사탕의 여러 재질에 함께 적용한다.
+    강한 그림자/발광/바닥광을 줄이고 .2초 페이드, 종료 후 원상 복구한다.
+    depth test를 유지해 벽 투시를 추가하지 않는다. 다른 모델 재질에 영향을 주지 않는다.
+  frontend/src/game/QuarterView.jsx
+    권위 pumpkin_cloaked와 모델 로드 완료 상태를 연결한다.
+    위치 갱신과 opacity 갱신을 분리해 조작·추종 카메라·유효 pose 표시를 유지한다.
+    늦은 GLB 로드도 현재 효과를 반영하며 레벨 교체 시 자원을 정리한다.
+  frontend/src/game/engine.js, frontend/src/pages/PlayerPage.jsx, frontend/src/game/game.css
+    새 효과 스냅샷과 회차 경계를 소비하고 HUD에 망토/모래시계 남은 시간을 표시한다.
+    본인 미니맵 위치는 계속 표시한다. 망토로 부우를 숨기지 않는다.
+  frontend/src/game/ArtPreview.jsx
+    레벨 4 전체/탑뷰/두 집/아이템 위치 및 수동 망토 전후 외형을 확인한다.
+    이 화면은 실제 획득·효과 판정을 실행하거나 게임 API/WebSocket에 접속하지 않는다.
+
+실행
+  외형만 보기:
+    cd /home/may/trick_or_bot/Trick_or_Bot/frontend
+    npm run art:dev
+    http://127.0.0.1:5173/?artPreview&theme=4
+    왼쪽 집 확대: ?artPreview&theme=4&camera=follow&view=treat2
+    오른쪽 집 확대: ?artPreview&theme=4&camera=follow&view=treat
+    망토 확대: ?artPreview&theme=4&camera=follow&view=cloak
+    YAML 변경 후 기존 Vite를 계속 쓴다면 npm run art:prepare로 세션을 재생성한다.
+  실제 조작 가능한 mock 게임, 터미널 1:
+    cd /home/may/trick_or_bot/Trick_or_Bot/backend
+    python -m pip install -r requirements.txt
+    MOCK=1 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+  터미널 2:
+    cd /home/may/trick_or_bot/Trick_or_Bot/frontend
+    npm run dev
+    http://127.0.0.1:5173 에서 레벨 4 시작.
+  실물 연동 전 메시지와 소비자 재빌드 필요:
+    cd /home/may/trick_or_bot/Trick_or_Bot/ros2_ws
+    colcon build --packages-select tob_interfaces tob_game tob_control
+    source install/setup.bash
+    노드와 백엔드가 모두 같은 빌드/공통 YAML을 사용하도록 재시작한다.
+
+검증과 결과물
+  backend/tools/verify_level4_zones.py: PGM/렌더 버텍스/문턱/패드/접근 경로 검증 통과.
+  frontend/test/pumpkin-cloak.test.js: 다중 재질, 원본 복구, 외부 공유 재질,
+    반복 업데이트, 늦은 모델 로드, 위치·가시성 분리와 페이드 검증.
+  frontend/test/interaction-environment.test.js: 두 집 ID별 독립 상태와 두 아이템/효과 연결.
+  backend/test/test_level4_effects.py: 경계·중복·효과 중첩·관측 차단·트릿/탈출 회귀.
+  backend/test/test_level4_ros_bridge.py: 실제 ROS 상태 전달과 관측 freshness/망토 경계.
+  ros2_ws/src/tob_control/test/test_cloak_control.py: 추격 취소/버퍼/늦은 콜백,
+    동결 중첩과 새 관측 조건을 실제 제어 메서드로 검사.
+  ros2_ws/src/tob_game/test/test_game_manager_observation.py: 권위 pose/관측 경계 검증.
+  최종 자동 검사:
+    백엔드 + GameManager: 143개 통과.
+    부우 FSM/제어/잡힘: 72개 통과.
+    프런트엔드: 9개 테스트 파일, 51개 사례 통과.
+    npm run art:prepare / npm run build / git diff --check 통과.
+    tob_interfaces는 /tmp/tob-level4-ros/에 격리 빌드해 새 메시지 필드를 검증했다.
+    빌드에는 기존 Vite 번들 500kB 안내, Python에는 기존 Starlette 경고가 남는다.
+  실제 MOCK 브라우저 검증 (artifacts/art-preview/level4/live-report.json):
+    실제 서버 공통 판정 + API/WS + PlayerPage를 사용하고 위치만 임시 QA 경로로 주입.
+    망토 반경 밖 미획득, 획득 후 모델/바닥광 숨김, 불투명도 배율 .350 확인.
+    망토 중 펌킨 조작 및 부우 이동 지속, 직접 표시/피격 및 ID별 두 웹캠 적발 차단.
+    모래시계 중 카운트다운 elapsed=7.767초 유지, 부우 pose 유지, 펌킨 키 조작 가능.
+    망토가 먼저 종료되어도 동결 유지, 효과 중 트릿 진행·완료 가능.
+    왼쪽 stage=3 / 오른쪽 stage=0 독립 진행 후 두 집 stage=3 확인.
+    종료 후 두 웹캠의 이전 보고는 미감지로 남고 새 ID별 보고만 다시 반영.
+    사탕만 완료/한 집 미완료 상태 탈출 잠김, 모든 사탕+두 집 완료 후 즉시 탈출.
+    완료 음향 반복 없음, 종료 후 부우 정지, 초기화 후 아이템/효과/두 집 진행 복구.
+    브라우저 JavaScript 오류 없음. 외부 폰트는 테스트에서 차단하고 기본 글꼴로 촬영.
+    5초/10초 수치를 연장하거나 서버 효과 시계를 조작하지 않았다.
+    실시간 캡처 파일: live-cloak-active.png, live-cloak-restored.png,
+      live-left-complete-right-empty.png, live-both-complete.png.
+    같은 망토 위치 부근 전후 캡처는 cloak-game-before/active/restored.png 및
+      cloak-game-report.json을 참고한다.
+  아트 미리보기 캡처: artifacts/art-preview/level4/
+    아래는 최초 구현 당시 화면이며, 왼쪽 재배치 후 최신 화면은
+    artifacts/art-preview/level4-left-relocation/after-quarter.png 및 after-closeup.png.
+    quarter.png / topdown.png: 전체 사선·탑뷰.
+    treat-left.png / treat-right.png: 두 집과 패드 확대.
+    independent-lamps.png: 오른쪽 3단계/왼쪽 1단계 독립 상태.
+    cloak-before.png / cloak-active.png / cloak-restored.png: 망토 전·중·후 외형.
+    offline-report.json: 브라우저 오류/게임 API·소켓 요청 없음,
+      2집·2웹캠·1모래시계·1망토, 불투명도 배율 1→0.35→1 기록.
+    이 수동 외형 캡처는 실제 획득/5초 경과/감지 차단 검증과 구분한다.
+
+한계
+  실제 고정 웹캠 영상 인식 → 부우 제보/추적 소비자는 아직 미연결이다.
+  cctv: [] 및 interactions.tracking='unlinked'를 유지하고 mock ID별 입력으로 검증한다.
+  차단 정책은 구현했지만 실제 웹캠 파이프라인이 연결됐다고 주장하지 않는다.
+  실물 로봇을 움직이지 않았으며 Nav2 취소 지연/관측 통신 지연/물리 주행은 미검증이다.
+  외형 캡처는 소프트웨어 렌더러 환경의 결과이며 실물 장치 FPS 측정이 아니다.
+  기존 WS는 무효 pose를 생략하고 엔진은 마지막 유효 pose를 보존한다.
+  이번 망토 렌더러는 null pose 가시성 규칙을 보존하지만, 전체 경로의 pose 손실
+  자동 숨김은 기존 제한으로 남는다. 서버의 무효/만료 pose 획득 거부와는 별개다.
+  신규 좌표와 기존 벽 인접 모델의 한계는 LEVEL4-PLACEMENT.txt를 참고한다.

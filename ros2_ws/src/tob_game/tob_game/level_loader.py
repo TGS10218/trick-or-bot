@@ -177,16 +177,19 @@ def validate_level(data, path):
             fail(f'{key}.id', '중복되지 않는 문자열 ID가 필요합니다')
         item_ids.add(iid)
         position(item.get('position'), f'{key}.position')
-        if item.get('kind') != 'hourglass':
-            fail(f'{key}.kind', '지원하는 아이템은 hourglass입니다')
+        if item.get('kind') not in ('hourglass', 'cloak'):
+            fail(f'{key}.kind', '지원하는 아이템은 hourglass와 cloak입니다')
         if type(item.get('enabled')) is not bool:
             fail(f'{key}.enabled', '확정된 획득 규칙의 활성 여부(bool)가 필요합니다')
         for name in ('pickup_radius_m',):
             if item['enabled'] or item.get(name) is not None:
                 number(item.get(name), f'{key}.{name}', positive=True)
         effect = item.get('effect')
-        if not isinstance(effect, dict) or effect.get('kind') != 'freeze':
-            fail(f'{key}.effect', 'freeze 효과 딕셔너리가 필요합니다')
+        expected_effect = 'freeze' if item['kind'] == 'hourglass' else 'cloak'
+        if not isinstance(effect, dict) or effect.get('kind') != expected_effect:
+            fail(f'{key}.effect', f'{expected_effect} 효과 딕셔너리가 필요합니다')
+        if expected_effect == 'cloak' and type(effect.get('blocks_webcams')) is not bool:
+            fail(f'{key}.effect.blocks_webcams', '확정된 웹캠 적용 범위(bool)가 필요합니다')
         number(effect.get('duration_s'), f'{key}.effect.duration_s', positive=True)
 
     # Optional visual-only placements share the actual map frame. They are never

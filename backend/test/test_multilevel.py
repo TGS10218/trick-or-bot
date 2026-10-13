@@ -44,8 +44,9 @@ def test_repository_levels_share_map_and_rules_with_explicit_level_two_placement
         return {k: v for k, v in config['_common_level']['rules'].items() if k != 'time_limit_s'}
 
     for lv, config in configs.items():
-        # 레벨 2만 제한시간이 3분 30초다. 나머지 규칙은 모든 레벨이 같다.
-        assert config['lv'] == lv and config['time_limit_s'] == (210 if lv == 2 else 240)
+        # 시간은 레벨별 원본을 따르며 나머지 공통 규칙은 같다.
+        assert config['lv'] == lv
+        assert config['time_limit_s'] == {1: 240, 2: 210, 3: 180, 4: 240, 5: 240}[lv]
         assert rules_except_time(config) == rules_except_time(base)
         # Preserve the incoming level 2 candy/voice-zone overrides alongside artwork.
         gameplay_layout = {key: value for key, value in config['_common_level']['layout'].items()
@@ -53,14 +54,21 @@ def test_repository_levels_share_map_and_rules_with_explicit_level_two_placement
         expected_layout = deepcopy(base['_common_level']['layout'])
         if lv == 2:
             expected_layout['candies'][0]['position'] = {'x': -3.39, 'y': 0.9}
-            expected_layout['start_poses']['boo'] = {'x': -3.5, 'y': -1.85, 'yaw_rad': 1.57}
         if lv in (2, 3):
             expected_layout['treat_zones'] = [
                 {'id': 't1', 'position': {'x': -1.29, 'y': -1.539},
                  'radius_m': 0.3, 'hold_s': 4.0},
             ]
-        if lv == 3:
+        if lv in (4, 5):
+            # Levels 4/5 share the second rule zone; placements are
+            # checked against rule IDs and the actual map in separate tests.
+            expected_layout['treat_zones'] = config['_common_level']['layout']['treat_zones']
+        if lv in (3, 4, 5):
             expected_layout['items'] = config['_common_level']['layout']['items']
+        if lv == 5:
+            # The Lv5 layout intentionally moves c1; a dedicated geometry
+            # regression checks its free cell and path against the real map.
+            expected_layout['candies'][0] = deepcopy(config['_common_level']['layout']['candies'][0])
         assert gameplay_layout == expected_layout
         assert config['map'] == base['map']
     assert configs[2]['name'] == '둘레길'

@@ -38,10 +38,37 @@ test('only configured decorations appear; pad, crow and fan preserve shared map 
   assert.equal(art.markers.visible, false);
   assert.equal(JSON.stringify(session), before);
   disposeScene(art.group);
-  for (const entry of catalog.levels.filter(item => ![2, 3].includes(item.session.lv))) {
+  for (const entry of catalog.levels.filter(item => ![2, 3, 4, 5].includes(item.session.lv))) {
     const other = createInteractionEnvironment(entry.session, getLevelTheme(entry.session.lv), { labels: false });
     assert.equal(other.treats.size + other.webcams.size, 0); disposeScene(other.group);
   }
+});
+
+test('level 4 keeps two independent houses and hides only the collected item by ID', () => {
+  const level4 = structuredClone(catalog.levels.find(item => item.session.lv === 4).session);
+  const level3 = catalog.levels.find(item => item.session.lv === 3).session;
+  assert.deepEqual(level4.artZones.webcam, level3.artZones.webcam);
+  assert.deepEqual(level4.artZones.treat[0], level3.artZones.treat[0]);
+  level4.artZones.treat.reverse(); // State matching must not depend on array order.
+  const art = createInteractionEnvironment(level4, getLevelTheme(4), { labels: false });
+  try {
+    assert.equal(art.treats.size, 2); assert.equal(art.webcams.size, 2); assert.equal(art.items.size, 2);
+    const right = art.treats.get('treat-2-1'), left = art.treats.get('treat-4-2');
+    const base = { status: 'authoritative', round: 'level4', treat: [{ id: 't2', stage: 0 }, { id: 't1', stage: 0 }] };
+    art.setPreviewState(base);
+    art.setPreviewState({ ...base, treat: [{ id: 't2', stage: 1 }, { id: 't1', stage: 3, completed: true }],
+      items: [{ id: 'cloak-4-1', collected: true }, { id: 'hourglass-4-1', collected: false }] });
+    assert.equal(right.lamps.filter(n => n.material.emissiveIntensity > 0).length, 3);
+    assert.equal(left.lamps.filter(n => n.material.emissiveIntensity > 0).length, 1);
+    assert.equal(right.window.material.emissiveIntensity > 0, true);
+    assert.equal(left.window.material.emissiveIntensity, 0);
+    assert.equal(right.celebration.visible, false); // Lv4 adds no fireworks.
+    assert.equal(art.items.get('cloak-4-1').group.visible, false);
+    assert.equal(art.items.get('hourglass-4-1').group.visible, true);
+    art.setPreviewState({ ...base, round: 'new-round' });
+    assert.equal(right.group.userData.visualStage, 0); assert.equal(left.group.userData.visualStage, 0);
+    assert.equal(art.items.get('cloak-4-1').group.visible, true);
+  } finally { disposeScene(art.group); }
 });
 
 test('exterior reserves the complete house, pad, pedestal and fan instead of hiding functional-looking art', () => {
@@ -94,4 +121,54 @@ test('level 3 has two independent 25° fans, one anchored treat house and author
     art.setPreviewState({ ...state(0, [false, false]), round: 'next' });
     assert.equal(house.group.userData.visualStage, 0); assert.equal(item.group.visible, true);
   } finally { disposeScene(art.group); }
+});
+
+test('level 5 preserves final level 4 transforms, independent states and shared resource cleanup', () => {
+  const four = catalog.levels.find(item => item.session.lv === 4).session;
+  const five = catalog.levels.find(item => item.session.lv === 5).session;
+  const before = JSON.stringify(four), themeBefore = JSON.stringify(getLevelTheme(4));
+  assert.deepEqual(five.artZones, four.artZones);
+  assert.deepEqual(five.treatZones, four.treatZones);
+  assert.deepEqual(five.map, four.map);
+  const a = createInteractionEnvironment(four, getLevelTheme(4), { labels: false });
+  const b = createInteractionEnvironment(five, getLevelTheme(5), { labels: false });
+  try {
+    for (const env of [a, b]) { env.group.updateMatrixWorld(true); assert.equal(env.treats.size, 2); assert.equal(env.webcams.size, 2); assert.equal(env.items.size, 2); }
+    for (const [id, original] of a.treats) {
+      const final = b.treats.get(id);
+      for (const key of ['group', 'house', 'pad', 'door', 'fence']) {
+        if (!original[key]) { assert.equal(final[key], original[key]); continue; }
+        assert.deepEqual(final[key].matrixWorld.toArray(), original[key].matrixWorld.toArray(), `${id} ${key} transform`);
+      }
+      assert.deepEqual(final.house.localToWorld(new THREE.Vector3(.1, .025, .45)).toArray(),
+        original.house.localToWorld(new THREE.Vector3(.1, .025, .45)).toArray(), `${id} threshold`);
+      assert.equal(final.pad.getObjectByName('authoritative-treat-pad').geometry.parameters.radius,
+        original.pad.getObjectByName('authoritative-treat-pad').geometry.parameters.radius);
+      assert.equal(final.lamps.length, 3);
+    }
+    for (const [id, original] of a.webcams) {
+      const final = b.webcams.get(id);
+      assert.deepEqual(final.group.matrixWorld.toArray(), original.group.matrixWorld.toArray());
+      assert.deepEqual(Array.from(final.fan.geometry.attributes.position.array), Array.from(original.fan.geometry.attributes.position.array));
+    }
+    const state = { round: 'five', status: 'authoritative', treat: [{ id: 't2', stage: 0 }, { id: 't1', stage: 0 }] };
+    b.setPreviewState(state);
+    b.setPreviewState({ ...state, treat: [{ id: 't2', stage: 3, completed: true }, { id: 't1', stage: 1 }],
+      webcams: [{ id: 'webcam-2-1', detected: false }, { id: 'webcam-3-2', detected: true }],
+      items: five.items.map(item => ({ id: item.id, collected: item.kind === 'cloak' })) });
+    const left = b.treats.get('treat-4-2'), right = b.treats.get('treat-2-1');
+    assert.equal(left.lamps.filter(lamp => lamp.material.emissiveIntensity > 0).length, 3);
+    assert.ok(left.window.material.emissiveIntensity > 0);
+    assert.equal(right.lamps.filter(lamp => lamp.material.emissiveIntensity > 0).length, 1);
+    assert.equal(right.window.material.emissiveIntensity, 0);
+    assert.equal(left.celebration.visible, false);
+    assert.equal(b.webcams.get('webcam-2-1').group.userData.detected, false);
+    assert.equal(b.webcams.get('webcam-3-2').group.userData.detected, true);
+    for (const item of five.items) assert.equal(b.items.get(item.id).group.visible, item.kind !== 'cloak');
+    assert.ok([...a.treats.values()].every(model => model.group.userData.visualStage === 0));
+    b.setPreviewState({ ...state, round: 'restarted' });
+    assert.ok([...b.treats.values()].every(model => model.group.userData.visualStage === 0));
+    assert.ok([...b.items.values()].every(model => model.group.visible));
+    assert.equal(JSON.stringify(four), before); assert.equal(JSON.stringify(getLevelTheme(4)), themeBefore);
+  } finally { disposeScene(a.group); disposeScene(b.group); }
 });

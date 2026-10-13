@@ -212,6 +212,8 @@ class MockBridge(Bridge):
         self._boo_speed = float(ROBOT["boo"]["mock_speed"])
         self._t_start = time.monotonic()
         self._boo_frozen_at = None
+        self._pumpkin_cloaked = False
+        self._detection_after = 0.0
         m = level["map"]
         self._walls = _wall_segments(m)
         self._blocked = False
@@ -343,17 +345,31 @@ class MockBridge(Bridge):
                 self._boo_frozen_at = None
                 self._boo_brain._t = now
 
+    def set_pumpkin_cloaked(self, cloaked: bool) -> None:
+        if self._pumpkin_cloaked == cloaked:
+            return
+        self._pumpkin_cloaked = cloaked
+        self._detection_after = time.monotonic()
+        if cloaked:
+            # Lose the direct target immediately, without freezing patrol or
+            # touching raw camera rendering/pose estimation.
+            self._boo_brain.bs = 'search' if self._boo_brain.bs == 'chase' else 'patrol'
+            self._boo_brain.sg = 0.0
+            self._boo_brain._timer = 0.0
+            self._boo_brain._t = time.monotonic()
+
     def boo_state(self, active: bool) -> dict | None:
         if not active:
             self._boo_brain.reset()
         elif self._boo_frozen_at is None:
-            self._boo_brain.step(self._in_boo_light())
+            self._boo_brain.step(not self._pumpkin_cloaked and self._in_boo_light())
         return {"bs": self._boo_brain.bs, "sg": round(self._boo_brain.sg, 3), "round": None}
 
     def boo_detection(self) -> list[float] | None:
         """손전등에 들어온 펌킨만 "감지"한다 (의심 게이지와 같은 판정). 상자는 부우 카메라를 그릴 때 계산한다."""
         box, at = self._boo_view
-        if box is None or time.monotonic() - at > DETECTION_TIMEOUT_S or not self._in_boo_light():
+        if (self._pumpkin_cloaked or at <= self._detection_after or box is None
+                or time.monotonic() - at > DETECTION_TIMEOUT_S or not self._in_boo_light()):
             return None
         return box
 

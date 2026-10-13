@@ -1,0 +1,96 @@
+레벨 4 배치·외형 검증 기록 — 2026-10-13
+
+설정 원본
+  backend/config/level4.yaml 의 level_config_path
+    → ros2_ws/src/tob_game/config/levels/level4.yaml
+  map_yaml → backend/maps/holloween_pumpkin.yaml
+  두 상대경로는 backend/config/ 기준이다.
+  상속 로더는 딕셔너리를 재귀 병합하고 목록은 통째로 교체한다.
+  따라서 레벨 4에 트릿 2곳, 아트 패드 2곳, 웹캠 2곳, 아이템 2개를 모두 명시했다.
+
+좌표 변환 근거
+  PGM: 해상도 0.05m, 원점 (-5.015, -2.364), 회전 0, 너비 93, 높이 121.
+  PGM 셀 중심 → map: x=ox+(col+0.5)*res, y=oy+(height-row-0.5)*res.
+  map(x,y) → Three(X=x,Y=height,Z=-y)는 기존 quarterProjection을 사용한다.
+  레퍼런스 PNG의 픽셀을 미터로 환산하지 않았다.
+
+최종 좌표 — frame_id=map, x/y 단위 m
+  오른쪽 패드: t1 / art treat-2-1, rule_id=t1
+    (-1.290, -1.539), radius_m=0.30, hold_s=4.0, PGM(row104,col74).
+    키: layout.treat_zones[id=t1].position / radius_m / hold_s.
+    근거: 로컬 레벨 3의 사용자 확정 좌표를 그대로 재사용.
+  왼쪽 패드: t2 / art treat-4-2, rule_id=t2
+    (-3.640, 0.811), radius_m=0.30, hold_s=4.0, PGM(row57,col27).
+    키: layout.treat_zones[id=t2].position / radius_m / hold_s.
+    이전 (-3.540,1.361)에서 왼쪽 웹캠 부채꼴 안쪽으로 이동했다.
+    근거: 기존 웹캠에서 거리 0.707107m, 중심 방향 -45°인 실제 자유 셀.
+          전체 패드 원 및 기존 mock 전방 모니터 경로로 접근을 확인.
+          규칙 position의 YAML 앵커를 아트 position에서 그대로 참조한다.
+          실물에서 측량한 확정 좌표가 아니다.
+  왼쪽 웹캠: webcam-2-1
+    (-4.140, 1.311), yaw=-0.7853981633974483rad(-45°), range=1.8m,
+    full FOV=0.4363323129985824rad(25°), PGM(row47,col17).
+    키: layout.art_zones.webcam[id=webcam-2-1].
+    근거: 로컬 레벨 3의 위치·방향·거리·폭 유지.
+  오른쪽 웹캠: webcam-3-2
+    (-0.390, -2.289), yaw=2.356194490192345rad(135°), range=2.2m,
+    full FOV=0.4363323129985824rad(25°), PGM(row119,col92).
+    키: layout.art_zones.webcam[id=webcam-3-2].
+    근거: 레벨 3에서 최근 확정된 집 아래 낮은 울타리 바깥 위치를 유지.
+          옛 좌표 (0.110,-1.539)로 되돌리지 않았다.
+
+추가 아이템 — 모두 layout.items[id=...]
+  hourglass-4-1: (-3.040,2.711), PGM(row19,col39).
+    새 제안 좌표. 위쪽 작은 장애물 북쪽, 상단 큰 장애물 서쪽.
+    pickup_radius_m=0.30, effect.kind=freeze, duration_s=10.0.
+  cloak-4-1: (-3.390,-1.539), PGM(row104,col32).
+    새 제안 좌표. 아래 중앙 큰 장애물 남서쪽, EXIT 동쪽, 하단 사탕 서쪽.
+    pickup_radius_m=0.30, effect.kind=cloak, duration_s=5.0,
+    blocks_webcams=true. 반경 및 고정 웹캠 적용은 2026-10-13 사용자 답변.
+  두 아이템 반경·효과 수치는 공통 YAML에만 있고 프런트 테마에는 없다.
+
+모델과 문턱
+  오른쪽: 집 중심 map(-0.660,-1.539), 기존 pad-local offset(+0.63,0),
+    Three yaw=-π/2, scale=.60. 문턱 map(-0.930,-1.599).
+    파란 패드, 문 방향, 낮은 남쪽 울타리는 기존과 동일하다.
+  왼쪽: 집 중심 map(-4.940,1.861), pad-local offset(-1.30,-1.05),
+    Three yaw=atan2(1.30,1.05)=0.8913825213870484rad, scale=.552.
+    문턱 map(-4.712075203,1.747863416). 문은 새 패드 방향을 향한다.
+    이전 중심(-3.540,1.981), offset(0,-.62), yaw=0, scale=.46,
+    문턱(-3.494,1.774)에서 파수꾼 뒤쪽 외벽 밖으로 이동했다.
+    집만 바닥 기준 1.2배로 확대하고 패드·파수꾼·벽의 크기는 유지한다.
+    문으로 진입하는 통로나 울타리를 추가하지 않았다.
+  외형 오프셋만 levelThemes.js의 interactions.treatById['treat-4-2']에 있다.
+  아트 ID→규칙 ID 연결로 각 집의 램프/창문/진행을 구분한다.
+  두 집 각각 램프 3개, 처음 모두 꺼짐, 미완료 창문 꺼짐.
+  새 레벨 4에는 보상/폭죽을 추가하지 않는다. 기존 완료 음향·램프·창문 사용.
+
+외형
+  크림색 둥근 버섯 줄기와 산딸기색 반점 지붕, 올리브 뿌리/약초.
+  보송한 고양이 파수꾼: 크림색 털, 둥근 귀, 올리브 모자, 쌍안경, 작은 방울.
+  망토: 실제로 열린 후드 셸, 반투명 천, 은빛/푸른 테두리, 작은 바닥광.
+  Three 메시로 생성하며 새 외부 GLB/텍스처 경로는 필요 없다.
+  파수꾼·부채꼴·받침·디버그 기준점은 동일한 기존 zone 앵커를 사용한다.
+
+재현 가능한 검증
+  python3 backend/tools/verify_level4_zones.py --output artifacts/art-preview/level4-left-relocation/geometry
+  artifacts/art-preview/level4-left-relocation/geometry/placement-report.json
+  artifacts/art-preview/level4-left-relocation/geometry/placement-map.png
+  실제 로더/API, PGM, 실제 Three 모델 버텍스/행렬로 검증한다.
+  모든 기존 맵 데이터, 시작점, 사탕, 탈출존, t1, 두 웹캠 설정 동일성 확인.
+  오른쪽/왼쪽 패드 원 바깥 여유: 각각 0.075m / 0.159619m.
+  모래시계/망토 판정 원 바깥 여유: 각각 0.375463m / 0.125m.
+  새 왼쪽 집과 렌더된 벽 메시의 보수적 AABB 최소 거리: 0.131068m.
+  새 왼쪽 집과 파수꾼의 보수적 AABB 최소 거리: 0.089571m.
+  오른쪽 파수꾼과 벽 최소 거리: 0.067613m, 낮은 울타리와 0.065234m.
+  실제 바닥 부채꼴 측정: 25.000000236° / 24.999999432°.
+  두 트릿패드와 두 아이템 모두 기존 mock 전방 모니터 기준 접근 가능.
+  왼쪽 이동 전후와 사선 카메라 검증은 LEVEL4-LEFT-TREAT-RELOCATION.txt 참고.
+
+한계
+  기존 오른쪽 집과 왼쪽 파수꾼은 벽에 인접한 배치를 유지한다.
+  해당 기존 모델의 벽 AABB 겹침이 전부 해소되었다고 주장하지 않는다.
+  새 왼쪽 집은 지도상 바닥 위 장식이며 게임 충돌/장애물에 등록하지 않았다.
+  mock 경로 검사는 셀 중심 이동 기준이며 실물 로봇 회전/주행 검증이 아니다.
+  웹캠 앵커는 아트 배치이며 물리 카메라 설치/호모그래피/외부 파라미터가 아니다.
+  원시 영상 인식의 성공 여부나 실제 광학 FOV를 이 그림으로 검증하지 않는다.

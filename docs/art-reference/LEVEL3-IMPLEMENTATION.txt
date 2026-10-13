@@ -17,19 +17,22 @@ ros2_ws/src/tob_game/config/levels/level3.yaml이다.
 - 기존 왼쪽 webcam-2-1: (-4.140, 1.311), yaw -0.7853981633974483 (-45도),
   range 1.8, full FOV 0.4363323129985824 (25도).
   레벨 2 위치/방향/거리와 정확히 동일하다.
-- 새 오른쪽 webcam-3-2: (0.110, -1.539), yaw 2.356194490192345 (135도),
+- 오른쪽 webcam-3-2: (-0.390, -2.289), yaw 2.356194490192345 (135도),
   range 2.2, full FOV 0.4363323129985824 (25도).
-  제안 위치: 실제 PGM 좌표 변환을 연장한 row104/col102, 기존 집 오른쪽 바깥.
-  알려진 자유 셀 row76/col74=(-1.290,-0.139)을 향해 atan2(dy,dx)로 계산했다.
-  실제 웹캠 설치 측량값이나 렌즈 보정값이 아니다.
+  사용자 표시 위치로 이동: 기존 (0.110, -1.539)에서 (-0.500, -0.750)m 이동했다.
+  기존 사선 카메라의 바닥 투영과 PGM 원점/해상도를 사용한 row119/col92 중심이다.
+  집 남쪽의 낮은 울타리 바깥이며 빨간 표시 부근에서 받침과 벽 간격을 확보했다.
+  ID/방향/거리/폭/크기는 유지한다. 실제 웹캠 설치 측량값이나 렌즈 보정값이 아니며
+  웹캠으로 관측한 펌킨 좌표에 이 이동량을 더하지 않는다.
 - hourglass-3-1: (-3.340, 0.711), 실제 PGM 자유 셀 row59/col33.
   제안 위치이며 왼쪽 부채꼴 안쪽의 상단 접근 통로에 있다.
 
 집/울타리의 내부 오프셋과 크기는 기존 levelThemes.js 외형 설정을 재사용한다.
 집은 발판의 동쪽 0.63m에 있고 문은 발판을 향한다. 낮은 울타리는 남쪽이다.
-새 파수꾼을 위해 집/패드를 이동하지 않았다. 집과 새 거미의 실제 메시 사이 여유는
-약 0.178m다. 오른쪽 팬 중심선은 집 북쪽으로 지나가고 남쪽 경계 일부는 집 바닥
-아래를 지난다. 팬은 기존처럼 시각화이며 새로운 벽 가림/감지/충돌 규칙을 만들지 않았다.
+파수꾼 이동을 위해 집/패드/울타리를 이동하지 않았다. 실제 모델 바운딩 박스 기준으로
+파수꾼과 집 사이 여유는 약 0.085m, 낮은 울타리와는 약 0.051m다.
+오른쪽 팬은 새 받침 중심에서 기존 북서쪽 방향으로 시작한다. 팬은 기존처럼 시각화이며
+새로운 벽 가림/감지/충돌 규칙을 만들지 않았다.
 기존 지도 벽이 사선 시점에서 패드의 아래쪽 일부를 가리는 부분은 유지된다.
 
 트릿 진행
@@ -44,7 +47,12 @@ ros2_ws/src/tob_game/config/levels/level3.yaml이다.
 layout.items[].pickup_radius_m: 0.30
 layout.items[].effect: {kind: freeze, duration_s: 10.0}
 유효한 펌킨 지도 위치와 중심의 평면 거리가 0.30m 이하이면 회차당 한 번 획득한다.
-10초 동안 게임 타이머 차감과 부우의 이동/회전/행동 타이머를 멈춘다.
+획득하면 바로 효과가 시작되지 않고 보유(held) 상태가 된다. 플레이어가 숫자 1 키를
+눌러 사용하면(GameCommand USE_ITEM) 그 순간부터 10초 동안 게임 타이머 차감과
+부우의 이동/회전/행동 타이머를 멈춘다.
+- 사용 요청은 RUNNING이고 보유한 아이템이 있고 효과가 진행 중이 아닐 때만 수락한다.
+  효과 중, 일시정지, 관전 화면, 종료 후의 1 키는 조용히 무시한다.
+- 쓰지 않은 채 클리어하거나 실패하면 보유한 아이템은 사라진다.
 게임 상태는 RUNNING이며 펌킨 이동, 트릿 진행, 사탕/탈출, 기존 캡처 판정은 계속된다.
 효과 시계는 게임 카운트다운과 분리하며 사용자 PAUSED에서는 함께 멈춘다.
 RESUME은 남은 효과 시간부터 이어간다. 종료/재시작 때 효과와 획득 상태를 정리한다.
@@ -62,10 +70,12 @@ WS /ws/game:
 - 기존 tz/tzs 완료 이벤트와 스냅샷은 호환 유지하며 공통 트릿 진행으로부터 생성한다.
 - st.round: 회차 ID. st.frozen + st.el: 서버에서 멈춘 카운트다운 표시.
 - interactions: round, status, tracking, treat[{id,elapsed_ms,stage,completed}],
-  webcams[{id,detected,target,source}], items[{id,collected}],
+  webcams[{id,detected,target,source}], items[{id,collected,held}],
   effects:{freeze_remaining_s,boo_frozen}.
+- 클라이언트 → 서버 {t:'use'}: 보유한 모래시계 사용 요청 (숫자 1 키). 판정은 서버가 한다.
 GameState.msg 추가 필드:
-treat_zone_ids, treat_elapsed_ms, collected_item_ids, boo_frozen, freeze_remaining_s.
+treat_zone_ids, treat_elapsed_ms, collected_item_ids, held_item_ids, boo_frozen, freeze_remaining_s.
+GameCommand.srv: USE_ITEM=4 추가.
 기존 서버의 treat_total/completed_treat_ids 및 사탕+트릿 탈출 판정도 함께 유지한다.
 구형 생성 메시지를 받는 브리지는 status:unlinked로 처리하며 트릿 진행을 추정하지 않는다.
 실행 환경에는 메시지와 관련 노드를 함께 재빌드하고 프로세스를 다시 시작해야 한다.
@@ -158,3 +168,16 @@ ROS 완료 전용 상태와 확장 진행 상태 각각에 대해 레벨 2·3의
 추가 검사 포함 트릿/레벨 백엔드 47개, 프런트엔드 48개, ROS 관리자/부우 정지 31개가
 통과했다(검사 묶음 사이 중복 포함). 프런트엔드 production 빌드도 통과했다.
 이 재검토에서 게임 규칙·배치·실물 제어 코드를 추가로 변경하지 않았다.
+
+오른쪽 웹캠 위치 이동 검증 (2026-10-12)
+webcam-3-2의 position만 (0.110,-1.539)에서 (-0.390,-2.289)로 변경했다.
+YAML 파싱 비교로 레벨 3의 나머지 설정과 레벨 1·2·4·5 설정이 그대로임을 확인했다.
+기존 quarterProjection과 PerspectiveCamera의 바닥 역투영으로 빨간 표시 부근을 찾고,
+지도 원점(-5.015,-2.364), 해상도0.05m, 높이121의 row119/col92 중심으로 배치했다.
+영상에서 관측한 펌킨 좌표나 실제 카메라 보정, frontend 배치 코드는 변경하지 않았다.
+위치 원본 하나를 모델·받침·팬·경고 효과·좌표 마커가 함께 사용한다.
+오프라인 미리보기에서 웹캠 2개 유지, 오른쪽 감지 시 오른쪽만 경고 표시,
+브라우저 오류0/게임 API·WebSocket 요청0을 확인했다. 관련 렌더링 검사3개 통과.
+artifacts/art-preview/level3-relocation/before.png: 이동 전 같은 사선 시점.
+after.png: 이동 후 사선 시점. after-debug.png: 새 앵커·좌표·방향/거리 라벨.
+after-detected.png: 새 위치의 오른쪽 웹캠 감지 경고. config-check.json: 설정 보존 확인.

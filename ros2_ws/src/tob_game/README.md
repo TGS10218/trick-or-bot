@@ -262,6 +262,9 @@ ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
   "{command: 2, level: 0, round_id: '${TOB_ROUND_ID}'}"
 ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
   "{command: 3, level: 0, round_id: '${TOB_ROUND_ID}'}"
+# 먹어 둔 모래시계 사용 (RUNNING에서만 수락, 웹에서는 숫자 1 키)
+ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
+  "{command: 4, level: 0, round_id: '${TOB_ROUND_ID}'}"
 ```
 
 **실제 게임에서 HIT·HP가 반영되지 않을 때**

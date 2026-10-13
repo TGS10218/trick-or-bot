@@ -118,6 +118,9 @@ async def ws_game(ws: WebSocket):
                 if err is not None:
                     label = "일시정지" if t == "pause" else "재개"
                     await ws.send_text(json.dumps({"t": "err", "m": f"{label}할 수 없음: {err}"}))
+            if t == "use" and _role(ws) == "play":
+                # 관전 화면의 사용 요청은 무시한다. 진행 중이 아니거나 가진 게 없어도 조용히 무시한다 (게임 서버가 판정)
+                await game.use_item()
             if t == "cdlog":
                 # 브라우저가 보고한 측정값 (서버 시계 기준으로 환산된 ms)
                 log.info("측정 %s: 판정→수신 %.0f ms, 판정→화면에서 사라짐 %.0f ms",

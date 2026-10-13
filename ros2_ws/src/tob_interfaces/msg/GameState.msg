@@ -125,7 +125,16 @@ string reason
 string[] treat_zone_ids
 uint32[] treat_elapsed_ms
 string[] collected_item_ids
+# Collected but not yet used items (a subset of collected_item_ids). Unused items vanish when the round ends.
+string[] held_item_ids
 # Hourglass freezes the countdown and Boo, while phase remains RUNNING.
+# It starts only when the player uses a held item (GameCommand USE_ITEM), not on pickup.
 # This effect clock advances during RUNNING, freezes during user PAUSED.
 bool boo_frozen
 float32 freeze_remaining_s
+
+# Cloak affects usable observations, never raw images or pose estimation.
+# Separate active-time clock: hourglass does not pause it; PAUSED does.
+bool pumpkin_cloaked
+float32 cloak_remaining_s
+bool cloak_blocks_webcams

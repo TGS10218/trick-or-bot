@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createTreatHouseModel, createWatcherModel, createHourglassModel } from './interactionModels.js';
+import { createTreatHouseModel, createWatcherModel, createHourglassModel, createCloakModel } from './interactionModels.js';
 import { createTreatEventTracker } from './treatZone.js';
 import { toWorld, yawToRotY } from './quarterProjection.js';
 
@@ -53,7 +53,7 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
   };
   for (const zone of session.artZones?.treat ?? []) {
     const model = createTreatHouseModel({ themeLevel: theme.id, padRadius: zone.radius_m,
-      appearance: theme.interactions?.treat });
+      appearance: { ...theme.interactions?.treat, ...theme.interactions?.treatById?.[zone.id] } });
     model.group.position.copy(toWorld(zone.position.x, zone.position.y));
     model.group.userData.zoneId = zone.id;
     group.add(model.group); treats.set(zone.id, model); treatRules.set(zone.id, zone.rule_id ?? zone.id); reserve(model.group);
@@ -69,13 +69,14 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
     marker(zone, '#ffab9f', `FOV ${(zone.fov_rad * 180 / Math.PI).toFixed(0)}°`);
   }
   for (const item of session.items ?? []) {
-    if (item.kind !== 'hourglass') continue;
-    const model = createHourglassModel();
-    model.group.scale.setScalar(theme.interactions?.hourglass?.modelScale ?? .42);
+    if (!['hourglass', 'cloak'].includes(item.kind) || item.enabled === false) continue;
+    const model = item.kind === 'cloak' ? createCloakModel() : createHourglassModel();
+    model.group.scale.setScalar(theme.interactions?.[item.kind]?.modelScale ?? .42);
     model.group.position.copy(toWorld(item.position.x, item.position.y));
     model.group.userData.itemId = item.id;
+    model.group.userData.itemKind = item.kind;
     group.add(model.group); items.set(item.id, model);
-    marker(item, '#ffeab2', 'HOURGLASS');
+    marker(item, item.kind === 'cloak' ? '#b4e8ff' : '#ffeab2', item.kind.toUpperCase());
   }
   markers.visible = false; group.add(markers);
   function setPreviewState(state, debug = false) {
@@ -87,7 +88,7 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
       const ruleId = treatRules.get(id), item = treatStates.get(ruleId) ?? treatStates.get(id);
       model.setVisualState({ stage: item?.stage ?? 0 });
       if (state?.round !== lastRound || !item?.stage) model.resetCelebration();
-      if (completions.has(ruleId) || completions.has(id)) model.celebrate();
+      if (theme.interactions?.treat?.celebration !== false && (completions.has(ruleId) || completions.has(id))) model.celebrate();
     }
     for (const [id, model] of webcams) model.setVisualState({ detected: webcamStates.get(id)?.detected === true });
     for (const [id, model] of items) model.setVisualState({ visible: itemStates.get(id)?.collected !== true });

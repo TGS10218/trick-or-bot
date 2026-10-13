@@ -27,7 +27,7 @@ def test_preview_catalog_contains_five_actual_levels_with_shared_map(tmp_path, m
         assert item['session']['treatZones'] == configured['treatZones']
         assert item['session']['artZones'] == configured['artZones']
         assert item['session']['gate'] == snapshot['session']['gate']
-        assert item['session']['time'] == (210 if item['session']['lv'] == 2 else 240)
+        assert item['session']['time'] == configured['time']
 
 
 def test_preview_reuses_session_boundary_and_shared_start_poses(config_files, tmp_path, monkeypatch):

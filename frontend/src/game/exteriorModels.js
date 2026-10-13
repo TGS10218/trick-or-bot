@@ -178,11 +178,6 @@ export function createExteriorModelKit(theme) {
     for (let side of [-1, 1]) for (let row = 0; row < 3; row++) for (let col = 0; col < 4; col++) {
       part(g, 'soft', (row + col + variant) % 4 === 0 ? 'roofLight' : 'roof', side * (0.085 + row * 0.151), 0.984 - row * 0.119, -0.326 + col * 0.216, 0.224, 0.049, 0.244, 0, 0, -side * 0.67);
     }
-    if (style === 'fortress') {
-      part(g, 'star', 'brass', 0.23, 0.94, 0.16, 0.14, 0.14, 0.2, -Math.PI / 2, 0, -0.6);
-      part(g, 'crescent', 'cream', -0.24, 0.90, -0.13, 0.18, 0.18, 0.2, -Math.PI / 2, 0, 0.6);
-      for (let i = 0; i < 6; i++) part(g, 'soft', 'trim', 0.48, 0.668, -0.30 + i * 0.12, 0.016, 0.017, 0.045, 0, 0, -0.67);
-    }
   }
 
   function house(g, variant, far) {
@@ -201,6 +196,34 @@ export function createExteriorModelKit(theme) {
       }
       window(g, 0, 0.36, 0.35, 0.29, far);
       if (!far) mushroom(g, 0.40, 0, 0.27, 0.25);
+      return;
+    }
+    if (style === 'fortress') {
+      // Lower blanket cottages repeat the functional house's textile language,
+      // without its blue pad, progress lamps, or interaction badge.
+      part(g, 'soft', wall, 0, .34, 0, .82, .64, .67);
+      const canopy = ball(g, far ? 'farRoof' : 'roof', 0, .79, 0, 1.15, .49, .98);
+      canopy.name = 'exterior-low-blanket-canopy';
+      window(g, -.15, .36, .347, .23, far);
+      if (far) return;
+      for (let row = 0; row < 3; row++) for (const side of [-1, 1]) {
+        part(g, 'soft', row % 2 ? 'trim' : 'wall', side * .362, .14 + row * .20, 0,
+          .17, .185, .69);
+      }
+      for (let row = 0; row < 2; row++) for (let col = 0; col < 4; col++) {
+        const x = -.34 + col * .225, z = -.18 + row * .36;
+        const y = .91 - Math.abs(x) * .16;
+        part(g, 'soft', (row + col + variant) % 4 ? 'roof' : 'roofLight', x, y, z,
+          .27, .13, .40, row ? -.16 : .16, 0, -x * .2);
+        part(g, 'soft', 'trim', x, y + .063, z + .12, .055, .009, .012);
+      }
+      part(g, 'soft', 'wood', .20, .22, .347, .24, .40, .029);
+      part(g, 'arc', 'trim', .20, .42, .366, .27, .22, .13);
+      ball(g, 'brass', .27, .20, .37, .024);
+      part(g, 'crescent', 'brass', -.25, .852, .425, .18, .18, .15, -.22);
+      part(g, 'star', 'trim', .19, .882, .425, .13, .13, .15, -.25, 0, .2);
+      const sideWindow = subgroup(g, -.457, 0, -.045); sideWindow.rotation.y = -Math.PI / 2;
+      window(sideWindow, 0, .34, 0, .17);
       return;
     }
     part(g, 'soft', wall, 0, 0.30, 0, 0.80, 0.56, 0.66);
@@ -233,10 +256,6 @@ export function createExteriorModelKit(theme) {
       // Tiny sleeping ghost medallion fixed to the cottage, not a moving Boo.
       ball(g, 'cream', 0.26, 0.50, 0.37, 0.09, 0.105, 0.034);
       sleepyFace(g, 0.26, 0.505, 0.391, 0.075);
-    } else if (style === 'fortress') {
-      part(g, 'star', 'brass', 0, 0.77, 0.351, 0.17, 0.17, 0.2);
-      part(g, 'soft', 'fabric', -0.29, 0.075, 0.41, 0.23, 0.11, 0.22, 0, 0.18);
-      part(g, 'soft', 'trim', -0.27, 0.14, 0.42, 0.14, 0.055, 0.13, 0, -0.2);
     }
   }
 
@@ -360,15 +379,26 @@ export function createExteriorModelKit(theme) {
         rod(g, 'wood', [0.25, 0.13, -0.08], [0.41, 0.025, 0.05], 0.045);
       }
     } else {
+      if (v === 2) {
+        // A small round cushion tower, distinct from the interactive watchers.
+        for (let row = 0; row < 4; row++) {
+          part(g, 'soft', row % 2 ? 'trim' : 'roof', 0, .09 + row * .145, 0,
+            .46 - row * .025, .17, .43 - row * .025, 0, (row % 2 ? 1 : -1) * .10);
+          part(g, 'soft', 'fabric', -.08, .09 + row * .145, .22 - row * .012,
+            .08, .016, .012);
+        }
+        ball(g, 'roof', 0, .69, 0, .46, .24, .42);
+        part(g, 'crescent', 'brass', 0, .49, .196, .14, .14, .12);
+        const pennant = part(g, 'soft', 'fabric', .23, .39, .05, .18, .38, .03, 0, .35, -.12);
+        pennant.name = 'star-stitched-exterior-cloth';
+        part(g, 'star', 'trim', .23, .39, .07, .09, .09, .10, 0, .35, -.12);
+        return;
+      }
       for (let i = 0; i < 3; i++) part(g, 'soft', i % 2 ? 'trim' : 'roof', 0, 0.08 + i * 0.105, 0, 0.44 - i * 0.06, 0.12, 0.38 - i * 0.04, 0, i * 0.21);
       const blanket = part(g, 'soft', 'fabric', -0.06, 0.23, 0.14, 0.22, 0.40, 0.042, 0.18, 0, -0.15);
       blanket.name = 'folded-blanket';
       part(g, v === 1 ? 'crescent' : 'star', 'brass', -0.075, 0.245, 0.175, 0.10, 0.10, 0.1, 0.18, 0, -0.15);
       for (let i = 0; i < 5; i++) part(g, 'soft', 'trim', -0.15 + i * 0.04, 0.039, 0.107, 0.007, 0.044, 0.010, 0.18, 0, -0.15);
-      if (v === 2) { const cushion = subgroup(g, 0.28, 0.13, 0.02); cushion.rotation.z = -0.25;
-        part(cushion, 'soft', 'roofLight', 0, 0, 0, 0.23, 0.23, 0.08);
-        part(cushion, 'crescent', 'cream', 0, 0, 0.05, 0.13, 0.13, 0.13);
-      }
     }
   }
 

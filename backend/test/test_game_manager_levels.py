@@ -69,13 +69,17 @@ def test_hourglass_freezes_only_countdown_and_boo_with_manual_pause_remaining():
     node._tick()
     node._publish_state()
     assert node.phase == GameState.RUNNING
+    # 먹기만 해서는 정지하지 않는다. 가지고 있다가 USE_ITEM으로 쓴다.
+    assert not node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 0
+    assert node.states[-1].collected_item_ids == node.states[-1].held_item_ids == [item['id']]
+    assert command(node, GameCommand.Request.USE_ITEM, round_id=node.round_id).accepted
     assert node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 10
-    assert node.states[-1].collected_item_ids == [item['id']]
+    assert node.states[-1].collected_item_ids == [item['id']] and not node.states[-1].held_item_ids
     for _ in range(4):
         timeline['now'] += 500_000_000
         node._tick()
     node._publish_state()
-    assert node.states[-1].remaining_s == 240
+    assert node.states[-1].remaining_s == node.level['rules']['time_limit_s']
     assert node.states[-1].freeze_remaining_s == 8
     assert command(node, GameCommand.Request.PAUSE, round_id=node.round_id).accepted
     for _ in range(4):
@@ -90,11 +94,40 @@ def test_hourglass_freezes_only_countdown_and_boo_with_manual_pause_remaining():
         node._tick()
     node._publish_state()
     assert not node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 0
-    assert node.states[-1].remaining_s == 240
+    assert node.states[-1].remaining_s == node.level['rules']['time_limit_s']
     timeline['now'] += 500_000_000
     node._tick()
     node._publish_state()
-    assert node.states[-1].remaining_s == 239.5
+    assert node.states[-1].remaining_s == node.level['rules']['time_limit_s'] - .5
+
+
+def test_use_item_command_needs_a_running_round_and_an_unused_item():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    use = GameCommand.Request.USE_ITEM
+    assert not command(node, use).accepted  # READY
+    assert command(node, GameCommand.Request.START, 3).accepted
+    round_id = node.round_id
+    assert not command(node, use, round_id='other-round').accepted
+    nothing = command(node, use, round_id=round_id)
+    assert not nothing.accepted and '아이템' in nothing.message
+    item = node.level['layout']['items'][0]
+    node._pose = lambda *_: tuple(item['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    assert command(node, GameCommand.Request.PAUSE, round_id=round_id).accepted
+    paused = command(node, use, round_id=round_id)
+    assert not paused.accepted and node.round.interactions['held_items'] == [item['id']]  # 일시정지 중에는 못 쓴다
+    assert command(node, GameCommand.Request.RESUME, round_id=round_id).accepted
+    assert command(node, use, round_id=round_id).accepted
+    again = command(node, use, round_id=round_id)
+    assert not again.accepted and node.round.interactions['freeze_remaining_s'] == 10
+    for _ in range(21):
+        timeline['now'] += 500_000_000
+        node._tick()
+    assert node.round.interactions['freeze_remaining_s'] == 0
+    assert not command(node, use, round_id=round_id).accepted  # 한 번 쓴 아이템은 없다
 
 
 def test_ros_treat_elapsed_and_completed_ids_use_the_same_clock():
@@ -129,7 +162,7 @@ def test_ros_treat_elapsed_and_completed_ids_use_the_same_clock():
 
 @pytest.mark.parametrize('level', range(1, 6))
 def test_start_selects_requested_snapshot_and_immediate_exit_without_motion(level):
-    """다섯 레벨이 제한시간(레벨 2만 210초)을 빼고 같은 규칙을 사용하며 실제 관리자도 즉시 성공을 발행한다."""
+    """각 레벨 원본의 제한시간과 탈출 조건으로 실제 관리자가 즉시 성공을 발행한다."""
     node = manager_fixture()
     pose_marker = object()
     node._samples['pumpkin_pose'] = pose_marker
@@ -137,7 +170,7 @@ def test_start_selects_requested_snapshot_and_immediate_exit_without_motion(leve
     assert response.accepted and node.phase == GameState.RUNNING
     assert node.level == load_level(LEVELS / f'level{level}.yaml')
     assert node.level['level'] == node.states[-1].level == level
-    assert node.states[-1].remaining_s == (210.0 if level == 2 else 240.0)  # 레벨 2만 3분 30초
+    assert node.states[-1].remaining_s == node.level['rules']['time_limit_s']
     assert node._samples['pumpkin_pose'] is pose_marker  # 시작 위치를 재적용하지 않는다.
     assert node.settings['level_path'] == str(LEVELS / 'level1.yaml')
     center = node.level['layout']['exit_zone']['position']
@@ -233,3 +266,73 @@ def test_common_config_changes_apply_only_to_next_accepted_start(tmp_path):
     node.phase = GameState.CLEARED
     assert command(node, GameCommand.Request.START, 1).accepted
     assert node.level['name'] == data['name']
+
+
+def test_cloak_and_freeze_share_pause_clock_but_not_countdown_or_each_other():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    assert command(node, GameCommand.Request.START, 3).accepted
+    freeze = node.level['layout']['items'][0]
+    cloak = deepcopy(freeze)
+    cloak.update(id='test-cloak', kind='cloak',
+                 effect={'kind': 'cloak', 'duration_s': 5., 'blocks_webcams': True})
+    node.level['layout']['items'].append(cloak)
+    node._pose = lambda *_: tuple(freeze['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    node._publish_state()
+    assert node.states[-1].pumpkin_cloaked and not node.states[-1].boo_frozen
+    assert command(node, GameCommand.Request.USE_ITEM, round_id=node.round_id).accepted
+    assert node.states[-1].pumpkin_cloaked and node.states[-1].boo_frozen
+    for _ in range(4):
+        timeline['now'] += 500_000_000
+        node._tick()
+        node._publish_state()
+    assert node.states[-1].cloak_remaining_s == 3
+    assert node.states[-1].freeze_remaining_s == 8
+    countdown = node.states[-1].remaining_s
+    assert command(node, GameCommand.Request.PAUSE, round_id=node.round_id).accepted
+    for _ in range(8):
+        timeline['now'] += 500_000_000
+        node._tick()
+        node._publish_state()
+    node._publish_state()
+    assert node.states[-1].cloak_remaining_s == 3 and node.states[-1].freeze_remaining_s == 8
+    assert command(node, GameCommand.Request.RESUME, round_id=node.round_id).accepted
+    for _ in range(6):
+        timeline['now'] += 500_000_000
+        node._tick()
+        node._publish_state()
+    assert not node.states[-1].pumpkin_cloaked and node.states[-1].boo_frozen
+    assert node.states[-1].freeze_remaining_s == 5
+    assert node.states[-1].remaining_s == countdown
+    assert command(node, GameCommand.Request.RESET, round_id=node.round_id).accepted
+    assert not node.states[-1].pumpkin_cloaked and not node.states[-1].boo_frozen
+    assert node.states[-1].collected_item_ids == []
+
+
+def test_between_tick_use_item_expires_cloak_without_replaying_buffered_observations():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    assert command(node, GameCommand.Request.START, 3).accepted
+    freeze = node.level['layout']['items'][0]
+    cloak = deepcopy(freeze)
+    cloak.update(id='test-cloak', kind='cloak',
+                 effect={'kind': 'cloak', 'duration_s': 5., 'blocks_webcams': True})
+    node.level['layout']['items'].append(cloak)
+    node._pose = lambda *_: tuple(freeze['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    for _ in range(10):
+        timeline['now'] += 490_000_000
+        node._tick()
+    assert node.round.interactions['cloak_remaining_s'] == .1
+    node._samples['observation'] = object()  # In-flight sample is unusable after expiry.
+    timeline['now'] += 150_000_000
+    assert command(node, GameCommand.Request.USE_ITEM, round_id=node.round_id).accepted
+    assert node.states[-1].cloak_remaining_s == 0 and not node.states[-1].pumpkin_cloaked
+    assert node.states[-1].boo_frozen and node.states[-1].freeze_remaining_s == 10
+    assert 'observation' not in node._samples
+    assert node._observation_after_ns == timeline['now']

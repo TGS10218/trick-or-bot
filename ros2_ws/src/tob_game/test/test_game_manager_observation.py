@@ -323,3 +323,65 @@ def test_lifecycle_requires_new_boo_observations(manager, boundary):
     assert manager._observation(manager.clock.ns, manager.clock.steady) is not None
     assert manager.round.hold_s == pytest.approx(expected_hold)
     assert manager.round.hp == manager.level['rules']['initial_hp']
+
+
+def install_cloak_fixture(node):
+    """Synthetic pickup center, separate from production level coordinates."""
+    node.level['layout']['items'] = [
+        {'id': 'test-cloak', 'kind': 'cloak', 'enabled': True,
+         'position': {'x': 2., 'y': 0.}, 'pickup_radius_m': .3,
+         'effect': {'kind': 'cloak', 'duration_s': 5., 'blocks_webcams': True}},
+    ]
+
+
+def test_cloak_keeps_raw_diagnostics_but_blocks_capture_and_buffered_expiry(manager):
+    install_cloak_fixture(manager)
+    begin_hold(manager)
+    manager._pose = lambda *_: (2., 0.)
+    observe_and_tick(manager, 10.3)
+    assert manager.round.hold_s == 0
+    assert manager.states[-1].pumpkin_cloaked
+    for step in range(1, 51):
+        observe_and_tick(manager, 10.3 + step / 10)
+        assert manager.round.hp == 3 and manager.round.hold_s == 0
+    manager._publish_state()
+    assert not manager.states[-1].pumpkin_cloaked
+    assert manager._raw_observation is not None and manager._observation_rx_count == 53
+    assert 'observation' not in manager._samples
+    # A newly RECEIVED packet captured before expiry is still not new evidence.
+    observe_and_tick(manager, 15.4, original_ns=15_250_000_000)
+    assert manager.round.last_capture_stamp is None
+    observe_and_tick(manager, 15.5)
+    observe_and_tick(manager, 15.6)
+    assert manager.round.hold_s == pytest.approx(.1)
+    assert any('망토' in line for line in manager.warnings)
+
+
+@pytest.mark.parametrize('case', ['stale', 'invalid', 'wrong_frame'])
+def test_cloak_cannot_be_collected_from_invalid_or_expired_authority_pose(manager, case):
+    from geometry_msgs.msg import PoseStamped
+    from tob_game.game_manager_node import Sample
+    install_cloak_fixture(manager)
+    del manager._pose  # Use the real freshness/frame/finite-coordinate boundary.
+    msg = PoseStamped()
+    msg.header.frame_id = 'map'
+    msg.header.stamp = ros_stamp(manager.clock.ns)
+    msg.pose.position.x, msg.pose.position.y = 2., 0.
+    if case == 'stale':
+        msg.header.stamp = ros_stamp(manager.clock.ns - 2_000_000_000)
+    elif case == 'invalid':
+        msg.pose.position.x = float('nan')
+    else:
+        msg.header.frame_id = 'odom'
+    manager._samples['pumpkin_pose'] = Sample(msg, manager.clock.steady)
+    manager._tick()
+    manager._publish_state()
+    assert manager.round.interactions['collected_items'] == []
+    assert not manager.states[-1].pumpkin_cloaked
+    msg.header.frame_id = 'map'
+    msg.header.stamp = ros_stamp(manager.clock.ns)
+    msg.pose.position.x = 2.
+    manager._tick()
+    manager._publish_state()
+    assert manager.round.interactions['collected_items'] == ['test-cloak']
+    assert manager.states[-1].pumpkin_cloaked

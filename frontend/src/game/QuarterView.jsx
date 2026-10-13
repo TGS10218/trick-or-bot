@@ -7,6 +7,7 @@ import { createMapEnvironment } from './createMapEnvironment.js';
 import { createExteriorEnvironment } from './createExteriorEnvironment.js';
 import { createInteractionEnvironment } from './createInteractionEnvironment.js';
 import { createCharacterModels } from './characterModels.js';
+import { createPumpkinCloak } from './pumpkinCloak.js';
 import { BOO_URL } from './booModel.js';
 import { PUMPKIN_URL } from './pumpkinModel.js';
 import { createExitModel } from './exitModel.js';
@@ -95,14 +96,18 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
 
     const exit = createExitModel(session.gate, theme); scene.add(exit.group);
     const { pumpkin, boo: booModel, replacePumpkinAsset, replaceBooAsset } = createCharacterModels();
+    const cloak = createPumpkinCloak(pumpkin, theme.characterEffects?.cloak);
     pumpkin.visible = booModel.visible = false; scene.add(pumpkin, booModel);
     new GLTFLoader().load(PUMPKIN_URL, (gltf) => {
       if (disposed) { disposeScene(gltf.scene); return; }
       try {
+        cloak.release();
         replacePumpkinAsset(gltf.scene);
+        cloak.refresh();
         canvas.dataset.pumpkinAsset = 'loaded';
       } catch (error) {
         disposeScene(gltf.scene);
+        cloak.refresh();
         canvas.dataset.pumpkinAsset = 'fallback';
         console.warn('Pumpkin model could not be prepared:', error);
       }
@@ -128,10 +133,11 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     }, undefined, () => {
       if (!disposed) { canvas.dataset.booAsset = 'fallback'; dirtyRef.current = true; }
     });
-    modelsRef.current = { pumpkin, boo: booModel, candies, exit, interactions, ice };
+    modelsRef.current = { pumpkin, boo: booModel, candies, exit, interactions, ice, cloak };
     canvas.dataset.treatCount = String(interactions.treats.size);
     canvas.dataset.webcamCount = String(interactions.webcams.size);
-    canvas.dataset.hourglassCount = String(interactions.items.size);
+    canvas.dataset.hourglassCount = String([...interactions.items.values()].filter(item => item.group.userData.itemKind === 'hourglass').length);
+    canvas.dataset.cloakCount = String([...interactions.items.values()].filter(item => item.group.userData.itemKind === 'cloak').length);
     canvas.dataset.cameraMode = cameraMode;
     const bounds = mapBounds(session.map);
     const center = toWorld(bounds.cx, bounds.cy);
@@ -155,7 +161,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     let frame, last = performance.now(), animationTime = 0, frameCount = 0;
     const loop = (now) => {
       const dt = Math.min(0.1, (now - last) / 1000); last = now;
-      if (frozenRef.current && !dirtyRef.current) { frame = requestAnimationFrame(loop); return; }
+      if (frozenRef.current && !dirtyRef.current && !cloak.transitioning) { frame = requestAnimationFrame(loop); return; }
       dirtyRef.current = false;
       if (!frozenRef.current) animationTime += dt;
       if (cameraMode === 'follow' && pumpkin.visible) {
@@ -167,6 +173,8 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
       }
       exit.update(frozenRef.current ? 0 : dt);
       interactions.update(frozenRef.current ? 0 : dt);
+      cloak.update(dt);
+      canvas.dataset.pumpkinOpacityMultiplier = pumpkin.userData.cloakOpacityMultiplier.toFixed(3);
       let index = 0;
       for (const holder of candies.values()) {
         const bob = 0.25 * Math.sin(animationTime * 2.5 + index++ * 2);
@@ -183,7 +191,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     frame = requestAnimationFrame(loop);
     return () => {
       disposed = true; modelsRef.current = null; cancelAnimationFrame(frame); observer.disconnect();
-      disposeScene(scene); renderer.dispose();
+      cloak.dispose(); disposeScene(scene); renderer.dispose();
     };
   }, [session, themeLevel, cameraMode]);
 
@@ -198,8 +206,11 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     models.exit.setEnabled(enabled);
     models.interactions.setPreviewState(artZonePreview, debugZones);
     models.ice.visible = artZonePreview?.effects?.boo_frozen === true;
+    models.cloak.setActive(artZonePreview?.effects?.pumpkin_cloaked === true, artZonePreview?.initial === true);
+    canvasRef.current.dataset.pumpkinCloaked = String(artZonePreview?.effects?.pumpkin_cloaked === true);
     canvasRef.current.dataset.booFrozen = String(models.ice.visible);
-    canvasRef.current.dataset.visibleHourglasses = String([...models.interactions.items.values()].filter(item => item.group.visible).length);
+    canvasRef.current.dataset.visibleHourglasses = String([...models.interactions.items.values()].filter(item => item.group.visible && item.group.userData.itemKind === 'hourglass').length);
+    canvasRef.current.dataset.visibleCloaks = String([...models.interactions.items.values()].filter(item => item.group.visible && item.group.userData.itemKind === 'cloak').length);
     canvasRef.current.dataset.webcamStates = JSON.stringify([...models.interactions.webcams].map(([id, model]) => [id, model.group.userData.detected === true]));
     canvasRef.current.dataset.treatStages = JSON.stringify([...models.interactions.treats].map(([id, model]) => [id, model.group.userData.visualStage]));
     canvasRef.current.dataset.webcamDetected = String((artZonePreview?.webcams ?? artZonePreview?.webcam)?.some(item => item.detected === true) ?? false);

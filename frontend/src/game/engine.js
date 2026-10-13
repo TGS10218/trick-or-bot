@@ -6,6 +6,7 @@ import { cameraToPixel, makeOccluded, mapToCamera, unpackOcc } from './geometry.
 import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './sprites.js';
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
+const USE_ITEM_KEYS = new Set(['Digit1', 'Numpad1']);  // 먹어 둔 모래시계 사용. e.code라 한글 입력 상태에서도 동작
 const HEARTBEAT_MS = 100;
 // 게임패드 (브라우저 Gamepad API, PS4 · Xbox 표준 배치): 왼쪽 스틱 또는 방향키 → W/A/S/D 비트
 const PAD_POLL_MS = 50;                // 게임패드는 이벤트가 없어 직접 읽는다 (20 Hz)
@@ -234,12 +235,18 @@ export class GameEngine {
         this.drawMinimap();
         break;
       }
-      case 'interactions':
+      case 'interactions': {
+        const heldBefore = this.interactions?.items?.some((item) => item.held) ?? false;
         this.interactions = { ...m, initial: this.interactionSnapshotPending };
+        // 다시 접속해서 받은 첫 상태에서는 알리지 않는다. 먹은 순간만 안내한다
+        if (!this.interactionSnapshotPending && !heldBefore && m.items?.some((item) => item.held)) {
+          this.showToast('⌛ 모래시계를 얻었다! 1번 키로 사용');
+        }
         this.interactionSnapshotPending = false;
         if (m.status === 'authoritative') this.treatDone = new Set((m.treat ?? []).filter(item => item.completed).map(item => item.id));
         this.drawMinimap();
         break;
+      }
       case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
       case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
       case 'wall': this.wall = !!m.on; break;
@@ -303,12 +310,26 @@ export class GameEngine {
   onKeyDown(e) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
+    if (USE_ITEM_KEYS.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) {  // Ctrl+1 같은 브라우저 단축키는 건드리지 않는다
+      if (!e.repeat) this.useItem();
+      return;
+    }
     const bit = KEY_BITS[e.code];
     if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
     if (this.error || this.game.s === 'paused') return;
     if (!e.repeat) { this.keyMask |= bit; this.setMask(this.keyMask | this.padMask); }
   }
+  // 1번 키: 먹어 둔 아이템(모래시계) 사용 요청. 가진 게 있고 효과 중이 아닐 때만 보내며,
+  // 관전·일시정지·종료 후에는 보내지 않는다. 사용 여부는 서버가 판정하고 결과는 interactions로 돌아온다
+  useItem() {
+    if (this.spectator || this.error || this.game.s !== 'run') return false;
+    if (!this.interactions?.items?.some((item) => item.held)) return false;
+    if (this.interactions.effects?.boo_frozen) return false;
+    this.send({ t: 'use' });
+    return true;
+  }
+
   onKeyUp(e) {
     const bit = KEY_BITS[e.code];
     if (bit) { this.keyMask &= ~bit; this.setMask(this.keyMask | this.padMask); }
@@ -564,6 +585,23 @@ export class GameEngine {
       if (this.collected.has(cd.id)) continue;
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
+    }
+    const collectedItems = new Set((this.interactions?.items ?? []).filter(item => item.collected).map(item => item.id));
+    for (const item of this.session.items ?? []) {
+      if (!item.enabled || collectedItems.has(item.id) || !['hourglass', 'cloak'].includes(item.kind)) continue;
+      const [u, v] = toC(item.position.x, item.position.y);
+      g.save(); g.translate(u, v); g.scale(dpr, dpr);
+      g.fillStyle = '#172035'; g.strokeStyle = item.kind === 'cloak' ? '#b8eaff' : '#ffdb85'; g.lineWidth = 1.8;
+      g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill();
+      g.beginPath();
+      if (item.kind === 'hourglass') {
+        g.moveTo(-4, -6); g.lineTo(4, -6); g.lineTo(-4, 6); g.lineTo(4, 6); g.lineTo(-4, -6);
+      } else {
+        g.moveTo(-6, 6); g.lineTo(-3, -4); g.quadraticCurveTo(0, -9, 3, -4);
+        g.lineTo(6, 6); g.closePath();
+        g.moveTo(-2, -2); g.quadraticCurveTo(0, -6, 2, -2);
+      }
+      g.stroke(); g.restore();
     }
     for (const z of this.session.treatZones ?? []) {   // 트릿존: 반경 원 + 집. 다녀온 집은 노랗게 켜진다
       const done = this.treatDone.has(z.id), [u, v] = toC(z.x, z.y), w = 18 * dpr;
