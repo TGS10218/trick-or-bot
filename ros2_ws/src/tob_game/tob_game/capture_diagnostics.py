@@ -76,6 +76,29 @@ def _matched(endpoint, kind, method):
         return f'{kind} 연결 수=unknown ({type(exc).__name__}: {_text(exc)})', True
 
 
+def _state_writer(node, publisher):
+    """Jazzy는 publisher GID API가 없어 유일한 노드명·namespace 후보만 사용한다."""
+    try:
+        writers = node.get_publishers_info_by_topic(publisher.topic_name)
+        candidates = [writer for writer in writers
+                      if writer.node_name == node.get_name()
+                      and writer.node_namespace == node.get_namespace()]
+        if len(candidates) == 1:
+            return candidates[0], ''
+        return None, f'로컬 발행 endpoint 후보={len(candidates)} (미발견 또는 동명 중복)'
+    except Exception as exc:
+        return None, f'로컬 발행 endpoint 조회 실패: {type(exc).__name__}: {_text(exc)}'
+
+
+def _known_hash(endpoint):
+    """미지원·미보고 해시는 스키마 불일치로 판단하지 않는다."""
+    value = getattr(endpoint, 'topic_type_hash', None)
+    if (value is not None and value.version > 0
+            and len(value.value) == 32 and any(value.value)):
+        return str(value)
+    return None
+
+
 def _state_readers(node, publisher):
     """상태 수신자 신원과 실제 발행 QoS의 호환성을 다른 조회와 독립적으로 검사한다."""
     try:
@@ -92,10 +115,24 @@ def _state_readers(node, publisher):
         wrong_types = sum(reader.topic_type != expected_type for reader in readers)
         if wrong_types:
             problems.append(f'state 구독 메시지 타입 불일치={wrong_types}, 필요={expected_type}')
-        mismatches, unknown = [], []
+        writer, lookup_note = _state_writer(node, publisher)
+        if writer is None:
+            # publisher.qos_profile은 생성 요청이다. 0인 기간과 SYSTEM_DEFAULT를
+            # 그래프의 해석된 무한 기간과 비교하면 정상 연결도 ERROR가 된다.
+            notes.append(f'state 발행 QoS·스키마 해시 미확정: {lookup_note}; '
+                         '생성 요청 QoS의 기본값으로 비호환을 단정하지 않음')
+        mismatches, unknown, schema_mismatches = [], [], []
+        writer_hash = _known_hash(writer) if writer is not None else None
         for reader in readers:
-            compatibility, reason = qos_check_compatible(publisher.qos_profile, reader.qos_profile)
             name = f'{reader.node_namespace.rstrip("/")}/{reader.node_name}'
+            reader_hash = _known_hash(reader)
+            if (writer_hash and reader_hash and writer_hash != reader_hash
+                    and reader.topic_type == expected_type):
+                schema_mismatches.append(
+                    f'{name}: 발행={writer_hash}, 구독={reader_hash}')
+            if writer is None:
+                continue
+            compatibility, reason = qos_check_compatible(writer.qos_profile, reader.qos_profile)
             detail = _text(f'{name}: {reason}')
             if compatibility == QoSCompatibility.ERROR:
                 mismatches.append(detail)
@@ -107,6 +144,10 @@ def _state_readers(node, publisher):
         if unknown:
             notes.append(f'state→구독자 QoS 호환 미확정={len(unknown)} '
                          f'[{"; ".join(unknown[:4])}]')
+        if schema_mismatches:
+            problems.append(f'GameState 스키마 해시 불일치={len(schema_mismatches)} '
+                            f'[{"; ".join(schema_mismatches[:4])}]; '
+                            'tob_interfaces 소스·빌드·source 환경 확인 (수신 실패 확정 아님)')
         findings = problems + notes
         return result + ('; ' + '; '.join(findings) if findings else ''), bool(problems)
     except Exception as exc:

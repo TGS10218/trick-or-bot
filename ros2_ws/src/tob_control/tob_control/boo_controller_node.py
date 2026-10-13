@@ -744,7 +744,7 @@ class BooControllerNode(Node):
             self._cap_hold_wait = None
             self.get_logger().warn(
                 f'[HIT 없음] Boo 쪽 계산으로는 잡힘 조건을 채웠는데 {self._hit_grace:.1f} s 안에 게임 관리 노드의 HIT가 오지 않았다. '
-                '확인할 것: ① 게임이 RUNNING인지 ② 관측의 map_valid·distance_m·header.frame_id(camera_optical_frame)·출처 '
+                '확인할 것: ① 게임이 RUNNING인지 ② 관측의 map_valid·distance_m·header.frame_id·출처가 매니저 허용 설정과 맞는지 '
                 '③ 두 로봇 위치(/tob/boo/pose, /tob/pumpkin/pose)가 같은 좌표계(같은 지도)인지 ④ 게임 관리 노드 로그')
         if chase and (self._cap_last_report is None
                       or (now - self._cap_last_report).nanoseconds / 1e9 >= self._report_s):
