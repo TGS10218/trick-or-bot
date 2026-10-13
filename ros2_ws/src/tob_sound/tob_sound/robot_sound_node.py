@@ -1,0 +1,235 @@
+# 게임 사건에 맞춰 두 로봇(Create 3) 스피커로 삐 소리를 내는 노드
+#   부우 로봇 = /robot1/cmd_audio, 펌킨 로봇 = /robot2/cmd_audio
+#   웹(브라우저)이 소리를 내는 사건과 같은 토픽을 듣고, 같은 순간에 로봇도 소리를 낸다
+#
+# 실행: ros2 run tob_sound robot_sound_node
+#
+# Create 3 스피커는 "주파수(Hz)와 길이(초)" 음표만 낼 수 있다 (볼륨 조절 없음).
+# 600 Hz보다 낮은 음은 잘 안 들려서 대부분 1~2 kHz로 만들었다.
+# 3·2·1 카운트다운은 웹 화면 안에서만 돌아서 ROS로 알 수 없다. 그래서 시작(RUNNING) 순간에만 소리를 낸다.
+import math
+import time
+
+import rclpy
+from builtin_interfaces.msg import Duration
+from geometry_msgs.msg import PoseStamped
+from irobot_create_msgs.msg import AudioNote, AudioNoteVector
+from nav2_msgs.msg import CollisionMonitorState
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy
+from tob_interfaces.msg import BooState, GameEvent, GameState
+
+
+# 높이가 미끄러지듯 바뀌는 소리: start Hz → end Hz 를 짧은 음 여러 개로 나눠 이어 붙인다
+def glide(start, end, sec, steps=8):
+    notes = []
+    for i in range(steps):
+        freq = round(start + (end - start) * i / (steps - 1))
+        notes.append((freq, sec / steps))
+    return notes
+
+
+# 소리 전체 길이(초)
+def length(notes):
+    total = 0.0
+    for freq, sec in notes:
+        total += sec
+    return total
+
+
+REST = 0  # 주파수 0 = 쉼
+
+# 두근두근 한 번 (쿵-쿵)
+BEAT = [(400, 0.10), (REST, 0.08), (350, 0.12)]
+
+# 한 로봇만 내는 소리
+BOO_HUH = [(1000, 0.14), (REST, 0.03)] + glide(1000, 1900, 0.30)                  # 의심 "뿌우?!"
+BOO_CHASE = glide(1100, 1800, 0.18, 6) + glide(1100, 1800, 0.18, 6)               # 추적 "삐요옹↗삐요옹↗" (후보 h, 아직 고르는 중)
+BOO_HMM = glide(900, 760, 0.30, 5) + glide(760, 1120, 0.35, 6)                    # 수색 "흐음~?"
+CANDY_GET = [(1047, 0.06), (1319, 0.06), (1568, 0.06), (2093, 0.06), (2637, 0.18)]  # 사탕 획득
+WALL_BUMP = [(700, 0.08), (REST, 0.03)] + glide(900, 1500, 0.10, 4) + glide(1500, 1000, 0.20, 5)  # 벽 "꽁! 뵤옹"
+ITEM_GET = [(1568, 0.06), (2093, 0.06), (1568, 0.06), (2093, 0.15)]               # 아이템 획득
+HOURGLASS_ON = glide(1600, 500, 0.50) + [(REST, 0.10), (500, 0.20)]               # 모래시계: 시간 멈춤
+HOURGLASS_OFF = glide(500, 1600, 0.40)                                            # 모래시계 끝
+TREAT_DONE = [(784, 0.08), (1047, 0.08), (1319, 0.08), (1568, 0.30)]              # 트릿존 완료
+PUMPKIN_PHEW = glide(900, 500, 0.50)                                               # 따돌림 "휴우~"
+CLOCK_TICK = [(2500, 0.03), (REST, 0.47), (1800, 0.03), (REST, 0.47)] * 2          # 30초·13초 남음 째깍째깍 (두 로봇 같이)
+MIDNIGHT_GONG = [(523, 0.50), (REST, 0.15), (392, 0.90)]                           # 시간 초과 자정 종 (두 로봇 같이)
+
+# 두 로봇이 같이 내는 소리: (부우 음표, 펌킨 음표). 앞의 REST = 상대 차례 기다리기
+DUO_START = ([(784, 0.12), (988, 0.12), (1047, 0.45)],                            # 시작 "띠띠띵~" (한 옥타브 차이)
+             [(1568, 0.12), (1976, 0.12), (2093, 0.45)])
+DUO_CLEAR = ([(REST, 1.10)] + glide(900, 650, 0.50, 5),                           # 클리어: 펌킨 팡파레 → 부우 시무룩
+             [(1568, 0.10), (2093, 0.10), (2637, 0.10), (3136, 0.15), (REST, 0.05), (2637, 0.10), (3136, 0.40)])
+DUO_HIT = (glide(1300, 1000, 0.20),                                               # 잡힘: 부우 "부!" → 펌킨 "으앗↘"
+           [(REST, 0.35)] + glide(2600, 1800, 0.30))
+DUO_GATE = ([(REST, 0.75), (1000, 0.10), (REST, 0.04)] + glide(1000, 1400, 0.25),  # 문 열림: 펌킨 "반짝↗" → 부우 "엥?!"
+            glide(1800, 2800, 0.30) + [(2637, 0.06), (3136, 0.20)])
+DUO_OVER = ([(1047, 0.10), (REST, 0.03), (1319, 0.30)],                           # 게임오버: 부우 "빠밤!" → 펌킨 "아이고↘"
+            [(REST, 0.60), (2349, 0.15), (2217, 0.15), (2093, 0.15), (1760, 0.40)])
+
+HUH_COOLDOWN_S = 3.0  # 인식이 깜빡이면 순찰·의심을 오가서, 웹과 같이 "뿌우?!"는 3초에 한 번만
+TIMEOUT_REASON = '제한시간 초과'  # game_manager가 시간 초과로 끝날 때 보내는 이유 글 (잡혀서 끝나면 '하트 소진')
+
+
+def make_msg(notes):
+    msg = AudioNoteVector()
+    msg.append = False  # 지금 나는 소리가 있으면 끊고 이 소리를 낸다
+    for freq, sec in notes:
+        note = AudioNote()
+        note.frequency = freq
+        note.max_runtime = Duration(sec=int(sec), nanosec=int((sec % 1) * 1e9))
+        msg.notes.append(note)
+    return msg
+
+
+class RobotSoundNode(Node):
+    def __init__(self):
+        super().__init__('robot_sound_node')
+        self.declare_parameter('heartbeat_radius_m', 2.0)  # 웹 레벨 설정의 heartbeat_radius_m와 같은 값
+        self.heartbeat_radius = self.get_parameter('heartbeat_radius_m').value
+
+        self.boo_pub = self.create_publisher(AudioNoteVector, '/robot1/cmd_audio', 10)
+        self.pumpkin_pub = self.create_publisher(AudioNoteVector, '/robot2/cmd_audio', 10)
+
+        qos = QoSProfile(depth=10, reliability=ReliabilityPolicy.RELIABLE)
+        self.create_subscription(GameState, '/tob/game/state', self.on_game_state, qos)
+        self.create_subscription(GameEvent, '/tob/game/event', self.on_game_event, qos)
+        self.create_subscription(BooState, '/tob/boo/state', self.on_boo_state, qos)
+        self.create_subscription(PoseStamped, '/tob/boo/pose', self.on_boo_pose, qos)
+        self.create_subscription(PoseStamped, '/tob/pumpkin/pose', self.on_pumpkin_pose, qos)
+        self.create_subscription(CollisionMonitorState, '/robot2/collision_monitor_state',
+                                 self.on_collision, 10)
+
+        # 바뀐 순간을 알려고 이전 값을 기억한다
+        self.phase = None
+        self.remaining = None
+        self.exit_enabled = False
+        self.boo_frozen = False
+        self.item_count = 0
+        self.treat_count = 0
+        self.behavior = None
+        self.wall = False
+        self.last_huh = 0.0
+
+        # 두근두근: 두 로봇 위치로 거리를 재고, 가까울수록 빨리 뛴다
+        self.boo_xy = None
+        self.pumpkin_xy = None
+        self.next_beat = 0.0
+        self.create_timer(0.1, self.heartbeat_tick)
+
+        self.get_logger().info('robot_sound_node 시작: /robot1/cmd_audio (부우), /robot2/cmd_audio (펌킨)')
+
+    def play_boo(self, notes):
+        self.boo_pub.publish(make_msg(notes))
+
+    def play_pumpkin(self, notes):
+        self.pumpkin_pub.publish(make_msg(notes))
+        # 이 소리가 끝날 때까지 두근두근을 쉰다 (새 소리가 오면 로봇이 앞 소리를 끊어서)
+        sound_end = time.monotonic() + length(notes)
+        if self.next_beat < sound_end:
+            self.next_beat = sound_end
+
+    def play_duo(self, duo):
+        boo_notes, pumpkin_notes = duo
+        self.play_boo(boo_notes)
+        self.play_pumpkin(pumpkin_notes)
+
+    def on_game_state(self, msg):
+        # 새 판 시작: game_manager는 READY·CLEARED·FAILED에서만 RUNNING으로 바꾼다 (일시정지에서 돌아올 때는 소리 없음)
+        if msg.phase == GameState.RUNNING and self.phase in (GameState.READY, GameState.CLEARED, GameState.FAILED):
+            self.play_duo(DUO_START)
+        if msg.exit_enabled and not self.exit_enabled:
+            self.play_duo(DUO_GATE)
+        if msg.boo_frozen and not self.boo_frozen:
+            self.play_pumpkin(HOURGLASS_ON)
+        if not msg.boo_frozen and self.boo_frozen:
+            self.play_pumpkin(HOURGLASS_OFF)
+        if len(msg.collected_item_ids) > self.item_count:
+            self.play_pumpkin(ITEM_GET)
+        if len(msg.completed_treat_ids) > self.treat_count:
+            self.play_pumpkin(TREAT_DONE)
+        if msg.phase == GameState.RUNNING and self.remaining is not None:
+            for sec in (30, 13):  # 웹과 같이 30초·13초 남았을 때
+                if self.remaining > sec and msg.remaining_s <= sec:
+                    self.play_boo(CLOCK_TICK)
+                    self.play_pumpkin(CLOCK_TICK)
+
+        self.phase = msg.phase
+        self.remaining = msg.remaining_s
+        self.exit_enabled = msg.exit_enabled
+        self.boo_frozen = msg.boo_frozen
+        self.item_count = len(msg.collected_item_ids)
+        self.treat_count = len(msg.completed_treat_ids)
+
+    def on_game_event(self, msg):
+        if msg.event_type == GameEvent.CANDY_COLLECTED:
+            self.play_pumpkin(CANDY_GET)
+        elif msg.event_type == GameEvent.HIT:
+            self.play_duo(DUO_HIT)
+        elif msg.event_type == GameEvent.CLEARED:
+            self.play_duo(DUO_CLEAR)
+        elif msg.event_type == GameEvent.FAILED and msg.reason == TIMEOUT_REASON:
+            self.play_boo(MIDNIGHT_GONG)
+            self.play_pumpkin(MIDNIGHT_GONG)
+        elif msg.event_type == GameEvent.FAILED:
+            self.play_duo(DUO_OVER)
+
+    def on_boo_state(self, msg):
+        before = self.behavior  # 바뀌기 전 부우 상태
+        after = msg.behavior    # 바뀐 뒤 부우 상태
+        self.behavior = after
+        if self.phase != GameState.RUNNING or after == before:
+            return
+
+        if after == BooState.SUSPECT and before == BooState.PATROL:
+            now = time.monotonic()
+            if now - self.last_huh > HUH_COOLDOWN_S:
+                self.play_boo(BOO_HUH)
+                self.last_huh = now
+        elif after == BooState.CHASE:
+            self.play_boo(BOO_CHASE)
+        elif after == BooState.SEARCH:
+            self.play_boo(BOO_HMM)
+        elif after == BooState.PATROL and before in (BooState.CHASE, BooState.SEARCH):
+            self.play_pumpkin(PUMPKIN_PHEW)
+
+    def on_boo_pose(self, msg):
+        self.boo_xy = (msg.pose.position.x, msg.pose.position.y)
+
+    def on_pumpkin_pose(self, msg):
+        self.pumpkin_xy = (msg.pose.position.x, msg.pose.position.y)
+
+    def on_collision(self, msg):
+        # 라이다가 끊기면 polygon_name이 "invalid source"로 온다. 그때는 벽이 아니다 (웹 백엔드와 같은 판단)
+        wall = (msg.action_type != CollisionMonitorState.DO_NOTHING
+                and msg.polygon_name not in ('', 'invalid source'))
+        if wall and not self.wall and self.phase == GameState.RUNNING:
+            self.play_pumpkin(WALL_BUMP)
+        self.wall = wall
+
+    def heartbeat_tick(self):
+        if self.phase != GameState.RUNNING or self.boo_xy is None or self.pumpkin_xy is None:
+            return
+        dist = math.dist(self.boo_xy, self.pumpkin_xy)
+        if dist >= self.heartbeat_radius:
+            return
+        now = time.monotonic()
+        if now < self.next_beat:
+            return
+        k = 1 - dist / self.heartbeat_radius  # 0(반경 끝) ~ 1(바로 옆)
+        self.pumpkin_pub.publish(make_msg(BEAT))  # play_pumpkin은 다음 박자를 미뤄서 직접 보낸다
+        self.next_beat = now + 60 / (70 + 90 * k)  # 웹과 같은 빠르기: 분당 70~160번
+
+
+def main():
+    rclpy.init()
+    node = RobotSoundNode()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):  # Ctrl+C 로 끌 때
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
