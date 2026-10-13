@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .accounts import Admins
 from .admin import AdminControl
 from .admin import router as admin_router
 from .bridge import create_bridge
@@ -42,7 +43,9 @@ async def lifespan(app: FastAPI):
     app.state.bridge, app.state.teleop, app.state.video, app.state.game = bridge, teleop, video, game
     app.state.video_boo, app.state.admin = video_boo, admin
     app.state.records = Records()
+    app.state.admins = Admins()
     yield
+    app.state.admins.close()
     app.state.records.close()
     game_task.cancel()
     admin.shutdown()

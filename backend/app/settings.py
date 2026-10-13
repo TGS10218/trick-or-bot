@@ -14,6 +14,6 @@ ROBOT_CONFIG = os.environ.get("ROBOT_CONFIG", "robot.yaml")
 with open(CONFIG_DIR / ROBOT_CONFIG, encoding="utf-8") as f:
     ROBOT = yaml.safe_load(f)
 
-# 관리자 로그인. 운영 환경에서는 반드시 환경변수로 바꾼다
+# 관리자 DB(data/admin.db)가 비어 있을 때 넣는 기본 계정. 운영 환경에서는 반드시 환경변수로 바꾼다
 ADMIN_ID = os.environ.get("ADMIN_ID", "admin")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "1234")

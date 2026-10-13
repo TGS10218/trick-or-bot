@@ -1,21 +1,22 @@
 # Trick or Bot — 데이터 저장 설계
 
-**기준일:** 2026-10-12  
-**기준 코드:** `backend/app/records.py`, `backend/app/main.py`, `ros2_ws/src/tob_game/tob_game/round_logger.py`, `game_manager_node.py`
+**기준일:** 2026-10-13  
+**기준 코드:** `backend/app/records.py`, `backend/app/accounts.py`, `backend/app/admin.py`, `backend/app/main.py`, `ros2_ws/src/tob_game/tob_game/round_logger.py`, `game_manager_node.py`
 
 ---
 
 ## 1. 개요
 
-게임이 끝난 뒤에도 남는 데이터는 두 곳에 저장된다. 둘은 서로 연결되어 있지 않다.
+서버를 다시 켜도 남는 데이터는 세 곳에 저장된다. 서로 연결되어 있지 않다.
 
 | 저장소 | 형식 | 위치 | 쓰는 쪽 | 내용 |
 |---|---|---|---|---|
 | 클리어 기록 | SQLite | `backend/data/records.db` | 웹 백엔드 (PC4) | 플레이어가 닉네임을 입력해 저장한 클리어 시간. 리더보드에 쓴다 |
+| 관리자 계정 | SQLite | `backend/data/admin.db` | 웹 백엔드 (PC4) | 관리자 로그인 아이디와 비밀번호 해시 |
 | 회차 결과 로그 | JSON Lines | `~/.local/state/tob_game/rounds.jsonl` | game_manager (PC4) | 끝난 회차마다 한 줄. 성공·실패 모두 |
 
 - 진행 중인 회차 상태(사탕, 하트, 타이머)는 메모리에만 있고 저장하지 않는다. 서버를 다시 켜면 사라진다.
-- 레벨 · 로봇 설정 YAML은 읽기 전용 입력이며 게임이 쓰지 않는다 (5장).
+- 레벨 · 로봇 설정 YAML은 읽기 전용 입력이며 게임이 쓰지 않는다 (6장).
 - `backend/data/`는 `.gitignore`에 들어 있어 저장소에 올라가지 않는다. PC마다 따로 생긴다.
 
 ---
@@ -90,9 +91,63 @@ sequenceDiagram
 
 ---
 
-## 3. 회차 결과 로그 (`rounds.jsonl`)
+## 3. 관리자 계정 (`admin.db`)
 
-### 3.1 형식
+### 3.1 테이블
+
+```sql
+CREATE TABLE IF NOT EXISTS admins (
+    id            TEXT PRIMARY KEY,   -- 로그인 아이디
+    salt          BLOB NOT NULL,      -- 계정마다 다른 16바이트 난수
+    password_hash BLOB NOT NULL,      -- PBKDF2-HMAC-SHA256(비밀번호, salt, 200,000회), 32바이트
+    created_at    REAL NOT NULL       -- 만든 시각 (Unix epoch 초, 서버 시계)
+);
+```
+
+```mermaid
+erDiagram
+    admins {
+        TEXT id PK "로그인 아이디"
+        BLOB salt "16바이트"
+        BLOB password_hash "PBKDF2-SHA256"
+        REAL created_at "만든 시각(epoch)"
+    }
+```
+
+- 테이블은 서버가 처음 켜질 때 없으면 만든다 (`Admins.__init__`).
+- **기본 계정:** 테이블이 비어 있으면 `admin` / `1234`를 넣는다. 값은 환경변수 `ADMIN_ID`, `ADMIN_PASSWORD`로 바꿀 수 있다 (`settings.py`). 계정이 하나라도 있으면 환경변수를 바꿔도 DB는 그대로다.
+- **비밀번호 원문은 저장하지 않는다.** DB를 열어도 `1234`는 보이지 않는다.
+
+### 3.2 로그인 흐름
+
+```mermaid
+sequenceDiagram
+    participant B as 브라우저 (관리자 화면)
+    participant W as 웹 백엔드
+    participant D as admin.db
+    B->>W: POST /api/admin/login {id, password}
+    W->>D: SELECT salt, password_hash WHERE id = ?
+    W->>W: PBKDF2(password, salt) 와 password_hash 비교
+    W-->>B: 200 {token} 또는 401
+    B->>W: WS /ws/admin?token=...
+```
+
+- 해시 비교는 `secrets.compare_digest`로 한다. 없는 아이디도 해시를 한 번 계산해 응답 시간을 맞춘다.
+- **토큰은 DB에 저장하지 않는다.** 메모리(`admin._tokens`)에만 있어서 서버를 다시 켜면 다시 로그인해야 한다.
+- 연결 하나를 `check_same_thread=False`로 열고 `threading.Lock`으로 감싼다 (2.4와 같다).
+
+### 3.3 API
+
+| 메서드 · 경로 | 입력 | 출력 | 비고 |
+|---|---|---|---|
+| `POST /api/admin/login` | `{"id", "password"}` | `{"token"}` | 틀리면 401 |
+| `POST /api/admin/logout` | `Authorization: Bearer <token>` | `{"ok": true}` | 토큰이 없으면 401 |
+
+---
+
+## 4. 회차 결과 로그 (`rounds.jsonl`)
+
+### 4.1 형식
 
 회차가 끝날 때(CLEARED 또는 FAILED) game_manager가 한 줄을 덧붙인다.
 
@@ -111,7 +166,7 @@ sequenceDiagram
 | `hp` | int | 끝났을 때 남은 하트 |
 | `collected_candy_ids` | string[] | 모은 사탕 ID |
 
-### 3.2 규칙 (`round_logger.py`)
+### 4.2 규칙 (`round_logger.py`)
 
 - 경로는 `game_manager.yaml`의 `result_log_path`이다. 절대 경로여야 하고, 소스·설치 폴더 안은 거절한다.
 - 같은 `round_id`는 한 번만 쓴다. 쓰기에 실패하면 에러 로그만 남기고 다시 시도하지 않는다.
@@ -119,7 +174,7 @@ sequenceDiagram
 
 ---
 
-## 4. 두 저장소의 관계
+## 5. 기록 저장소의 관계
 
 ```mermaid
 flowchart LR
@@ -137,11 +192,11 @@ flowchart LR
 | 시간 기준 | 웹 서버 시계로 잰 클리어 시간 | game_manager 경과 시간 |
 | 사람이 보는 곳 | 리더보드 화면 | 파일 직접 열람 |
 
-두 저장소를 이어 주는 키가 없어서, 리더보드 기록이 어느 회차인지는 알 수 없다.
+`admin.db`는 기록과 관계가 없어 여기서 뺐다. 두 저장소를 이어 주는 키가 없어서, 리더보드 기록이 어느 회차인지는 알 수 없다.
 
 ---
 
-## 5. 읽기 전용 입력 (설정 파일)
+## 6. 읽기 전용 입력 (설정 파일)
 
 게임 중에 바뀌지 않으며 코드가 쓰지 않는다. 노드별 사용처는 `docs/system_architecture.drawio`에 표시되어 있다.
 
@@ -155,18 +210,21 @@ flowchart LR
 
 ---
 
-## 6. 운영 메모
+## 7. 운영 메모
 
-- **백업:** 서버를 끈 뒤 `records.db` 파일 하나를 복사하면 된다. 켜 둔 채로 백업하려면 `sqlite3 backend/data/records.db ".backup records_backup.db"`를 쓴다.
+- **백업:** 서버를 끈 뒤 `backend/data/`의 `records.db`, `admin.db`를 복사하면 된다. 켜 둔 채로 백업하려면 `sqlite3 backend/data/records.db ".backup records_backup.db"`를 쓴다.
+- **관리자 계정 초기화 (비밀번호 분실 등):** 서버를 끈 뒤 `backend/data/admin.db`를 지우면 다음 실행 때 기본 계정(`ADMIN_ID` / `ADMIN_PASSWORD`, 기본 `admin` / `1234`)으로 다시 만든다.
 - **기록 초기화:** 서버를 끈 뒤 `backend/data/records.db`를 지우면 다음 실행 때 빈 테이블로 다시 만든다.
 - **직접 조회:**
   ```bash
   sqlite3 backend/data/records.db "SELECT lv, nickname, time_s, datetime(created_at,'unixepoch','localtime') FROM records ORDER BY lv, time_s LIMIT 20;"
   ```
-- **웹 서버를 켜는 PC가 바뀌면** 리더보드도 그 PC의 `records.db`를 쓴다. PC4 한 대에서만 띄워야 기록이 한곳에 모인다.
+- **관리자 계정 조회:** `sqlite3 backend/data/admin.db "SELECT id, datetime(created_at,'unixepoch','localtime') FROM admins;"`
+- **웹 서버를 켜는 PC가 바뀌면** 리더보드와 관리자 계정도 그 PC의 `records.db`, `admin.db`를 쓴다. PC4 한 대에서만 띄워야 기록이 한곳에 모인다.
 
-## 7. 정해지지 않은 점 [확인 필요]
+## 8. 정해지지 않은 점 [확인 필요]
 
 - 리더보드와 회차 로그를 연결하려면 `records`에 `round_id` 열을 추가해야 한다. 지금 구조에서는 추가 시 기존 행은 빈 값이 된다.
 - 클리어 직후 서버를 다시 켜면 `last_clear`가 사라져서 그 회차는 저장할 수 없다.
 - 부적절한 닉네임 필터, 기록 삭제 API는 없다. 관리가 필요하면 위 SQL로 직접 지운다.
+- 관리자 계정 추가 · 비밀번호 변경 API나 화면은 없다. 지금은 `admin.db`를 지우고 다시 만드는 방법뿐이다. 운영 전에 기본 비밀번호 `1234`를 바꿀 방법을 정해야 한다.

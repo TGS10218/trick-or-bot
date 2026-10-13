@@ -10,11 +10,11 @@ import json
 import logging
 import secrets
 
-from fastapi import APIRouter, Header, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Header, HTTPException, Request, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel
 
 from .bridge import Bridge
-from .settings import ADMIN_ID, ADMIN_PASSWORD, ROBOT
+from .settings import ROBOT
 from .teleop import Teleop
 
 router = APIRouter()
@@ -34,10 +34,8 @@ class LoginIn(BaseModel):
 
 
 @router.post("/api/admin/login")
-def login(body: LoginIn):
-    ok_id = secrets.compare_digest(body.id.encode(), ADMIN_ID.encode())
-    ok_pw = secrets.compare_digest(body.password.encode(), ADMIN_PASSWORD.encode())
-    if not (ok_id and ok_pw):
+def login(body: LoginIn, request: Request):
+    if not request.app.state.admins.verify(body.id, body.password):
         raise HTTPException(401, "아이디 또는 비밀번호가 틀렸습니다")
     token = secrets.token_urlsafe(32)
     _tokens.add(token)
