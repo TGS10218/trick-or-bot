@@ -90,7 +90,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {/* ★ 맨 아래 층: 3D 쿼터뷰. 지도·위치는 GameEngine이 받은 값을 그대로 넘긴다 */}
       {session && (
         <QuarterView
-          session={session} pose={s?.pose} boo={s?.boo}
+          session={session} pose={s?.pose} boo={s?.boo} booState={s?.booState} booRound={game.round}
           collected={s?.collected} gate={s?.gate} artZonePreview={s?.interactions} frozen={game.s === 'paused' || view === 'camera'}
         />
       )}

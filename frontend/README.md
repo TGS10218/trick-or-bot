@@ -62,15 +62,28 @@ npm run art:dev
 - 미리보기는 `/api` 요청·게임 WebSocket·이동 키 처리가 없습니다. Vite 개발용 HMR 통신은 게임 통신과 별개입니다.
 - 미리보기 컴포넌트와 생성된 JSON은 프로덕션 빌드에 포함하지 않습니다.
 
+부우 애니메이션은 `http://127.0.0.1:5173/?artPreview&camera=follow&view=boo&booState=2`에서 확인합니다. 수동 버튼으로 `0 IDLE → 1 PATROL → 2 SUSPECT → 3 CHASE → 4 SEARCH`와 입력 없음·잘못된 입력의 IDLE 표시를 전환할 수 있습니다. `SUSPECT`는 느낌표, `SEARCH`는 물음표입니다. 방향 슬라이더와 `&booHeading=90`은 오프라인 부우의 방향만 바꾸며 지도 좌표는 그대로 유지합니다. 부우 시점은 카메라만 실제 스냅샷의 부우 위치로 이동합니다. `부우 표시`로 모델·아이콘이 함께 숨겨지는지, `장식 애니메이션 정지`로 정지·재개를 확인합니다. `표시 상태 초기화`는 IDLE·원래 방향·표시 상태로 되돌리고 새 회차로 초기화합니다. URL의 `booState=missing` 또는 `booState=invalid`로 폴백 화면도 바로 열 수 있습니다.
+
 ## 모델과 상태의 분리
 
 - `src/game/createMapEnvironment.js`: 점유 셀을 정확히 합친 벽, 점유 영역 안에서만 파생하는 장식 기준점, 반복 메시 인스턴싱.
 - `src/game/levelThemes.js`: 외형·재질·색상·조명만 관리합니다.
 - `src/game/characterModels.js`: `pumpkinModel.js`는 사용자가 제공한 `/assets/models/pumpkin_witch.glb`로 펌킨을 표시합니다. 원본 재질·마녀 모자·막대사탕을 보존하고 기존 몸통 폭 0.26m와 바닥 여유 0.02m로 맞춥니다. 앞면(+Z)을 게임의 +X로 회전하며 수평 원점과 주황빛을 유지합니다. 로딩 중/실패 시 주황색 대체 모델을 표시합니다.
-- `src/game/booModel.js`: 사용자가 제공한 `/assets/models/boo_plush.glb`로 부우를 표시합니다. 원본 `boo_plush (3).glb`의 재질·꼬리·손전등을 보존하고, 기존 대비 1.5배인 몸통 폭 0.42m와 바닥 여유 0.05m로 맞춥니다. 원본 앞면(+Z)을 게임의 +X로 회전하며 수평 원점은 유지합니다. 손전등 빛은 GLB 렌즈에 연결되고 타깃과 함께 부우를 따라갑니다. 이것은 감지 판정이 아닙니다. 로딩 중/실패 시 작은 흰색 대체 모델을 표시하고, 화면을 떠난 뒤 완료된 로드는 정리합니다.
+- `src/game/booModel.js`: `/assets/models/boo_plush_ghost_animated_v3.glb`의 전체 장면을 `SkeletonUtils.clone`으로 복제합니다. 원본 재질·꼬리·손전등을 보존하고, 새 아이콘을 제외한 중립 자세의 폭을 한 번만 측정해 이전 모델의 크기·바닥 여유를 유지합니다. 원본 앞면(+Z)을 게임의 +X로 회전하며 수평 원점은 유지합니다. 손전등 빛은 움직이는 GLB 렌즈를 따라갑니다. 로딩 중/실패 시 작은 흰색 대체 모델을 표시하고, 화면을 떠난 뒤 완료된 로드는 정리합니다.
+- `src/game/booAnimation.js`: 인스턴스별 mixer와 재사용 action으로 `0=IDLE`, `1=PATROL`, `2=SUSPECT`, `3=CHASE`, `4=SEARCH`를 모두 무한 반복합니다. 클립 길이는 GLB에서 읽고 상태가 바뀔 때 0.2초 동안 혼합합니다. `SUSPECT`의 느낌표와 `SEARCH`의 물음표만 즉시 허용하고, 전용 아이콘 부모만 실제 카메라의 world 회전을 따릅니다. 모델 외부 위치·heading·가시성에는 관여하지 않습니다.
 - `src/game/QuarterView.jsx`, `exitModel.js`, `candyEffects.js`: 기존 API/실시간 상태를 표시합니다. 실제 `/assets/models/plush_candy.glb`를 사용하며 본체와 별의 기존 높이를 유지해 둥실거립니다. 로딩 실패 때는 보이는 대체 모델을 사용합니다.
 - `src/game/sceneResources.js`: 공유된 지오메트리·재질·텍스처를 중복 없이 정리합니다. 늦게 완료된 GLB 로드도 정리합니다.
 - `src/game/engine.js`: 기존 서버 통신을 담당합니다. 종료 시 재연결 예약·늦은 소켓 이벤트·영상 디코딩이 새 연결/초기화 요청을 만들지 않도록 차단합니다.
+
+### 부우 상태 입력과 현재 연동 한계
+
+실제 경로는 ROS `BooState.behavior`(uint8) → `backend/app/bridge/ros_bridge.py`의 `BEHAVIOR_TO_WEB` → `/ws/game`의 `{t:"hud", bs:...}` → `GameEngine.booState` → `snapshot().booState` → `PlayerPage` → `QuarterView.booState`입니다. 현재 웹 입력 `m.bs`는 소문자 문자열이며, `patrol/suspect/chase/search`를 각각 `1/2/3/4`로 해석합니다. 상태를 이동 속도·거리·감지 여부에서 추정하지 않습니다.
+
+현재 백엔드는 ROS `IDLE`과 `PATROL`을 모두 `patrol`로 바꾸며, 입력 없음·ROS stale·게임 비진행도 `patrol`로 표시합니다. **이 구분은 웹에 도착하기 전에 사라지므로 실시간 IDLE/PATROL 및 ROS stale의 정확한 구분은 아직 불가능합니다.** 이를 해결하려면 기존 백엔드 계약에 원본 behavior와 유효 여부가 필요합니다. 이번 작업에서는 백엔드·ROS를 변경하지 않았습니다. 프런트엔드는 HUD 미수신·잘못된 문자열·WebSocket 연결 끊김에서 표시만 IDLE로 폴백하며 별도 타임아웃을 만들지 않습니다. 숫자 enum `0`의 IDLE 재생은 오프라인 미리보기와 모델 API에서 검증합니다.
+
+회차는 `game.round`로 재생을 초기화합니다. 게임 일시정지·카메라 보기에서는 기존 화면 정지 정책을 따르고, 모래시계 효과에서는 부우 mixer만 멈춥니다. 게임오버·종료의 기존 오버레이와 장식 표시 정책은 유지합니다. `npm test`에서 실제 GLB의 반복·전환·스킨 복제·아이콘 방향·자원 정리와 실제 HUD 패킷 순서를 검사합니다. 이미지 텍스처와 화면 외형은 브라우저 미리보기에서 확인해야 합니다. 별도 lint/typecheck 스크립트는 없습니다.
+
+v3 연결 검증: 전체 Node 테스트와 `npm run build`를 통과했습니다. 오프라인 Chrome에서 다섯 클립의 화면, 느낌표·물음표와 앞·옆·뒤 방향, 숨김, 일시정지, 초기화·재진입을 확인했습니다. 부우 관련 로딩·애니메이션 오류와 JavaScript 예외는 없었습니다. 기존 그림자 옵션의 `PCFSoftShadowMap` 대체 경고와 favicon 404는 남아 있습니다. 실물 ROS 상태 전환·통신 단절은 실행하지 않았으며, 앞서 설명한 백엔드 정보 손실은 이 프런트엔드 검증으로 해결되지 않습니다.
 
 첨부 도면과 PGM은 큰 통로 형태와 일곱 장애물 영역이 대응합니다. 실제 PGM의 위/오른쪽 벽은 기울고 경계가 들쭉날쭉하며, 상단 큰 장애물·중앙 오른쪽 연결 장애물·하단 장애물 등의 안쪽에는 비점유 칸이 있습니다. 도면을 따라 벽을 직선화하거나 내부를 임의로 채우지 않았습니다. 모든 장식의 전체 바닥 투영 범위가 점유 영역 안에 들어가는지 테스트합니다. 현재 맵의 점유 셀 1,344개는 141개 직사각형으로 합쳐집니다.
 

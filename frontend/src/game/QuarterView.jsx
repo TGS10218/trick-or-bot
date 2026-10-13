@@ -21,7 +21,7 @@ const CANDY_URL = '/assets/models/plush_candy.glb';
 
 // themeLevel/cameraMode only override visuals in the isolated art preview.
 // Live positions, collection and exit readiness come from the existing engine.
-export default function QuarterView({ session, pose, boo, collected, gate, artZonePreview, debugZones = false, cameraFocus, themeLevel, cameraMode = 'follow', frozen = false }) {
+export default function QuarterView({ session, pose, boo, booState = null, booRound, collected, gate, artZonePreview, debugZones = false, cameraFocus, themeLevel, cameraMode = 'follow', frozen = false }) {
   const canvasRef = useRef(null);
   const modelsRef = useRef(null);
   const frozenRef = useRef(frozen);
@@ -95,7 +95,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     }, undefined, () => { if (!disposed) canvas.dataset.candyAsset = 'fallback'; });
 
     const exit = createExitModel(session.gate, theme); scene.add(exit.group);
-    const { pumpkin, boo: booModel, replacePumpkinAsset, replaceBooAsset } = createCharacterModels();
+    const { pumpkin, boo: booModel, replacePumpkinAsset, replaceBooAsset, booAnimation } = createCharacterModels();
     const cloak = createPumpkinCloak(pumpkin, theme.characterEffects?.cloak);
     pumpkin.visible = booModel.visible = false; scene.add(pumpkin, booModel);
     new GLTFLoader().load(PUMPKIN_URL, (gltf) => {
@@ -122,18 +122,21 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     new GLTFLoader().load(BOO_URL, (gltf) => {
       if (disposed) { disposeScene(gltf.scene); return; }
       try {
-        replaceBooAsset(gltf.scene);
-        canvas.dataset.booAsset = 'loaded';
+        replaceBooAsset(gltf);
+        canvas.dataset.booAsset = booAnimation.animation.iconsComplete ? 'loaded' : 'degraded';
       } catch (error) {
         disposeScene(gltf.scene);
         canvas.dataset.booAsset = 'fallback';
         console.warn('Boo model could not be prepared:', error);
       }
       dirtyRef.current = true;
-    }, undefined, () => {
-      if (!disposed) { canvas.dataset.booAsset = 'fallback'; dirtyRef.current = true; }
+    }, undefined, (error) => {
+      if (!disposed) {
+        canvas.dataset.booAsset = 'fallback'; dirtyRef.current = true;
+        console.warn(`Boo animation asset failed to load: ${BOO_URL}`, error);
+      }
     });
-    modelsRef.current = { pumpkin, boo: booModel, candies, exit, interactions, ice, cloak };
+    modelsRef.current = { pumpkin, boo: booModel, booAnimation, booRound, candies, exit, interactions, ice, cloak };
     canvas.dataset.treatCount = String(interactions.treats.size);
     canvas.dataset.webcamCount = String(interactions.webcams.size);
     canvas.dataset.hourglassCount = String([...interactions.items.values()].filter(item => item.group.userData.itemKind === 'hourglass').length);
@@ -181,6 +184,8 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
         for (const { node, baseY } of holder.userData.float) node.position.y = baseY + bob;
       }
       exterior.update(camera);
+      booAnimation.update(frozenRef.current || ice.visible ? 0 : dt, camera);
+      canvas.dataset.booClip = booAnimation.animation?.clipName ?? 'loading';
       renderer.render(scene, camera);
       if (++frameCount === 1 || frameCount % 30 === 0) {
         canvas.dataset.drawCalls = String(renderer.info.render.calls);
@@ -191,7 +196,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     frame = requestAnimationFrame(loop);
     return () => {
       disposed = true; modelsRef.current = null; cancelAnimationFrame(frame); observer.disconnect();
-      cloak.dispose(); disposeScene(scene); renderer.dispose();
+      cloak.dispose(); booAnimation.dispose(); disposeScene(scene); renderer.dispose();
     };
   }, [session, themeLevel, cameraMode]);
 
@@ -199,6 +204,10 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     const models = modelsRef.current; if (!models) return;
     dirtyRef.current = true;
     place(models.pumpkin, pose); place(models.boo, boo);
+    if (models.booRound !== booRound) {
+      models.booRound = booRound;
+      models.booAnimation.reset(booState);
+    } else models.booAnimation.setState(booState);
     const got = new Set(collected ?? []);
     for (const [id, holder] of models.candies) holder.visible = !got.has(id);
     // gt.op is the server exit_enabled signal. Never derive success from candy count.
@@ -216,7 +225,7 @@ export default function QuarterView({ session, pose, boo, collected, gate, artZo
     canvasRef.current.dataset.webcamDetected = String((artZonePreview?.webcams ?? artZonePreview?.webcam)?.some(item => item.detected === true) ?? false);
     canvasRef.current.dataset.exitEnabled = String(enabled);
     canvasRef.current.dataset.visibleCandies = String([...models.candies.values()].filter((c) => c.visible).length);
-  }, [session, pose, boo, collected, gate, artZonePreview, debugZones, cameraFocus, themeLevel, cameraMode]);
+  }, [session, pose, boo, booState, booRound, collected, gate, artZonePreview, debugZones, cameraFocus, themeLevel, cameraMode]);
 
   return <canvas ref={canvasRef} className="pr-quarter" aria-label="할로윈 3D 맵" />;
 }
