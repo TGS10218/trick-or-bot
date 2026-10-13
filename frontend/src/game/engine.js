@@ -530,6 +530,23 @@ export class GameEngine {
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
     }
+    const collectedItems = new Set((this.interactions?.items ?? []).filter(item => item.collected).map(item => item.id));
+    for (const item of this.session.items ?? []) {
+      if (!item.enabled || collectedItems.has(item.id) || !['hourglass', 'cloak'].includes(item.kind)) continue;
+      const [u, v] = toC(item.position.x, item.position.y);
+      g.save(); g.translate(u, v); g.scale(dpr, dpr);
+      g.fillStyle = '#172035'; g.strokeStyle = item.kind === 'cloak' ? '#b8eaff' : '#ffdb85'; g.lineWidth = 1.8;
+      g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill();
+      g.beginPath();
+      if (item.kind === 'hourglass') {
+        g.moveTo(-4, -6); g.lineTo(4, -6); g.lineTo(-4, 6); g.lineTo(4, 6); g.lineTo(-4, -6);
+      } else {
+        g.moveTo(-6, 6); g.lineTo(-3, -4); g.quadraticCurveTo(0, -9, 3, -4);
+        g.lineTo(6, 6); g.closePath();
+        g.moveTo(-2, -2); g.quadraticCurveTo(0, -6, 2, -2);
+      }
+      g.stroke(); g.restore();
+    }
     for (const z of this.session.treatZones ?? []) {   // 트릿존: 반경 원 + 집. 다녀온 집은 노랗게 켜진다
       const done = this.treatDone.has(z.id), [u, v] = toC(z.x, z.y), w = 18 * dpr;
       g.fillStyle = done ? 'rgba(255, 210, 74, .22)' : 'rgba(255, 210, 74, .08)';

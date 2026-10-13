@@ -14,6 +14,9 @@
 - 게임이 RUNNING이 아니거나 이동이 허용되지 않으면 진행 중인 목표를 취소하고 IDLE로 둔다.
 - 모래시계의 GameState.boo_frozen이 참이면 주행·회전 액션을 취소하고 FSM 시간을 동결한다.
   효과 시간은 게임 관리자가 센다. 해제되어도 RUNNING·안전 허가가 확인된 경우에만 다시 움직인다.
+- 망토는 원시 인식·보정을 바꾸지 않고 게임에서 쓸 관측만 차단한다. 기존 추격을 취소하고
+  발동 전 마지막 위치만 기존 타깃 상실 정책으로 수색한다. 망토 종료 후에는 새 타임스탬프와
+  새 수신 시각을 모두 갖춘 관측만 받는다. 순찰·수색 시간은 망토만으로 멈추지 않는다.
 - 같은 목표를 매 주기 다시 보내지 않는다(목표가 goal_update_dist_m 이상 움직였을 때만 교체).
 - 이동 실패·취소는 도착으로 취급하지 않는다(FSM에 실패/취소로 전달).
 - GameState.round_id가 바뀌면(개발팀장 지시 2026-10-11) 새 라운드를 처음부터 시작한다:
@@ -121,6 +124,9 @@ class BooControllerNode(Node):
         self._frozen_behavior = None
         self._frozen_look = False
         self._resume_after_freeze = False
+        self._cloak_active = False
+        self._cloak_blocks_webcams = False
+        self._observations_after_cloak = None
 
         # --- 최근에 받은 메시지와 받은 시각(만료 판단용). 아직 못 받았으면 None ---
         self._obs: Optional[TargetObservation] = None
@@ -262,7 +268,43 @@ class BooControllerNode(Node):
             self._round_cand, self._round_cand_n = None, 0
         self._round_id = msg.round_id
         self._game, self._game_rx = msg, self.get_clock().now()
+        self._set_cloak(bool(getattr(msg, 'pumpkin_cloaked', False)),
+                        bool(getattr(msg, 'cloak_blocks_webcams', False)))
         self._set_hourglass(bool(getattr(msg, 'boo_frozen', False)))
+
+    def _set_cloak(self, active: bool, blocks_webcams: bool) -> None:
+        """게임 권위 상태를 감지·목표 선택 경계에 적용한다. 안전 허가나 원시 인식은 건드리지 않는다."""
+        self._cloak_blocks_webcams = blocks_webcams
+        if active == getattr(self, '_cloak_active', False):
+            return
+        self._cloak_active = active
+        self._obs, self._obs_rx = None, None
+        if not active:
+            # Buffer clear alone cannot reject a delayed old frame arriving later.
+            # Both its original stamp and receipt must be after this release.
+            self._observations_after_cloak = self.get_clock().now()
+            return
+        old_behavior = self._fsm.behavior
+        self._fsm.lose_detection()
+        self._cap.update(0.0, False, None)   # clear hold, preserve a confirmed HIT's cooldown
+        self._cap_hold_wait, self._cap_out_s = None, 0.0
+        self._standoff_now = self._standoff
+        if old_behavior in (Behavior.CHASE, Behavior.SUSPECT):
+            self._nav.abandon()             # reject late acceptance / success callbacks too
+            self._gesture.cancel()
+            self._look_pending = self._shake_pending = False
+            self._last_target = self._last_send = self._hold = None
+            self._last_fail = False
+        # A freeze begun before this cloak must never replay the old direct chase.
+        if self._frozen_behavior in (Behavior.CHASE, Behavior.SUSPECT):
+            self._frozen_target = self._frozen_hold = self._frozen_behavior = None
+            self._frozen_look = False
+        self.get_logger().info('투명망토: 직접 감지·추격 목표 해제, 기존 타깃 상실 정책 유지')
+
+    def _cloak_blocks_source(self, source: str) -> bool:
+        """출처 허용 목록과 별개의 효과 정책. 웹캠을 직접 관측 출처로 새로 허용하지 않는다."""
+        return (getattr(self, '_cloak_active', False)
+                and (source == 'boo_camera' or self._cloak_blocks_webcams))
 
     def _set_hourglass(self, frozen: bool) -> None:
         """서버 효과의 전환만 적용한다. 취소된 액션의 늦은 성공도 순찰을 진행시키지 않는다."""
@@ -301,6 +343,8 @@ class BooControllerNode(Node):
         self._gesture.cancel()        # 두리번거림·흔들기도 중단
         self._look_pending = self._shake_pending = False
         self._hourglass_active = self._resume_after_freeze = False
+        self._cloak_active = self._cloak_blocks_webcams = False
+        self._observations_after_cloak = None
         self._frozen_target = self._frozen_hold = self._frozen_behavior = None
         self._frozen_look = False
         self._fsm.reset()             # ③ 의심 게이지·마지막 관측·순찰 지점 번호 등
@@ -376,7 +420,7 @@ class BooControllerNode(Node):
     # ---- 잡힘(피격) ----
     def _on_event(self, msg: GameEvent) -> None:
         """게임 관리 노드가 낸 HIT 이벤트를 확인한다(Boo가 보낸 것이 아니라 게임 관리 노드의 판정이다)."""
-        if msg.event_type != GameEvent.HIT:
+        if msg.event_type != GameEvent.HIT or msg.round_id != self._round_id:
             return
         expected = self._cap_hold_wait is not None
         self._cap.confirm_hit()
@@ -385,7 +429,7 @@ class BooControllerNode(Node):
             f'[피격 HIT 확인] 하트 {msg.hp}개 남음 ({msg.reason}). '
             + ('Boo 쪽 추정과 일치.' if expected else
                'Boo 쪽 추정은 아직 조건 전이었다(거리·감지 계산이 게임 관리 노드와 다르다. 관측의 distance_m과 두 로봇의 위치를 확인할 것).'))
-        if self._shake_rad and self._moving_enabled:
+        if self._shake_rad and self._moving_enabled and not self._cloak_active:
             self._shake_pending = True    # 주행 중이면 정지 거리에서 멈춘 것으로 보고 목표를 취소한 뒤 _gesture_tick이 시작한다
             if self._nav.busy:
                 if self._fsm.behavior == Behavior.CHASE and self._last_target is not None:
@@ -416,6 +460,8 @@ class BooControllerNode(Node):
             return None
         if obs.source not in self._sources:
             return None
+        if self._cloak_blocks_source(obs.source):
+            return None
         frame = obs.target_position.header.frame_id
         if frame and frame != self._frame:
             return None
@@ -424,6 +470,15 @@ class BooControllerNode(Node):
             return None
         if self._age_s(self._obs_rx, obs.header.stamp) > self._obs_timeout:
             return None
+        after = getattr(self, '_observations_after_cloak', None)
+        if after is not None:
+            # Unstamped, queued, or future-dated frames cannot re-arm detection.
+            stamp = rclpy.time.Time.from_msg(obs.header.stamp)
+            target_stamp = rclpy.time.Time.from_msg(obs.target_position.header.stamp)
+            now = self.get_clock().now()
+            if (self._obs_rx <= after or stamp <= after
+                    or target_stamp <= after or stamp > now or target_stamp > now):
+                return None
         if obs.header.stamp.sec or obs.header.stamp.nanosec:
             # 라운드가 시작되기 전에 만들어진 관측(지연돼 늦게 도착한 것)은 새 라운드에 쓰지 않는다
             if rclpy.time.Time.from_msg(obs.header.stamp) < self._round_start:

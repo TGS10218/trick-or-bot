@@ -84,6 +84,7 @@ class RosBridge(Bridge):
         self._boo_state: tuple[dict, float] | None = None  # (값, 받은 시각 monotonic)
         self._node.create_subscription(BooState, ROBOT["boo"]["state_topic"], self._on_boo_state, STATE_QOS)
         # 부우 카메라 화면의 펌킨 감지 상자 (boo_detector_node 출력)
+        self._detection_after_ns = 0
         self._boo_det: tuple[list[float], float] | None = None  # (상자, 받은 시각 monotonic)
         self._node.create_subscription(TargetObservation, ROBOT["boo"]["detection_topic"],
                                        self._on_boo_detection, STATE_QOS)
@@ -280,6 +281,19 @@ class RosBridge(Bridge):
 
     def _on_game_state(self, msg: GameState) -> None:
         # executor 스레드에서 dict 하나로 바꿔 끼운다. 게임 루프(asyncio)는 game_state()로 읽기만 한다
+        previous = self._game_state
+        cloaked = bool(getattr(msg, 'pumpkin_cloaked', False))
+        boundary = (previous is None or previous['round_id'] != msg.round_id
+                    or previous.get('pumpkin_cloaked', False) != cloaked
+                    or previous['phase'] != msg.phase)
+        if boundary:
+            # Effective observations need both a new receipt and a capture
+            # stamp after this boundary; queued cloak-era images cannot flash
+            # a detection box/CHASE HUD when the effect expires.
+            self._detection_after_ns = max(self._node.get_clock().now().nanoseconds,
+                                           msg.stamp.sec * 1_000_000_000 + msg.stamp.nanosec)
+            self._boo_det = None
+            self._boo_state = None
         self._game_state = {
             "round_id": msg.round_id, "level": msg.level, "phase": msg.phase,
             "elapsed_s": float(msg.elapsed_s), "remaining_s": float(msg.remaining_s),
@@ -290,30 +304,54 @@ class RosBridge(Bridge):
             # Old installed interfaces are explicitly unlinked until rebuilt.
             "interactions_linked": all(hasattr(msg, key) for key in
                                        ('treat_zone_ids', 'treat_elapsed_ms', 'collected_item_ids',
-                                        'boo_frozen', 'freeze_remaining_s')),
+                                        'boo_frozen', 'freeze_remaining_s', 'pumpkin_cloaked',
+                                        'cloak_remaining_s', 'cloak_blocks_webcams')),
             "treat_ms": dict(zip(getattr(msg, 'treat_zone_ids', []), getattr(msg, 'treat_elapsed_ms', []))),
             "collected_items": list(getattr(msg, 'collected_item_ids', [])),
             "freeze_remaining_s": float(getattr(msg, 'freeze_remaining_s', 0.0)),
             "boo_frozen": bool(getattr(msg, 'boo_frozen', False)),
+            "pumpkin_cloaked": cloaked,
+            "cloak_remaining_s": float(getattr(msg, 'cloak_remaining_s', 0.0)),
+            "cloak_blocks_webcams": bool(getattr(msg, 'cloak_blocks_webcams', False)),
         }
 
     def game_state(self) -> dict | None:
         return self._game_state
 
     def _on_boo_state(self, msg: BooState) -> None:
+        stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+        if (self._game_state is None or msg.round_id != self._game_state['round_id']
+                or stamp <= self._detection_after_ns):
+            return
+        if (self._game_state.get('pumpkin_cloaked', False)
+                and BEHAVIOR_TO_WEB.get(msg.behavior) in ('chase', 'suspect')):
+            return
         state = {"bs": BEHAVIOR_TO_WEB.get(msg.behavior, "patrol"),
                  "sg": round(min(1.0, max(0.0, float(msg.suspicion))), 3), "round": msg.round_id}
         self._boo_state = (state, time.monotonic())
 
     def _on_boo_detection(self, msg: TargetObservation) -> None:
-        if not msg.detected:
+        # This topic is Boo's DIRECT camera. Fixed-camera inputs have their
+        # own IDs and never bypass the source-specific cloak policy here.
+        if msg.source != 'boo_camera':
+            return
+        stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+        age = (self._node.get_clock().now().nanoseconds - stamp) / 1e9
+        if (self._game_state is None or self._game_state['phase'] != 1
+                or self._game_state.get('pumpkin_cloaked', False)
+                or stamp <= self._detection_after_ns or not 0 <= age <= DETECTION_TIMEOUT_S
+                or not msg.detected):
             self._boo_det = None
             return
         box = [msg.bbox_center_x, msg.bbox_center_y, msg.bbox_width, msg.bbox_height]
+        if not all(math.isfinite(v) for v in box):
+            self._boo_det = None
+            return
         self._boo_det = ([round(min(1.0, max(0.0, float(v))), 3) for v in box], time.monotonic())
 
     def boo_detection(self) -> list[float] | None:
-        if self._boo_det is None:
+        if (self._boo_det is None or self._game_state is None or self._game_state['phase'] != 1
+                or self._game_state.get('pumpkin_cloaked', False)):
             return None
         box, rx = self._boo_det
         return box if time.monotonic() - rx < DETECTION_TIMEOUT_S else None

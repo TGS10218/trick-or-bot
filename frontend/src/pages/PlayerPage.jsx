@@ -101,6 +101,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       <div className="pr-top">
         <div className={`pr-timer ${game.s === 'run' && remaining != null && remaining <= 30 ? 'warn' : ''}`}>{timerText}</div>
         {s?.interactions?.effects?.boo_frozen && <span className="pr-freeze">❄ 부우 · 타이머 정지 {Math.ceil(s.interactions.effects.freeze_remaining_s)}초</span>}
+        {s?.interactions?.effects?.pumpkin_cloaked && <span className="pr-cloak" role="status">✧ 투명망토 {Math.ceil(s.interactions.effects.cloak_remaining_s)}초</span>}
         <div className="pr-candies">
           {(session?.candies ?? []).map((c) => <CandyIcon key={c.id} on={collected.has(c.id)} />)}
           <span className="pr-candy-n">{collected.size}/{total}</span>
@@ -127,7 +128,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {/* 왼쪽 하단 상태 바, 중앙 하단 의심 게이지 */}
       {session && <StatusBar hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc} />}
       {game.s === 'run' && <SuspicionGauge sg={hud.sg} chase={chase} />}
-      <BooCam running={game.s === 'run'} bs={hud.bs} det={s?.det} />
+      <BooCam running={game.s === 'run'} bs={hud.bs} det={s?.det} cloaked={s?.interactions?.effects?.pumpkin_cloaked === true} />
 
       {watching ? <div className="pr-watch">👀 관전 중 · 조작할 수 없어요</div> : (
         <>
@@ -330,7 +331,7 @@ function HudPreview({ session, pose, interactions }) {
   const [error, setError] = useState('');
   const webcam = async (id, detected) => {
     const response = await fetch('/api/debug/webcam', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ id, detected, ...(detected && pose ? { target: { x: pose[0], y: pose[1] } } : {}) }) });
+      body: JSON.stringify({ id, detected, round: interactions?.round, ...(detected && pose ? { target: { x: pose[0], y: pose[1] } } : {}) }) });
     setError(response.ok ? '' : '모의 웹캠 입력을 적용하지 못했습니다.');
   };
   const send = (body) => (e) => {
@@ -382,7 +383,7 @@ function HouseIcon({ on }) {
 
 // 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.
 function GateHint() {
-  const text = '🚪 사탕을 모두 모았다! 탈출존으로 이동하자';
+  const text = '🚪 탈출할 준비가 됐다! 탈출존으로 이동하자';
   return (
     <div className="pr-gatehint">
       {text}
@@ -398,18 +399,18 @@ function Keys({ mask }) {
 // 부우의 눈: 의심 게이지가 차는 동안(suspect)과 추격(chase) 중에 부우 카메라 원본 영상과 감지 상자를 오른쪽에 보여 준다.
 // 수색·순찰로 풀리면 잠깐 뒤에 숨긴다.
 // 들킨 순간 첫 프레임을 기다리지 않게 게임 중에는 영상을 계속 받고 창만 보였다 숨긴다.
-function BooCam({ running, bs, det }) {
+function BooCam({ running, bs, det, cloaked }) {
   const canvasRef = useRef(null);
   const detRef = useRef(det);
   detRef.current = det;
-  const want = running && (bs === 'suspect' || bs === 'chase');
+  const want = running && !cloaked && (bs === 'suspect' || bs === 'chase');
   const [shown, setShown] = useState(false);
   useEffect(() => {
     if (want) { setShown(true); return undefined; }
-    if (!running) { setShown(false); return undefined; }
+    if (!running || cloaked) { setShown(false); return undefined; }
     const t = setTimeout(() => setShown(false), 700);
     return () => clearTimeout(t);
-  }, [want, bs, running]);
+  }, [want, bs, running, cloaked]);
 
   const stats = useVideoFeed('boo', (bmp) => {
     const c = canvasRef.current;

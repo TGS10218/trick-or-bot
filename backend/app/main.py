@@ -146,6 +146,7 @@ def leaderboard(lv: int = 1, limit: int = 10):
 
 
 class WebcamPreview(BaseModel):
+    round: str
     id: str
     detected: bool
     target: dict[str, float] | None = None
@@ -158,7 +159,7 @@ async def debug_webcam(body: WebcamPreview):
         raise HTTPException(403, 'mock 모드에서만 쓸 수 있습니다')
     game = app.state.game
     try:
-        await game.mock_webcam(body.id, body.detected, body.target)
+        await game.mock_webcam(body.id, body.detected, body.target, round_id=body.round)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     return {'round': game.round_id, 'webcams': list(game.webcams.values()), 'tracking': 'unlinked'}

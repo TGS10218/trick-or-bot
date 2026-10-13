@@ -14,7 +14,7 @@ def test_level2_visual_areas_are_unique_and_do_not_change_game_rules():
     assert session['artZones'] == common['layout']['art_zones']
     assert len(session['artZones']['treat']) == len(session['artZones']['webcam']) == 1
     assert session['hud']['cctv'] == 0  # The drawn fan is not an active camera.
-    for number in (1, 4, 5):
+    for number in (1, 5):
         assert levels.public_session(configs[number])['artZones'] == {'treat': [], 'webcam': []}
     assert session['candies'] == [
         {'id': candy['id'], **candy['position']} for candy in common['layout']['candies']

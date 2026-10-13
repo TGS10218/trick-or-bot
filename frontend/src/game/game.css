@@ -188,3 +188,4 @@
 
 /* Server-owned hourglass effect; this label never advances an effect clock. */
 .pr-freeze { color:#bcefff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #82dfff66; border-radius:9px; background:#0b314bcc; }
+.pr-cloak { color:#e2e8ff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #c9cfff77; border-radius:9px; background:#242a48dd; }

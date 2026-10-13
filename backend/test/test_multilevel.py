@@ -59,7 +59,11 @@ def test_repository_levels_share_map_and_rules_with_explicit_level_two_placement
                 {'id': 't1', 'position': {'x': -1.29, 'y': -1.539},
                  'radius_m': 0.3, 'hold_s': 4.0},
             ]
-        if lv == 3:
+        if lv == 4:
+            # Level 4 explicitly adds its second rule zone; placements are
+            # checked against rule IDs and the actual map in separate tests.
+            expected_layout['treat_zones'] = config['_common_level']['layout']['treat_zones']
+        if lv in (3, 4):
             expected_layout['items'] = config['_common_level']['layout']['items']
         assert gameplay_layout == expected_layout
         assert config['map'] == base['map']

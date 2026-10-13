@@ -38,10 +38,37 @@ test('only configured decorations appear; pad, crow and fan preserve shared map 
   assert.equal(art.markers.visible, false);
   assert.equal(JSON.stringify(session), before);
   disposeScene(art.group);
-  for (const entry of catalog.levels.filter(item => ![2, 3].includes(item.session.lv))) {
+  for (const entry of catalog.levels.filter(item => ![2, 3, 4].includes(item.session.lv))) {
     const other = createInteractionEnvironment(entry.session, getLevelTheme(entry.session.lv), { labels: false });
     assert.equal(other.treats.size + other.webcams.size, 0); disposeScene(other.group);
   }
+});
+
+test('level 4 keeps two independent houses and hides only the collected item by ID', () => {
+  const level4 = structuredClone(catalog.levels.find(item => item.session.lv === 4).session);
+  const level3 = catalog.levels.find(item => item.session.lv === 3).session;
+  assert.deepEqual(level4.artZones.webcam, level3.artZones.webcam);
+  assert.deepEqual(level4.artZones.treat[0], level3.artZones.treat[0]);
+  level4.artZones.treat.reverse(); // State matching must not depend on array order.
+  const art = createInteractionEnvironment(level4, getLevelTheme(4), { labels: false });
+  try {
+    assert.equal(art.treats.size, 2); assert.equal(art.webcams.size, 2); assert.equal(art.items.size, 2);
+    const right = art.treats.get('treat-2-1'), left = art.treats.get('treat-4-2');
+    const base = { status: 'authoritative', round: 'level4', treat: [{ id: 't2', stage: 0 }, { id: 't1', stage: 0 }] };
+    art.setPreviewState(base);
+    art.setPreviewState({ ...base, treat: [{ id: 't2', stage: 1 }, { id: 't1', stage: 3, completed: true }],
+      items: [{ id: 'cloak-4-1', collected: true }, { id: 'hourglass-4-1', collected: false }] });
+    assert.equal(right.lamps.filter(n => n.material.emissiveIntensity > 0).length, 3);
+    assert.equal(left.lamps.filter(n => n.material.emissiveIntensity > 0).length, 1);
+    assert.equal(right.window.material.emissiveIntensity > 0, true);
+    assert.equal(left.window.material.emissiveIntensity, 0);
+    assert.equal(right.celebration.visible, false); // Lv4 adds no fireworks.
+    assert.equal(art.items.get('cloak-4-1').group.visible, false);
+    assert.equal(art.items.get('hourglass-4-1').group.visible, true);
+    art.setPreviewState({ ...base, round: 'new-round' });
+    assert.equal(right.group.userData.visualStage, 0); assert.equal(left.group.userData.visualStage, 0);
+    assert.equal(art.items.get('cloak-4-1').group.visible, true);
+  } finally { disposeScene(art.group); }
 });
 
 test('exterior reserves the complete house, pad, pedestal and fan instead of hiding functional-looking art', () => {

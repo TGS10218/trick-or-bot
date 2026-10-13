@@ -53,6 +53,9 @@ class Bridge(ABC):
     def set_boo_frozen(self, frozen: bool) -> None:
         """Mock movement freeze. Real Boo uses authoritative GameState directly."""
 
+    def set_pumpkin_cloaked(self, cloaked: bool) -> None:
+        """Mock usable-observation gate; real control reads GameState."""
+
     def pumpkin_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 펌킨 위치 (x, y, yaw). 아직 모르면 None."""
         return None

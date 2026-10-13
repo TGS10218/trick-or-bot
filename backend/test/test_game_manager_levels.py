@@ -233,3 +233,45 @@ def test_common_config_changes_apply_only_to_next_accepted_start(tmp_path):
     node.phase = GameState.CLEARED
     assert command(node, GameCommand.Request.START, 1).accepted
     assert node.level['name'] == data['name']
+
+
+def test_cloak_and_freeze_share_pause_clock_but_not_countdown_or_each_other():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    assert command(node, GameCommand.Request.START, 3).accepted
+    freeze = node.level['layout']['items'][0]
+    cloak = deepcopy(freeze)
+    cloak.update(id='test-cloak', kind='cloak',
+                 effect={'kind': 'cloak', 'duration_s': 5., 'blocks_webcams': True})
+    node.level['layout']['items'].append(cloak)
+    node._pose = lambda *_: tuple(freeze['position'].values())
+    node._observation = lambda *_: None
+    node._tick()
+    node._publish_state()
+    assert node.states[-1].pumpkin_cloaked and node.states[-1].boo_frozen
+    for _ in range(4):
+        timeline['now'] += 500_000_000
+        node._tick()
+        node._publish_state()
+    assert node.states[-1].cloak_remaining_s == 3
+    assert node.states[-1].freeze_remaining_s == 8
+    countdown = node.states[-1].remaining_s
+    assert command(node, GameCommand.Request.PAUSE, round_id=node.round_id).accepted
+    for _ in range(8):
+        timeline['now'] += 500_000_000
+        node._tick()
+        node._publish_state()
+    node._publish_state()
+    assert node.states[-1].cloak_remaining_s == 3 and node.states[-1].freeze_remaining_s == 8
+    assert command(node, GameCommand.Request.RESUME, round_id=node.round_id).accepted
+    for _ in range(6):
+        timeline['now'] += 500_000_000
+        node._tick()
+        node._publish_state()
+    assert not node.states[-1].pumpkin_cloaked and node.states[-1].boo_frozen
+    assert node.states[-1].freeze_remaining_s == 5
+    assert node.states[-1].remaining_s == countdown
+    assert command(node, GameCommand.Request.RESET, round_id=node.round_id).accepted
+    assert not node.states[-1].pumpkin_cloaked and not node.states[-1].boo_frozen
+    assert node.states[-1].collected_item_ids == []

@@ -129,3 +129,9 @@ string[] collected_item_ids
 # This effect clock advances during RUNNING, freezes during user PAUSED.
 bool boo_frozen
 float32 freeze_remaining_s
+
+# Cloak affects usable observations, never raw images or pose estimation.
+# Separate active-time clock: hourglass does not pause it; PAUSED does.
+bool pumpkin_cloaked
+float32 cloak_remaining_s
+bool cloak_blocks_webcams

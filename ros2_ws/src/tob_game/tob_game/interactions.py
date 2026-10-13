@@ -1,4 +1,4 @@
-"""Shared, server-owned treat progress and hourglass freeze effect.
+"""Shared, server-owned treat progress and independent item effect clocks.
 
 This module has no ROS, motion, perception, capture, or rendering dependencies.
 Call only during RUNNING, using elapsed game time (which excludes PAUSED).
@@ -9,7 +9,8 @@ import math
 
 def new_state():
     return {'elapsed_s': 0.0, 'treat_ms': {}, 'inside': set(),
-            'collected_items': [], 'freeze_remaining_s': 0.0, 'frozen_total_s': 0.0}
+            'collected_items': [], 'freeze_remaining_s': 0.0, 'frozen_total_s': 0.0,
+            'cloak_remaining_s': 0.0, 'cloak_blocks_webcams': False}
 
 
 def treat_stage(elapsed_ms, hold_s):
@@ -36,6 +37,7 @@ def advance(layout, state, elapsed_s, position, *, time_limit_s=math.inf):
     frozen_ns = min(delta_ns, remaining_ns)
     state['freeze_remaining_s'] = (remaining_ns - frozen_ns) / 1e9
     state['frozen_total_s'] = (round(state['frozen_total_s'] * 1e9) + frozen_ns) / 1e9
+    state['cloak_remaining_s'] = max(0, round(state['cloak_remaining_s'] * 1e9) - delta_ns) / 1e9
     state['elapsed_s'] = elapsed_s
     valid = position is not None and all(math.isfinite(v) for v in position[:2])
     inside = set()
@@ -55,9 +57,18 @@ def advance(layout, state, elapsed_s, position, *, time_limit_s=math.inf):
         if not item.get('enabled', False) or item['id'] in state['collected_items']:
             continue
         center = item['position']
-        if math.hypot(position[0] - center['x'], position[1] - center['y']) <= item['pickup_radius_m']:
+        distance = math.hypot(position[0] - center['x'], position[1] - center['y'])
+        radius = item['pickup_radius_m']
+        # Preserve an inclusive decimal-meter boundary despite binary rounding
+        # (for example 2.0 - 1.7 is slightly greater than 0.3).
+        if distance <= radius or math.isclose(distance, radius, rel_tol=0, abs_tol=1e-12):
             state['collected_items'].append(item['id'])
-            state['freeze_remaining_s'] = item['effect']['duration_s']
+            effect = item['effect']
+            if effect['kind'] == 'freeze':
+                state['freeze_remaining_s'] = effect['duration_s']
+            elif effect['kind'] == 'cloak':
+                state['cloak_remaining_s'] = effect['duration_s']
+                state['cloak_blocks_webcams'] = effect['blocks_webcams']
 
 
 def snapshot(layout, state):

@@ -137,6 +137,17 @@ class BooFsm:
             self._look_done = True
             self._since_arrival = 0.0     # search_hold_s는 두리번거리기가 끝난 시점부터 센다
 
+    def lose_detection(self) -> None:
+        """망토가 켜질 때 직접 감지의 의심을 지우되 순찰·수색 기억은 보존한다.
+
+        CHASE는 기존 lost_timeout_s 뒤 발동 전 last_seen을 수색한다. 호출자는
+        현재 추격 목표를 취소하고, 이 뒤의 차단된 관측을 step()에 넣지 않아야 한다.
+        """
+        self.suspicion = 0.0
+        self._unseen_s = 0.0
+        if self.behavior == Behavior.SUSPECT:
+            self._go(Behavior.PATROL, '망토로 직접 감지 해제')
+
     def on_nav_result(self, success: bool, canceled: bool = False) -> None:
         """진행 중이던 목표가 끝났을 때 알린다. canceled는 우리가 취소한 경우다.
 

@@ -53,8 +53,18 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
     interactions: Object.freeze({
       treat: { houseOffset: [.63, 0], houseYawRad: -Math.PI / 2, houseScale: .60,
         fence: { minX: -.36, maxX: .96, z: .40, height: .12 } },
+      // Garden house behind the left watcher, outside the wall. Model-local layout;
+      // its authoritative pad anchor/radius still comes from the session YAML.
+      treatById: theme.id === 4 ? {
+        'treat-4-2': { houseOffset: [-1.30, -1.05], houseYawRad: Math.atan2(1.30, 1.05),
+          houseScale: .552, fence: null }, // House only: previous .46 × 1.2; pad stays unscaled.
+      } : {},
       watcher: { modelScale: .65 },
       hourglass: { modelScale: .42 },
+      cloak: { modelScale: .42 },
+    }),
+    characterEffects: Object.freeze({
+      cloak: { opacityMultiplier: .35, fadeSeconds: .2, emissiveMultiplier: .2, lightMultiplier: .1 },
     }),
     exterior: Object.freeze({ ...theme.exterior,
       // Art spacing only. These never become colliders or game YAML objects.

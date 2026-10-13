@@ -334,6 +334,8 @@ class GameManagerNode(Node):
             return None
         msg, point = sample.message, sample.message.target_position
         reasons = []
+        if self.round.interactions['cloak_remaining_s'] > 0:
+            reasons.append(('cloaked', '망토 효과 중 부우 직접 관측 사용 차단'))
         header_problem = self._stamp_problem(
             msg.header.stamp, now, self.settings['observation_timeout_s'], 'header.stamp')
         if header_problem:
@@ -577,12 +579,21 @@ class GameManagerNode(Node):
         self._advance_time(now)
         treated_before = len(self.round.treated)
         observation = self._observation(now, received)
+        was_cloaked = self.round.interactions['cloak_remaining_s'] > 0
+        was_frozen = self.round.interactions['freeze_remaining_s'] > 0
+        items_before = tuple(self.round.interactions['collected_items'])
         hp_before, hold_before = self.round.hp, self.round.hold_s
         floor_before = self.round.observation_floor
         waiting_before = self.round.awaiting_observation
         events = evaluate(self.level, self.round, self.round.elapsed_s,
                           self._pose('pumpkin', self.level, now, received),
-                          observation)
+                          observation, observation_now_ns=now)
+        cloaked = self.round.interactions['cloak_remaining_s'] > 0
+        if was_cloaked != cloaked:
+            self._new_observations_only(now)
+        if cloaked or was_cloaked:
+            observation = None
+            self._last_observation_error = '망토 직접 관측 차단 / 만료 후 새 관측 필요'
         if observation is None and hold_before > 0 and self.round.hold_s == 0:
             self._diagnostic_log(
                 'hold_reset', '잡힘 누적 초기화',
@@ -632,8 +643,13 @@ class GameManagerNode(Node):
                     f'level={self.level["level"]} hp_before={hp_before} hp={event.hp} '
                     f'elapsed={self.round.elapsed_s:.2f}s; publish() 호출 완료, '
                     '원격 수신 확인 아님 (UI는 GameState.hp 사용)')
-        if events or len(self.round.treated) != treated_before:
-            self._publish_state()   # 트릿존 완료는 GameEvent가 없으므로 상태로 바로 알린다
+        if (events or len(self.round.treated) != treated_before
+                or items_before != tuple(self.round.interactions['collected_items'])
+                or was_cloaked != cloaked
+                or was_frozen != (self.round.interactions['freeze_remaining_s'] > 0)):
+            # Effect pickup/expiry reaches control immediately, without waiting
+            # for the regular state publisher or a separate GameEvent.
+            self._publish_state()
         if self.round.outcome and not self._finished:
             self._finished = True
             try:
@@ -668,6 +684,10 @@ class GameManagerNode(Node):
         msg.treat_elapsed_ms = [self.round.interactions['treat_ms'].get(zid, 0)
                                 for zid in msg.treat_zone_ids]
         msg.collected_item_ids = list(self.round.interactions['collected_items'])
+        msg.cloak_remaining_s = self.round.interactions['cloak_remaining_s']
+        msg.pumpkin_cloaked = (self.phase in (GameState.RUNNING, GameState.PAUSED)
+                               and msg.cloak_remaining_s > 0)
+        msg.cloak_blocks_webcams = self.round.interactions['cloak_blocks_webcams']
         msg.freeze_remaining_s = self.round.interactions['freeze_remaining_s']
         msg.boo_frozen = (self.phase in (GameState.RUNNING, GameState.PAUSED)
                           and msg.freeze_remaining_s > 0)
