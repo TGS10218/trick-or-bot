@@ -32,6 +32,7 @@ log = logging.getLogger('levels')
 
 
 def _read_yaml(path: Path) -> dict:
+    """YAML 파일을 dict로 읽는다. 읽을 수 없으면 LevelConfigError."""
     try:
         with path.open(encoding="utf-8") as stream:
             data = yaml.safe_load(stream)
@@ -48,9 +49,11 @@ def load_display_config(path):
     cfg = _read_yaml(path)
 
     def fail(key, message):
+        """어떤 키가 왜 잘못됐는지 담아 LevelConfigError를 던진다."""
         raise LevelConfigError(f"{path}: {key}: {message}")
 
     def finite(value, key):
+        """유한한 숫자가 아니면 실패로 처리한다."""
         try:
             valid = type(value) in (int, float) and math.isfinite(value)
         except OverflowError:
@@ -77,7 +80,7 @@ def load_display_config(path):
 
 
 def load_level_config(display_path, level_path=None):
-    """공통 원본을 검증하고 기존 웹·mock 형식의 독립적인 스냅샷으로 변환한다."""
+    """표시 설정과 공통 레벨 원본을 읽어 검증하고, 웹·mock이 쓰는 dict 하나로 합친다 (원본과 분리된 사본)."""
     display_path, display = load_display_config(display_path)
     override = level_path if level_path is not None else os.environ.get('TOB_LEVEL_PATH')
     if override is not None:
@@ -118,7 +121,7 @@ def load_level_config(display_path, level_path=None):
 
 
 def ensure_level_unchanged(level):
-    """다음 START 전에 파일 변경을 알리고 서버 재시작을 요구한다."""
+    """공통 레벨 원본이 서버 시작 뒤 바뀌었으면 LevelConfigError. START 전에 확인하며, 바뀌었으면 서버를 재시작해야 한다."""
     if load_common_level(level['_level_path']) != level['_common_level']:
         raise LevelConfigError(
             f"{level['_level_path']}: 공통 설정이 변경되었습니다. 게임 서버를 재시작하세요")
@@ -160,7 +163,7 @@ def pack_occ(occ: bytes) -> str:
 
 
 def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
-    """세션 API와 오프라인 아트 미리보기가 공유하는 웹 직렬화 경계."""
+    """/api/session 응답을 만든다. 아트 미리보기 도구도 같은 함수를 쓴다."""
     return {
         "lv": cfg["lv"],
         "name": cfg["name"],
@@ -170,7 +173,7 @@ def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
         "treatZones": cfg.get("treat_zones", []),   # 트릿존이 없는 레벨은 빈 목록
         "items": deepcopy(cfg.get('items', [])),
         "pumpkinStart": cfg["pumpkin_start"],
-        # Visual placements only: these do not activate rules or CCTV detection.
+        # 장식 배치일 뿐이다. 게임 규칙이나 CCTV 감지를 켜지 않는다
         "artZones": deepcopy(cfg.get("art_zones", {"treat": [], "webcam": []})),
         # 옛 화면의 필드는 유지하되 중심·반경은 공통 탈출존에서 파생한다.
         "gate": {**cfg["gate"], "front": 0.0, "zoneR": cfg["gate_enter_r"],
@@ -186,7 +189,7 @@ def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
 
 
 def load_level(lv: int, *, display_path=None, level_path=None) -> dict:
-    """공통 규칙과 표시 지도를 읽는다. 레벨 불일치는 대체 없이 거절한다."""
+    """레벨 하나의 설정과 지도를 읽는다. 원본의 레벨 번호가 요청과 다르면 거절한다."""
     path = display_path or CONFIG_DIR / f"level{lv}.yaml"
     cfg = load_level_config(path, level_path)
     if cfg['lv'] != lv:

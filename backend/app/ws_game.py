@@ -15,6 +15,7 @@ POSE_PERIOD = 0.2  # 5 Hz
 
 
 def _short(pose):
+    """위치를 소수 둘째 자리로 줄인다 (전송량 절약)."""
     return [round(pose[0], 2), round(pose[1], 2), round(pose[2], 2)]
 
 
@@ -58,6 +59,7 @@ async def _send_pose(ws: WebSocket, bridge) -> None:
 
 
 async def _notify(ws: WebSocket, text: str) -> None:
+    """끊겼을 수도 있는 연결에 보낸다. 실패는 무시한다."""
     try:
         await ws.send_text(text)
     except Exception:
@@ -66,6 +68,7 @@ async def _notify(ws: WebSocket, text: str) -> None:
 
 @router.websocket("/ws/game")
 async def ws_game(ws: WebSocket):
+    """/ws/game: 접속하면 상태 스냅샷을 보내고 화면 메시지를 처리한다. 끊기면 조작권을 풀고 정지한다."""
     await ws.accept()
     teleop = ws.app.state.teleop
     game = ws.app.state.game
@@ -76,6 +79,7 @@ async def ws_game(ws: WebSocket):
     await ws.send_text(game.gate_msg())       # 탈출문이 이미 열렸는지
     await ws.send_text(game.hud_msg())        # 하트·부우 상태·의심 게이지·CCTV
     await ws.send_text(game.interactions_msg())  # 재연결도 진행·획득·카메라별 상태를 복원
+    await ws.send_text(game.ready_msg())      # 두 로봇이 시작 준비(start_ready)를 마쳤는지 (아니면 시작 화면에 안내)
     pose_task = asyncio.create_task(_send_pose(ws, ws.app.state.bridge))
     try:
         while True:

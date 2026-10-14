@@ -366,7 +366,8 @@ def test_relocated_left_pad_uses_shared_center_in_fan_without_inferring_detectio
         return True, ''
 
     bridge = SimpleNamespace(remote_game=False, reset_pumpkin=lambda: None,
-                             request_start=accepted_start)
+                             request_start=accepted_start,
+                             robot_status=lambda _: {'docked': True, 'battery': None, 'dock_busy': None, 'start_ready': True})
     game = Game(config, bridge)
     game.state, game.round_id, game.t0 = 'run', 'relocated-pad', 0
     messages = []

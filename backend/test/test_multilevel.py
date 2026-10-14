@@ -138,6 +138,8 @@ def test_remote_selection_waits_for_authoritative_level_and_rejected_start_prese
         async def request_start(self, lv):
             self.calls.append(lv)
             return self.accepted, 'not ready'
+        def robot_status(self, robot):
+            return {'docked': True, 'battery': None, 'dock_busy': None, 'start_ready': True}
 
     remote = Remote()
     game = Game(five_levels[1], remote, five_levels)

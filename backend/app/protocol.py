@@ -14,6 +14,7 @@ Pose7 = tuple[float, float, float, float, float, float, float]
 
 
 def pack_video_frame(seq: int, stamp: float, pose: Pose7 | None, jpeg: bytes) -> bytes:
+    """44바이트 헤더(버전·플래그·순번·촬영 시각·카메라 자세)를 JPEG 앞에 붙인다."""
     flags = FLAG_POSE if pose is not None else 0
     header = VIDEO_HEADER.pack(VIDEO_VER, flags, 0, seq & 0xFFFFFFFF, stamp, *(pose or (0.0,) * 7))
     return header + jpeg
