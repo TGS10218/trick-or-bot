@@ -1,3 +1,5 @@
+// 레벨 1~5 시각 테마(이름·색·장식 스타일). 규칙과 좌표는 세션 API가 정한다.
+
 // Visual design only. Level rules, object positions and state belong to the session API.
 const THEMES = [
   {

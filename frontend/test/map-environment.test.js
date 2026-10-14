@@ -1,3 +1,5 @@
+// 다섯 테마가 실제 지도의 벽과 빈 통로를 그대로 보존하는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';

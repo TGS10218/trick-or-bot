@@ -1,3 +1,5 @@
+# 로봇·브리지 없이 아트 미리보기 JSON을 내보내는 경로가 세션 직렬화를 그대로 재사용하는지 검사.
+
 """Disconnected art export reuses the session serializer and never loads a bridge."""
 
 import json

@@ -1,3 +1,7 @@
+# 게임 서버 진입점(FastAPI). 시작할 때 레벨 설정·브리지·게임을 만들고, REST API(/api/levels, /api/session,
+# /api/game/*, /api/records, /api/leaderboard)와 WebSocket 라우터를 연결한다.
+# 빌드된 프런트엔드(frontend/dist)는 /, 백엔드 단독 시험 화면은 /proto 로 제공한다.
+
 import asyncio
 import logging
 from contextlib import asynccontextmanager

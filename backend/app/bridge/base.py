@@ -1,3 +1,6 @@
+# Bridge 추상 인터페이스. 게임 서버가 로봇·ROS 정보에 접근하는 유일한 통로이며,
+# mock 과 ROS 구현이 같은 규칙(메서드)을 따른다.
+
 from abc import ABC, abstractmethod
 from typing import Protocol
 

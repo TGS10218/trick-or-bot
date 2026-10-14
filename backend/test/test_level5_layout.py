@@ -1,3 +1,5 @@
+# 레벨 5가 레벨 4 고정 구역을 상속하고, 배치·아이템 규칙이 공통 원본을 따르는지 검사.
+
 """Operational Lv5 inheritance, placements and shared rule routing; no robot IO."""
 from copy import deepcopy
 import math

@@ -1,3 +1,5 @@
+// 3D 쿼터뷰(Three.js) 렌더러. 지도·사탕·탈출문·펌킨·부우·트릿 집·아이템을 그리고 서버 상태를 반영한다.
+
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';

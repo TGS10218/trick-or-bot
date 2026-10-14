@@ -1,3 +1,5 @@
+// 아트 미리보기의 개체 샘플. 트릿 집·파수꾼·모래시계·망토 모델을 게임과 분리해 전시한다.
+
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { createTreatHouseModel, createWatcherModel, createHourglassModel, createCloakModel, disposeArtObject } from './interactionModels.js';

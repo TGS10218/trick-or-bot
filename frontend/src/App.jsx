@@ -1,3 +1,6 @@
+// 최상위 화면 전환(인트로 → 등급 안내 → 타이틀 → 레벨 선택 → 플레이 → 순위, 관리자)과
+// 관리자 로그인 상태·상단바·로비 배경음을 관리한다.
+
 import "./title.css";
 import React, { useEffect } from "react";
 import { useState } from 'react';

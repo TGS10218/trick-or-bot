@@ -1,3 +1,6 @@
+// Vite 설정. 개발 서버(5173)에서 /api·/ws 를 게임 서버(8000)로 넘기고,
+// 오프라인 아트 미리보기 JSON(.art-preview/session.json)을 개발 중에만 제공한다.
+
 import { readFile } from 'node:fs/promises';
 
 // Generated art fixtures are served only in development, never copied to dist.

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 레벨 3 배치를 지도(PGM)와 실제 3D 모델 크기에 대조하는 오프라인 점검 도구. 주석 달린 탑뷰 이미지와 JSON을 만든다.
+
 """Audit level 3 against the actual PGM and rendered model geometry, offline.
 
     python3 backend/tools/verify_level3_zones.py

@@ -1,3 +1,5 @@
+# mock 카메라의 펌킨 몸통 래스터라이저가 잘린 경계 상자에서도 영상 스트림을 멈추지 않는지 검사.
+
 """Exercise the real Pillow rasterizer without running a video or robot thread."""
 
 from PIL import Image, ImageDraw

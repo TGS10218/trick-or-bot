@@ -1,3 +1,6 @@
+# 게임 회차(Game) 상태 관리. 시작·일시정지·재개·종료, mock 모드의 사탕·트릿존·아이템(모래시계·망토) 판정,
+# HUD·상호작용 메시지 방송을 맡는다. ROS 모드에서는 game_manager의 GameState를 화면으로 옮기기만 한다.
+
 import asyncio
 from copy import deepcopy
 import json

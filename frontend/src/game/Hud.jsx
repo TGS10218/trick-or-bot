@@ -1,3 +1,6 @@
+// 플레이 화면 HUD 컴포넌트: 하트·추적·두근두근·CCTV 상태 바, 모래시계·망토 아이템 칸,
+// 의심 게이지, 피격·추격 화면 연출. 값은 모두 서버가 준 것을 그린다.
+
 import React, { useEffect, useRef, useState } from 'react';
 import { itemIconUrl } from './itemIcon.js';
 

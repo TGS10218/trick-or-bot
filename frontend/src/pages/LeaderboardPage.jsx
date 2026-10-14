@@ -1,3 +1,5 @@
+// 클리어 기록 순위 화면(/api/leaderboard). 방금 저장한 기록을 강조한다.
+
 import React, { useEffect, useState } from 'react';
 import Panel from '../components/Panel.jsx';
 import { levels } from '../data/levels.js';

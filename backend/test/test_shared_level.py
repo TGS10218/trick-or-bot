@@ -1,3 +1,5 @@
+# 공통 레벨 설정·웹 API·mock·좌표 저장 도구의 회귀를 ROS 없이 검사.
+
 """공통 설정·웹 API·mock·편집 저장의 회귀 경계를 ROS 없이 검증한다."""
 
 import asyncio

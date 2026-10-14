@@ -1,3 +1,5 @@
+# 레벨 3 트릿존·모래시계: 공통 규칙, mock 서버, 세션 스냅샷, ROS GameState 전달 경계를 검사.
+
 """No robots/cameras are started: shared rules, mock server, and snapshot boundaries."""
 
 import asyncio

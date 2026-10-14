@@ -1,3 +1,5 @@
+// 부우 모델·애니메이션 클립 전환, 늦은 로딩, 장면 복제를 검사.
+
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';

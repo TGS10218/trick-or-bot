@@ -1,3 +1,6 @@
+# 레벨 4 표시 설정: 영상 fps, 두근두근 반경, CCTV, 탈출문 방향, mock 부우 순찰선, 지도·공통 규칙 파일 경로.
+# 게임 규칙·배치는 ros2_ws 의 공통 레벨 YAML에만 있다.
+
 # 레벨 4 표시 설정. 두 상대경로는 이 파일의 부모 기준이다.
 # 게임 규칙·배치는 공통 YAML에서만 읽는다. 트릿 2곳·웹캠 2곳·아이템도 공통 원본 사용.
 level_config_path: ../../ros2_ws/src/tob_game/config/levels/level4.yaml

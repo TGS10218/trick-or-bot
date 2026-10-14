@@ -1,3 +1,5 @@
+// 제목이 있는 공통 패널 레이아웃 컴포넌트.
+
 import React from "react";
 export default function Panel({ title, children, className = '' }) {
   return (

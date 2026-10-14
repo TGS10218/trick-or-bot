@@ -1,3 +1,5 @@
+// 사탕 바닥 빛과 반짝임 효과를 만드는 팩토리. 사탕을 먹으면 모델과 함께 숨는다.
+
 import * as THREE from 'three';
 
 // Scene-local shared resources; all effects live under the candy's ID holder,

@@ -1,3 +1,5 @@
+// /ws/video 로 로봇 카메라 프레임을 받아 ImageBitmap 으로 넘기는 React 훅.
+
 import { useEffect, useRef, useState } from 'react';
 
 // /ws/video?robot= 프레임 = 44바이트 헤더 + JPEG (backend/app/protocol.py)

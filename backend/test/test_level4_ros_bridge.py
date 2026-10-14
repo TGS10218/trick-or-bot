@@ -1,3 +1,5 @@
+# RosBridge 콜백이 GameState·BooState의 망토 상태와 관측 신선도를 화면 메시지로 넘기는지 검사.
+
 """Real message callbacks without constructing a ROS node or any camera."""
 from types import SimpleNamespace
 

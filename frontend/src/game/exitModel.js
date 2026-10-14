@@ -1,3 +1,5 @@
+// 탈출문(EXIT) 3D 모델. 서버가 준 중심·반경을 그대로 쓰고, yaw 는 문 그림에만 적용한다.
+
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toWorld, yawToRotY } from './quarterProjection.js';

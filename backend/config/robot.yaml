@@ -1,3 +1,5 @@
+# 실물 로봇(펌킨 /robot2, 부우 /robot1) 연결 설정: 이동 요청·카메라·TF·도킹·배터리 토픽과 속도 한계.
+
 # 펌킨 로봇(/robot2) 설정
 pumpkin:
   cmd_request_topic: /tob/pumpkin/cmd_request   # pumpkin_controller 입력. 로봇 cmd_vel 연결은 ros2_ws tob_bringup/config/robots.yaml

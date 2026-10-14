@@ -1,3 +1,5 @@
+// 부우 GLB 클립(IDLE·PATROL·SUSPECT·CHASE·SEARCH)을 HUD 상태 문자열에 맞춰 재생한다.
+
 import * as THREE from 'three';
 
 export const BOO_CLIP_BY_STATE = Object.freeze({

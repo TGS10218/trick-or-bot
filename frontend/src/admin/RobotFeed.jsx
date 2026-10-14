@@ -1,3 +1,5 @@
+// 관리자 화면의 로봇 카메라 패널. /ws/video 프레임을 canvas 에 비율을 유지해 그린다.
+
 import React, { useRef } from 'react';
 import { useVideoFeed } from '../game/useVideoFeed.js';
 

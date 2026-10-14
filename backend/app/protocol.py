@@ -1,3 +1,6 @@
+# /ws/video 바이너리 프레임 형식(44바이트 헤더 + JPEG)과 포장 함수.
+# 프런트의 useVideoFeed.js 가 같은 형식으로 푼다.
+
 import struct
 
 # /ws/video 바이너리 프레임 = 44바이트 헤더 + JPEG 원본 (little-endian)

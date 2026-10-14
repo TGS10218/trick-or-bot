@@ -1,3 +1,6 @@
+# WASD 키 비트마스크를 이동 명령(선속도·각속도)으로 바꿔 일정 주기로 발행하고, 입력이 끊기면 정지한다.
+# 플레이어 조작과 관리자 강제 회수가 같이 쓴다.
+
 import asyncio
 import logging
 import time
