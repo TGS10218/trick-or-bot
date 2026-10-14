@@ -72,6 +72,7 @@ class Nav2Client:
     # ---- 읽기 전용 상태 ----
     @property
     def state(self) -> Nav2State:
+        """Nav2 목표의 현재 진행 상태를 돌려준다."""
         return self._state
 
     @property
@@ -157,6 +158,7 @@ class Nav2Client:
             self._state = Nav2State.IDLE   # 이전 목표의 늦은 결과는 token으로 걸러진다
 
     def _make_pose(self, x: float, y: float, yaw: float) -> PoseStamped:
+        """지도 좌표 (x, y)와 yaw[rad]로 PoseStamped를 만든다. 시각은 지금 시각, 방향은 z축 회전 quaternion으로 채운다."""
         pose = PoseStamped()
         pose.header.frame_id = self._frame_id
         pose.header.stamp = self._node.get_clock().now().to_msg()
@@ -237,6 +239,7 @@ class GestureClient:
 
     @property
     def active(self) -> bool:
+        """회전 동작이 진행 중이면 True."""
         return self._active
 
     @property
@@ -245,6 +248,7 @@ class GestureClient:
         return self._name
 
     def server_ready(self) -> bool:
+        """Spin action 서버가 준비되었는지 돌려준다."""
         return self._client.server_is_ready()
 
     def start(self, name: str, angles_rad) -> bool:
@@ -267,12 +271,14 @@ class GestureClient:
         self._token += 1
 
     def _send_next(self, token: int) -> None:
+        """현재 순서(index)의 각도로 Spin 목표를 보내고, 서버의 수락 응답이 오면 _on_response가 불리게 한다."""
         goal = Spin.Goal()
         goal.target_yaw = self._angles[self._index]
         goal.time_allowance = Duration(sec=int(self._timeout_s), nanosec=0)
         self._client.send_goal_async(goal).add_done_callback(lambda f, t=token: self._on_response(t, f))
 
     def _on_response(self, token: int, future) -> None:
+        """서버가 회전 목표를 수락·거절했을 때 불린다. 교체된 동작이면 수락된 회전을 취소하고, 거절이면 실패로 끝내며, 수락이면 결과를 기다린다."""
         handle = future.result()
         if token != self._token:
             if handle is not None and handle.accepted:
@@ -285,6 +291,7 @@ class GestureClient:
         handle.get_result_async().add_done_callback(lambda f, t=token: self._on_result(t, f))
 
     def _on_result(self, token: int, future) -> None:
+        """회전 결과가 오면 불린다. 성공하지 못했으면 실패로 끝내고, 성공이면 다음 각도를 보내거나 모두 끝났을 때 성공으로 끝낸다."""
         if token != self._token:
             return
         self._handle = None
@@ -298,6 +305,7 @@ class GestureClient:
             self._send_next(token)
 
     def _finish(self, token: int, ok: bool) -> None:
+        """동작을 끝내고 on_done(이름, 성공 여부)을 부른다. 이미 교체·취소된 동작의 token이면 무시한다."""
         if token != self._token:
             return
         self._active = False
