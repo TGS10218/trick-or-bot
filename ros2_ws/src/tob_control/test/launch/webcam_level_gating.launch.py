@@ -2,7 +2,7 @@
 
 구성: boo_controller_node(control.yaml) + webcam_localizer_node 2개(webcam1, webcam2) + 시험 노드.
 시험 노드가 가짜 탐지와 GameState를 보내고, localizer 출력(/tob/target/webcam_observation)과
-컨트롤러의 로그로 결과를 확인한다. 컨트롤러 내부 값은 읽지 않는다(내부 로직은 test_webcam_sources.py).
+컨트롤러의 로그로 결과를 확인한다. 컨트롤러 내부 값은 읽지 않는다(내부 로직은 test_webcam_level_filter.py).
 
 전제: tob_localization/config/camera_mapping.yaml에 webcam1·webcam2 보정이 모두 있어야 한다.
 없는 카메라의 localizer는 'Calibration missing camera ...'로 죽고 02·03·04·05번과 종료 검사가 실패한다.

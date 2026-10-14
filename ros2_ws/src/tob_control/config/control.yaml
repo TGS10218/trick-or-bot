@@ -69,10 +69,10 @@
 
       # --- 레벨 2 전용 값 (안 적은 항목은 위의 Lv1 값을 그대로 씀) ---
       # 컨트롤러가 GameState.level이 2로 바뀌면 이 순찰 경로를 적용한다(2026-10-13 구현: 이전에는 이 블록을 아무도 읽지 않았다).
-      # levelN: 블록(N = 2~5)에서는 순찰 지점·한 바퀴 지점·무작위 순서·의심 시간·속도·돌진·webcam_sources를 읽는다(아래 Lv3~5 참고).
-      # webcam_sources: 그 레벨에서 받을 웹캠 출처(TargetObservation.source = camera_mapping.yaml의 camera_id = 레벨 YAML art_zones.webcam의 id).
-      #   여기에 없는 웹캠 출처는 무시한다. 블록이나 항목이 없으면(Lv1, 레벨을 아직 모를 때 포함) 웹캠을 쓰지 않는다.
-      #   Lv2는 webcam2 한 대, Lv3~5는 webcam1·webcam2 두 대(2026-10-14 팀 결정). 위 accepted_sources(Boo 카메라)와는 별개다.
+      # levelN: 블록(N = 2~5)에는 patrol_points_xy와 webcam_sources만 읽는다. 다른 값(의심 시간 등)은 레벨 YAML이 확정되면 같은 방식으로 늘린다.
+      # webcam_sources: 그 레벨에서 받을 웹캠 출처(TargetObservation.source = camera_mapping.yaml의 camera_id). 아래 전역 webcam_sources(상한) 안에서만
+      #   받고, 목록에 없는 웹캠 메시지는 저장하지 않고 버린다(처음 한 번 로그로 알린다). 블록이나 항목이 없으면(Lv1, 레벨을 아직 모를 때 포함) 웹캠을 쓰지 않는다.
+      #   Lv2는 webcam2 한 대, Lv3~5는 webcam1·webcam2 두 대. 레벨마다 실행하는 웹캠 노드(launch)와 맞춰 둔다.
       # 순찰 지점 [x1, y1, x2, y2, ...] (map 좌표 [m]). MOCK(backend/config/level2.yaml boo_patrol)과 같은 순서
       level2:
         webcam_sources: ["webcam2"]
@@ -146,8 +146,9 @@
       dash_retry_s: 5.0
 
       # --- 웹캠 관측(2026-10-14 팀 확정): Boo 카메라 관측이 우선, 없을 때만 웹캠 좌표로 의심·추격·수색 ---
-      # 받을 웹캠은 레벨마다 위 levelN.webcam_sources가 정한다(Lv1 없음, Lv2 webcam2, Lv3~5 webcam1·webcam2)
       webcam_enabled: true
+      webcam_topic: /tob/target/webcam_observation
+      webcam_sources: ['webcam1', 'webcam2']   # 받을 수 있는 웹캠 전체(상한). 레벨마다 받을 웹캠은 위 levelN.webcam_sources로 줄인다
 
       # --- 시작 준비 (2026-10-13 재설계, TurtleBot4 표준 순서) ---
       # 이 노드는 초기 위치(initialpose)를 알리지 않는다. return_home_node가 시작할 때 "도크 확인 → 도크 위에서 도크 자리를 초기 위치로 알림 →

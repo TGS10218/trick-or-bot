@@ -197,7 +197,114 @@ class Game:
         return self.state in ('run', 'paused') and (self._remote_cloaked if self.bridge.remote_game
                                                    else self.interactions['cloak_remaining_s'] > 0)
 
-    # ---- 아이템·HUD ----
+    def _sync_mock_freeze(self):
+        if not self.bridge.remote_game and hasattr(self.bridge, 'set_boo_frozen'):
+            self.bridge.set_boo_frozen(self.state != 'run' or self._freeze_active())
+        if not self.bridge.remote_game and hasattr(self.bridge, 'set_pumpkin_cloaked'):
+            self.bridge.set_pumpkin_cloaked(self._cloak_active())
+
+    def _reset_webcam_observations(self):
+        # Older/mock bridges have no external camera cache. Never replay samples
+        # from before a round, phase or effective cloak boundary.
+        reset = getattr(self.bridge, 'reset_webcam_observations', None)
+        if reset is not None:
+            reset()
+
+    async def _sync_webcams(self, *, publish=True):
+        """Read camera snapshots on the asyncio loop; no pose/fan inference."""
+        blocked = self._cloak_active() and self.interactions['cloak_blocks_webcams']
+        context = (self.lv, self.round_id, self.state, blocked, self._webcam_invalid_level)
+        before = deepcopy(self.webcams)
+        if context != self._webcam_context:
+            self._webcam_context = context
+            self._reset_webcam_observations()
+            # Mock raw reports remain diagnostic only; they are never replayed
+            # into effective state, including on resume or cloak expiry.
+            for webcam in self.webcams.values():
+                webcam.update(detected=False, target=None)
+
+        active = self.state == 'run' and not blocked and not self._webcam_invalid_level
+        if self.bridge.remote_game:
+            read = getattr(self.bridge, 'webcam_observations', None)
+            observations = read() if read is not None else {}
+            for zone_id in observations.keys() - self.webcams.keys():
+                if zone_id not in self._unknown_webcam_zones:
+                    log.warning('웹캠 UI 매핑 %s: 현재 레벨 %s에 없는 존이므로 표시하지 않습니다', zone_id, self.lv)
+                    self._unknown_webcam_zones.add(zone_id)
+            for zone_id in self.webcams:
+                observed = observations.get(zone_id)
+                detected = active and observed is not None and observed.get('detected') is True
+                self.webcams[zone_id] = {
+                    'id': zone_id, 'detected': bool(detected),
+                    'target': deepcopy(observed.get('target')) if detected else None,
+                    'source': observed['source'] if observed is not None else 'unlinked',
+                }
+        elif not active:
+            for webcam in self.webcams.values():
+                webcam.update(detected=False, target=None)
+        await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
+        changed = before != self.webcams
+        if changed and publish:
+            await self.broadcast(self.interactions_msg())
+        return changed
+
+    async def refresh_webcams(self):
+        """Refresh expiry and authoritative gates before a WS initial snapshot."""
+        if self.bridge.remote_game and (gs := self.bridge.game_state()) is not None:
+            await self._sync(gs)
+        await self._sync_webcams()
+
+    async def mock_webcam(self, camera_id, detected, target=None, *, round_id=None):
+        """Explicit mock observations only; never infer detection from fan overlap."""
+        if self.bridge.remote_game:
+            raise ValueError('실물 웹캠 인식 경로에는 mock 입력을 사용할 수 없습니다')
+        if self.state != 'run':
+            raise ValueError('진행 중인 mock 회차가 필요합니다')
+        if round_id is not None and round_id != self.round_id:
+            raise ValueError('현재 회차와 다른 웹캠 이벤트입니다')
+        if camera_id not in self.webcams:
+            raise ValueError('현재 레벨에 없는 웹캠 ID입니다')
+        if detected and (not isinstance(target, dict) or any(
+                type(target.get(axis)) not in (int, float) or not math.isfinite(target[axis])
+                for axis in ('x', 'y'))):
+            raise ValueError('감지한 펌킨의 유효한 지도 좌표 x/y가 필요합니다')
+        await self._sync_webcams(publish=False)
+        before = deepcopy(self.webcams)
+        self._raw_webcams[camera_id] = {'detected': bool(detected), 'target': deepcopy(target)}
+        blocked = self._cloak_active() and self.interactions['cloak_blocks_webcams']
+        detected = bool(detected) and not blocked
+        self.webcams[camera_id] = {'id': camera_id, 'detected': bool(detected),
+                                   'target': {axis: target[axis] for axis in ('x', 'y')} if detected else None,
+                                   'source': 'mock'}
+        await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
+        if before != self.webcams:
+            await self.broadcast(self.interactions_msg())
+
+    async def _check_interactions(self, position, elapsed_s):
+        if self.state != 'run' or self.bridge.remote_game:
+            return
+        before = self.interactions_msg()
+        was_frozen = self._freeze_active()
+        was_cloaked = self._cloak_active()
+        interaction_rules.advance(self.level['_common_level']['layout'], self.interactions,
+                                  elapsed_s, position, time_limit_s=self.duration)
+        now = time.time()
+        for zid in interaction_rules.completed_treat_ids(self.level['_common_level']['layout'], self.interactions):
+            if zid not in self.treated:
+                self.treated[zid] = now
+                await self.broadcast(json.dumps({'t': 'tz', 'id': zid, 'n': len(self.treated), 'ts': round(now, 4)}))
+        self._sync_mock_freeze()
+        await self._sync_cloak_change(was_cloaked)
+        if was_frozen != self._freeze_active():
+            await self.broadcast(self.state_msg())
+        if self.interactions_msg() != before:
+            await self.broadcast(self.interactions_msg())
+
+    async def _sync_cloak_change(self, was_cloaked):
+        if was_cloaked != self._cloak_active():
+            await self._sync_webcams(publish=False)
+            await self._sync_boo()
+
     async def use_item(self, kind: str = 'hourglass') -> bool:
         """먹어 둔 아이템(kind = hourglass | cloak)을 쓴다. 진행 중이 아니거나 가진 게 없거나 같은 효과가 이미 진행 중이면 조용히 무시한다.
 
@@ -330,9 +437,27 @@ class Game:
             if self.bridge.remote_game:
                 if (gs := self.bridge.game_state()) is not None:
                     await self._sync(gs)
-                # 새 ROS 메시지가 없어도 웹캠 감지 만료를 확인한다. HUD cc도 같은 값을 쓴다
+                # Expiry must run even without another ROS message, before the
+                # remote branch's continue. HUD cc uses these same effective bits.
                 await self._sync_webcams()
                 await self._sync_boo()
+                continue
+            await self._sync_webcams()
+            await self._sync_boo()
+            if self.state != "run":
+                continue
+            now = time.time()
+            pose = self.bridge.pumpkin_pose()
+            await self._check_interactions(pose, now - self.t0)
+            if self._timer_elapsed() >= self.duration:
+                await self._set_state("over", "timeout")
+                continue
+            if pose is None:
+                continue
+            x, y, _ = pose
+            await self._check_candies(x, y, now)
+            if self.exit_ready():
+                await self._check_gate(x, y, now)
             else:
                 await self._mock_tick()
 
@@ -409,7 +534,7 @@ class Game:
         if state != self.state:
             self.t0 = t0
             await self._set_state(state, REASON_TO_WEB.get(gs["reason"], gs["reason"]) or None)
-            previous_interactions = self.interactions_msg()  # _set_state가 이미 이 스냅샷을 보냈다
+            previous_interactions = self.interactions_msg()  # _set_state already sent this snapshot.
         elif state == "run" and (t0_moved or previous_duration != self.duration or was_frozen != self._freeze_active()):
             self.t0 = t0
             await self.broadcast(self.state_msg())
@@ -468,8 +593,7 @@ class Game:
 
     # ---- mock: 판정 ----
     async def _mock_tick(self) -> None:
-        """mock 판정 한 주기: 웹캠 → 부우 HUD → 트릿존·아이템 → 제한시간 → 사탕 → 탈출문 순서로 확인한다."""
-        await self._sync_webcams()
+        """mock 판정 한 주기: 부우 HUD → 트릿존·아이템 → 제한시간 → 사탕 → 탈출문 순서로 확인한다."""
         await self._sync_boo()
         if self.state != "run":
             return
@@ -556,59 +680,15 @@ class Game:
         if not self.bridge.remote_game and hasattr(self.bridge, 'set_pumpkin_cloaked'):
             self.bridge.set_pumpkin_cloaked(self._cloak_active())
 
-    def _reset_webcam_observations(self):
-        # 예전 브리지·mock에는 외부 카메라 저장소가 없다. 회차·상태·망토 경계 이전의 관측은 다시 쓰지 않는다
-        reset = getattr(self.bridge, 'reset_webcam_observations', None)
-        if reset is not None:
-            reset()
-
-    async def _sync_webcams(self, *, publish=True):
-        """웹캠 관측을 화면 상태로 옮긴다(asyncio 루프에서 읽기만, 위치·부채꼴로 추정하지 않는다)."""
-        blocked = self._cloak_active() and self.interactions['cloak_blocks_webcams']
-        context = (self.lv, self.round_id, self.state, blocked, self._webcam_invalid_level)
-        before = deepcopy(self.webcams)
-        if context != self._webcam_context:
-            self._webcam_context = context
-            self._reset_webcam_observations()
-            # mock 원본 입력은 진단용으로만 남고, 재개·망토 끝에도 다시 반영하지 않는다
-            for webcam in self.webcams.values():
-                webcam.update(detected=False, target=None)
-
-        active = self.state == 'run' and not blocked and not self._webcam_invalid_level
-        if self.bridge.remote_game:
-            read = getattr(self.bridge, 'webcam_observations', None)
-            observations = read() if read is not None else {}
-            for zone_id in observations.keys() - self.webcams.keys():
-                if zone_id not in self._unknown_webcam_zones:
-                    log.warning('웹캠 UI 매핑 %s: 현재 레벨 %s에 없는 존이므로 표시하지 않습니다', zone_id, self.lv)
-                    self._unknown_webcam_zones.add(zone_id)
-            for zone_id in self.webcams:
-                observed = observations.get(zone_id)
-                detected = active and observed is not None and observed.get('detected') is True
-                self.webcams[zone_id] = {
-                    'id': zone_id, 'detected': bool(detected),
-                    'target': deepcopy(observed.get('target')) if detected else None,
-                    'source': observed['source'] if observed is not None else 'unlinked',
-                }
-        elif not active:
-            for webcam in self.webcams.values():
-                webcam.update(detected=False, target=None)
-        await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
-        changed = before != self.webcams
-        if changed and publish:
-            await self.broadcast(self.interactions_msg())
-        return changed
-
-    async def refresh_webcams(self):
-        """웹소켓 첫 스냅샷을 보내기 전에 감지 만료와 상태 기준을 다시 맞춘다."""
-        if self.bridge.remote_game and (gs := self.bridge.game_state()) is not None:
-            await self._sync(gs)
-        await self._sync_webcams()
-
     async def _sync_cloak_change(self, was_cloaked):
-        """망토가 켜지거나 꺼지면 웹캠 감지를 다시 맞추고(_sync_webcams) 부우 HUD를 다시 맞춘다."""
+        """망토가 켜지거나 꺼지면 웹캠 감지를 지우고 부우 HUD를 다시 맞춘다."""
         if was_cloaked != self._cloak_active():
-            await self._sync_webcams(publish=False)   # 망토 경계에서 웹캠 감지를 지우고 새 입력을 기다린다
+            if self.interactions['cloak_blocks_webcams']:
+                # 망토가 켜질 때와 꺼질 때 모두 웹캠 감지를 지운다.
+                # 꺼진 뒤에 예전 값을 되살리지 않고, 카메라마다 새 입력을 기다린다
+                for webcam in self.webcams.values():
+                    webcam.update(detected=False, target=None)
+                await self.set_hud(cc=0)
             await self._sync_boo()
 
     # ---- mock: 개발용 입력 (/api/debug/*) ----
@@ -626,8 +706,6 @@ class Game:
                 type(target.get(axis)) not in (int, float) or not math.isfinite(target[axis])
                 for axis in ('x', 'y'))):
             raise ValueError('감지한 펌킨의 유효한 지도 좌표 x/y가 필요합니다')
-        await self._sync_webcams(publish=False)
-        before = deepcopy(self.webcams)
         self._raw_webcams[camera_id] = {'detected': bool(detected), 'target': deepcopy(target)}
         blocked = self._cloak_active() and self.interactions['cloak_blocks_webcams']
         detected = bool(detected) and not blocked
@@ -635,8 +713,7 @@ class Game:
                                    'target': {axis: target[axis] for axis in ('x', 'y')} if detected else None,
                                    'source': 'mock'}
         await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
-        if before != self.webcams:
-            await self.broadcast(self.interactions_msg())
+        await self.broadcast(self.interactions_msg())
 
     def hold_boo_hud(self, seconds: float) -> None:
         """mock HUD 미리보기용: 잠시 동안 부우 상태·게이지를 자동으로 덮어쓰지 않는다."""

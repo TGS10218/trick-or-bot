@@ -135,20 +135,19 @@ def wobs(source='webcam1', x=1.0, y=2.0, detected=True, map_valid=True, age_ns=1
 
 
 def bnode(**kw):
-    ns = dict(_webcam_on=True, _webcam_sources=['webcam1', 'webcam2'], _webcam_obs={}, _frame='map', _obs_timeout=0.5,
+    ns = dict(_webcam_on=True, _webcam_sources=['webcam1', 'webcam2'], _webcam={}, _frame='map', _obs_timeout=0.5,
               _min_conf=0.0, _cloak_active=False, _cloak_blocks_webcams=False, _observations_after_cloak=None,
               _round_start=rclpy.time.Time(nanoseconds=0, clock_type=ClockType.ROS_TIME), _direct_seen_at=None, _webcam_dropped=0,
-              _seen_is_direct=False, get_clock=clock(NOW),
-              _webcam_ignored=set(), _level=3, get_logger=lambda: SimpleNamespace(info=lambda text: None))  # 허용하지 않은 출처를 알릴 때 쓴다
+              _seen_is_direct=False, get_clock=clock(NOW))
     ns.update(kw)
     n = SimpleNamespace(**ns)
-    for name in ('_webcam_point', '_seen_point', '_on_webcam_obs', '_age_s', '_low_confidence', '_cloak_blocks_source'):
+    for name in ('_webcam_point', '_seen_point', '_on_webcam', '_age_s', '_low_confidence', '_cloak_blocks_source'):
         setattr(n, name, getattr(BooControllerNode, name).__get__(n))
     return n
 
 
 def feed(n, msg):
-    n._on_webcam_obs(msg)
+    n._on_webcam(msg)
 
 
 def test_웹캠만_유효하면_웹캠_좌표로_의심한다():
@@ -167,7 +166,7 @@ def test_Boo_카메라가_보는_동안_도착한_웹캠_메시지는_저장하�
     n = bnode(_direct_point=lambda: (9.0, 9.0))
     n._seen_point()                      # Boo 카메라 관측이 유효했던 시각이 기록된다
     feed(n, wobs())
-    assert n._webcam_obs == {} and n._webcam_dropped == 1
+    assert n._webcam == {} and n._webcam_dropped == 1
 
 
 def test_허용하지_않은_출처나_낡은_관측_감지_안_됨은_무시():

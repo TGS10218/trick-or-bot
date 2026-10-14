@@ -35,6 +35,8 @@ Nav2가 길찾기와 주행을 하고, 이 패키지는 어디로 갈지 판단�
   모래시계로 멈추면 돌진도 멈췄다가 이어서 간다. 예고음은 `robot_sound_node`가 맡는다.
 - 웹캠 관측(`/tob/target/webcam_observation`, source `webcam1`·`webcam2`)도 구독한다. Boo 카메라 관측이 유효하면 그것을 쓰고(웹캠 메시지는 버린다), 없을 때만 웹캠 좌표로
   의심·추격·수색을 한다. 웹캠은 거리를 주지 않으므로 잡힘 감시에는 쓰지 않는다.
+  받을 웹캠은 레벨마다 `control.yaml`의 `levelN.webcam_sources`로 정한다(Lv2 `webcam2`, Lv3~5 `webcam1`·`webcam2`, 항목이 없는 Lv1은 없음).
+  전역 `webcam_sources`가 상한이고, 레벨 목록에 없는 웹캠 메시지는 저장하지 않는다. 실물에서는 레벨에 맞는 웹캠 노드만 실행해 함께 맞춘다.
 
 ## 환경과 빌드
 
