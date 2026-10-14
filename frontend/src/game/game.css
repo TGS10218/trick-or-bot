@@ -8,110 +8,106 @@
 /* 3D 쿼터뷰 화면 (Three.js canvas). 기존 1인칭 영상 .pr-video와 같은 자리를 채운다 */
 .pr-quarter { position: absolute; inset: 0; width: 100%; height: 100%; display: block; outline: none; }
 
-/* 상단 중앙: 남은 시간 + 사탕 */
-.pr-top { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 18px;
-          padding: 6px 18px; border-radius: 14px; background: rgba(10, 6, 20, .55); backdrop-filter: blur(4px); }
-.pr-timer { font: 700 2.2rem/1 ui-monospace, monospace; letter-spacing: .04em; color: #fff; min-width: 4.2ch; text-align: center; }
-.pr-timer.warn { color: #ff5a4a; animation: pr-blink 1s steps(2) infinite; }
-@keyframes pr-blink { 50% { opacity: .45; } }
-.pr-candies { display: flex; align-items: center; gap: 4px; }
-.pr-candies canvas { width: 44px; height: 44px; margin: -5px -4px; opacity: .25; filter: grayscale(1);
-                     transition: opacity .3s, filter .3s, transform .3s; }
-.pr-candies canvas.on { opacity: 1; filter: none; transform: scale(1.12); }
-.pr-candy-n { font: 700 1.2rem/1 ui-monospace, monospace; margin-left: 4px; }
-/* 트릿존(집) 표시: 아이콘 오른쪽에 다녀온 수/전체 수. 다녀온 집은 노랗게 켜진다 */
-.pr-treats { display: flex; align-items: center; gap: 4px; }
-.pr-treats svg { width: 30px; height: 30px; flex: none; color: #8d8499; opacity: .5;
-                 transition: color .3s, opacity .3s, filter .3s, transform .3s; }
-.pr-treats svg.on { color: #ffd24a; opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 200, 60, .7)); transform: scale(1.12); }
+/* 상단 시간·수집 HUD는 topHud.css에서 관리한다. */
 
 /* 탈출문 안내 */
-.pr-gatehint { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); text-align: center; padding: 6px 14px;
+.pr-gatehint { width: 100%; text-align: center; padding: 6px 14px;
                border-radius: 10px; background: rgba(40, 10, 70, .7); color: #f3e8ff; font-weight: 600; white-space: nowrap; }
 .pr-gatebar { margin-top: 5px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
 .pr-gatebar i { display: block; height: 100%; background: linear-gradient(90deg, #a855f7, #ffb347); transition: width .1s linear; }
 
 /* 우측 상단: 미니맵 */
-.pr-minimap { position: absolute; top: 14px; right: 14px; width: 260px; border: 1px solid rgba(255,255,255,.18);
-              border-radius: 8px; background: rgba(10, 6, 20, .7); }
+.pr-minimap { position: absolute; top: 14px; right: 14px; width: 260px; border: 2px solid #70517e; border-radius: 18px;
+              background: #22132b; box-shadow: 0 5px 10px #09030bb3; }
 
-/* ---- 왼쪽 하단 상태 바 (데바데 생존자 상태 칸 느낌) ---- */
-.pr-bottom-left { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: stretch; gap: 10px; }
-.pr-status-bar { display: flex; align-items: center; gap: 12px;
-                 padding: 10px 22px 10px 10px; background: linear-gradient(100deg, rgba(14,8,22,.88), rgba(30,14,34,.72));
-                 clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); border-left: 3px solid #ff7a00; }
-.pr-portrait { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #1c1024;
-               box-shadow: 0 0 0 3px var(--ring), 0 0 16px var(--ring); transition: box-shadow .3s; }
-.pr-portrait svg { width: 50px; height: 50px; }
-.pr-portrait.ring-ok { --ring: #4ade80; }
-.pr-portrait.ring-hurt { --ring: #fbbf24; }
-.pr-portrait.ring-low { --ring: #ef4444; animation: pr-ring-pulse 1s ease-in-out infinite; }
-.pr-portrait.ring-chase { --ring: #ff2d2d; animation: pr-ring-pulse .5s ease-in-out infinite; }
-@keyframes pr-ring-pulse { 50% { box-shadow: 0 0 0 5px var(--ring), 0 0 26px var(--ring); } }
-.pr-status-right { display: flex; flex-direction: column; gap: 7px; }
-.pr-hearts { display: flex; gap: 5px; }
-.pr-heart svg { width: 26px; height: 24px; display: block; filter: drop-shadow(0 0 4px rgba(255,60,80,.6)); }
-.pr-heart.empty svg { filter: none; opacity: .7; }
+/* ---- 왼쪽 하단 상태 바: 큰 초상이 판 왼쪽 밖으로 튀어나온 캐릭터 카드 + 하트 (상단 바와 같은 자두색 판) ---- */
+.pr-bottom-left { position: absolute; left: 22px; bottom: 26px; display: flex; align-items: flex-end; gap: 12px; }
+.pr-status-bar { position: relative; display: flex; align-items: center; min-height: 64px; margin-left: 18px; padding: 12px 20px 12px 104px;
+                 border: 2px solid #70517e; border-radius: 20px; background: linear-gradient(180deg, #341f40f2, #22132bf2);
+                 box-shadow: 0 5px 10px #09030bb3, inset 0 1px #bca3c526; }
+/* 초상 테두리 색 = 상태: 평소 금빛 → 하트가 줄면 주황 → 마지막 하트 빨강, 추적 중은 부우 보라 */
+.pr-portrait { position: absolute; left: -20px; bottom: -8px; width: 118px; height: 118px; border-radius: 50%; overflow: hidden;
+               display: grid; place-items: center; background: #2a1836; box-shadow: 0 0 0 4px var(--ring), 0 0 14px var(--ring); transition: box-shadow .3s; }
+.pr-portrait img { width: 92%; height: auto; margin-top: 12%; user-select: none; pointer-events: none; }
+.pr-portrait.ring-ok { --ring: #e6b04a; }
+.pr-portrait.ring-hurt { --ring: #f08a3c; }
+.pr-portrait.ring-low { --ring: #f0505a; animation: pr-ring-pulse 1s ease-in-out infinite; }
+.pr-portrait.ring-chase { --ring: #c56bff; animation: pr-ring-pulse .5s ease-in-out infinite; }
+@keyframes pr-ring-pulse { 50% { box-shadow: 0 0 0 6px var(--ring), 0 0 26px var(--ring); } }
+.pr-hearts { display: flex; gap: 8px; }
+.pr-heart svg { width: 44px; height: 41px; display: block; filter: drop-shadow(0 2px 2px #0008); }
 .pr-heart.lost { animation: pr-heart-lost .9s ease-out; }
 @keyframes pr-heart-lost { 0% { transform: scale(1.6); filter: brightness(3); } 30% { transform: scale(.7) rotate(-12deg); } 100% { transform: none; } }
-.pr-status-icons { display: flex; gap: 6px; }
-.pr-tile { width: 58px; height: 46px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-           border: 1px solid #3d2b47; background: rgba(0,0,0,.45); color: #5d4b66; border-radius: 6px;
-           transform: skewX(-8deg); transition: color .25s, border-color .25s, box-shadow .25s; }
-.pr-tile > * { transform: skewX(8deg); }
-.pr-tile svg { width: 22px; height: 22px; }
-.pr-tile small { font-size: 10px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
-.pr-tile.chase.on { color: #fff; border-color: #ff2d2d; background: rgba(120,0,10,.6); box-shadow: 0 0 14px #ff2d2d; animation: pr-tile-flash .5s steps(2) infinite; }
-.pr-tile.chase.warn { color: #fbbf24; border-color: #b7791f; }
-@keyframes pr-tile-flash { 50% { background: rgba(200,0,20,.75); } }
-.pr-tile.beat.on { color: #ff4d6d; border-color: #9f1239; box-shadow: 0 0 10px rgba(255,77,109,.5); }
-.pr-tile.beat.on svg { animation: pr-heartbeat var(--beat) ease-in-out infinite; }
-@keyframes pr-heartbeat { 0%, 40%, 100% { transform: scale(1); } 10% { transform: scale(var(--beat-scale)); } 25% { transform: scale(calc(var(--beat-scale) * .96)); } }
-.pr-tile.cctv { color: #6b5b75; }
-.pr-tile.cctv.on { color: #ffe066; border-color: #ff4d4d; background: rgba(90,0,0,.55); box-shadow: 0 0 16px #ff4d4d; }
-.pr-tile.cctv.on svg { animation: pr-eye .8s ease-in-out infinite; }
-@keyframes pr-eye { 50% { transform: scale(1.18); filter: drop-shadow(0 0 6px #ff4d4d); } }
+/* 두근두근: 부우가 가까우면 초상 테두리가 박동 빠르기에 맞춰 뛴다 */
+.pr-portrait.beat { animation: pr-heartbeat var(--beat) ease-in-out infinite; }
+@keyframes pr-heartbeat { 0%, 40%, 100% { transform: scale(1); } 10% { transform: scale(var(--beat-scale)); } 25% { transform: scale(calc(var(--beat-scale) * .97)); } }
+/* CCTV에 들킨 동안만 상단 바 아래 가운데에 뜨는 금빛 쌍안경 (탈출문 안내가 있으면 그 아래로) */
+.pr-cctv-alert { width: 100%; flex-shrink: 0; margin: 8px 0 28px; display: flex; flex-direction: column; align-items: center;
+                 pointer-events: none; animation: pr-cctv-pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+.pr-cctv-alert svg { width: 220px; height: 150px; filter: drop-shadow(0 0 18px rgba(255, 60, 90, .95)) drop-shadow(0 0 4px #fff); }
+.pr-cctv-alert small { margin-top: 2px; border-radius: 999px; padding: 6px 22px; background: #d8263f; border: 2px solid rgba(255, 255, 255, .25);
+                       color: #fff; font-size: 24px; font-weight: 800; white-space: nowrap; box-shadow: 0 2px 8px rgba(0, 0, 0, .5); }
+@keyframes pr-cctv-pop { from { transform: scale(.3); opacity: 0; } }
+/* 들킨 동안 화면 가장자리가 붉게 (가운데는 그대로) */
+.pr-cctv-edge { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, transparent 55%, rgba(255, 40, 70, .55) 100%);
+                animation: pr-cctv-edge .4s ease-out; }
+@keyframes pr-cctv-edge { from { opacity: 0; } }
+/* 렌즈 번쩍: 2초마다 빨갛게 두 번 */
+.pr-lens-flash { opacity: 0; animation: pr-lens-flash 2s ease-out infinite; }
+@keyframes pr-lens-flash { 0%, 40%, 100% { opacity: 0; } 8%, 28% { opacity: 1; } 18% { opacity: 0; } }
 /* 먹어 둔 아이템 칸 두 개 (상태 바 오른쪽, 왼쪽부터 모래시계 1 키 → 투명망토 2 키): 가지고 있으면 금빛(키로 사용), 효과가 도는 동안은 하늘색과 남은 초 */
-.pr-item-slot { position: relative; min-width: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-                padding: 5px 10px 6px; border: 1px solid #3d2b47; border-radius: 8px; background: rgba(14,8,22,.82); }
-.pr-item-img { height: 60px; width: auto; user-select: none; pointer-events: none; }
-.pr-item-fallback { font-size: 36px; line-height: 60px; }
-.pr-item-slot small { font-size: 11px; font-weight: 700; white-space: nowrap; }
-.pr-item-slot.ready { color: #ffe08a; border-color: #d4a017; background: rgba(70,48,0,.72); box-shadow: 0 0 12px rgba(255,204,77,.55); animation: pr-item-pulse 1.4s ease-in-out infinite; }
+.pr-item-slot { position: relative; min-width: 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+                padding: 8px 10px 10px; border: 2px solid #70517e; border-radius: 16px; background: linear-gradient(180deg, #341f40f2, #22132bf2);
+                box-shadow: 0 5px 10px #09030bb3; color: #f4e3fc; }
+.pr-item-img { height: 66px; width: auto; user-select: none; pointer-events: none; transition: filter .4s ease-out; }
+.pr-item-fallback { font-size: 40px; line-height: 66px; }
+.pr-item-slot small { font-size: 14px; font-weight: 800; white-space: nowrap; }
+.pr-item-slot.ready { color: #ffe08a; border-color: #d4a017; background: rgba(70,48,0,.72); box-shadow: 0 0 12px rgba(255,204,77,.55);
+                      animation: pr-item-get .6s ease-out, pr-item-pulse 1.4s .6s ease-in-out infinite; }
+/* 먹는 순간: 칸이 톡 튀고, 까만 실루엣이 색으로 바뀐다 (그림 색은 아래 transition) */
+@keyframes pr-item-get { 0% { transform: scale(.7); box-shadow: 0 0 0 rgba(255,230,150,0); } 40% { transform: scale(1.18); box-shadow: 0 0 34px rgba(255,230,150,1); }
+                         70% { transform: scale(.96); } 100% { transform: scale(1); } }
 .pr-item-slot.active { color: #bcefff; border-color: #82dfff; background: rgba(11,49,75,.78); box-shadow: 0 0 12px rgba(130,223,255,.55); }
 .pr-item-slot.active small { font-size: 13px; }
 @keyframes pr-item-pulse { 50% { box-shadow: 0 0 20px rgba(255,204,77,.9); } }
-.pr-item-key { position: absolute; top: 4px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 3px; background: #ffe08a; color: #3a2a06;
-               font: 800 11px/15px ui-monospace, monospace; text-align: center; }
+.pr-item-key { position: absolute; top: 6px; right: 6px; min-width: 20px; padding: 0 4px; border-radius: 6px; background: linear-gradient(#ffe2a0, #d18b35);
+               color: #3a2206; font: 900 13px/20px 'NanumSquareRound', 'Noto Sans KR', sans-serif; text-align: center; }
 .pr-item-count { position: absolute; bottom: 3px; right: 6px; font-size: 11px; color: #fff; }
 /* 투명망토 칸 (모래시계 칸 오른쪽, 2 키): 금빛·하늘색인 모래시계와 구별되게 연보라 */
-.pr-item-slot.cloak.ready { color: #e2e8ff; border-color: #a9a4ff; background: rgba(36,34,84,.74); box-shadow: 0 0 12px rgba(169,164,255,.55); animation-name: pr-item-pulse-cloak; }
+.pr-item-slot.cloak.ready { color: #e2e8ff; border-color: #a9a4ff; background: rgba(36,34,84,.74); box-shadow: 0 0 12px rgba(169,164,255,.55); animation-name: pr-item-get, pr-item-pulse-cloak; }
 .pr-item-slot.cloak.active { color: #f0f0ff; border-color: #c9cfff; background: rgba(36,42,72,.82); box-shadow: 0 0 12px rgba(201,207,255,.6); }
 .pr-item-slot.cloak .pr-item-key { background: #cfd3ff; color: #1f2150; }
 @keyframes pr-item-pulse-cloak { 50% { box-shadow: 0 0 20px rgba(169,164,255,.9); } }
-/* 빈 칸 (아직 못 먹음): 두 칸은 늘 같은 자리에 있고, 먹으면 그 칸이 밝아진다 */
-.pr-item-slot.empty { color: #6d5a76; background: rgba(14,8,22,.6); }
-.pr-item-slot.empty .pr-item-img { opacity: .22; filter: grayscale(1); }
-.pr-item-slot.empty .pr-item-fallback { opacity: .3; filter: grayscale(1); }
-.pr-item-slot.empty .pr-item-key { background: #3d2b47; color: #8a748f; }
+/* 아직 못 먹은 칸: 까만 실루엣 + ? (모양으로 무엇을 찾을지 알려 준다). 번호 키는 먹은 뒤에만 보인다 */
+.pr-item-slot.empty { color: #b9a3c7; background: #1a0f22e6; border-style: dashed; border-color: #8a6a98; }
+.pr-item-slot.empty .pr-item-img { filter: brightness(0) drop-shadow(0 0 1px #c9a8dc) drop-shadow(0 0 1px #c9a8dc); }
+.pr-item-slot.empty .pr-item-fallback { filter: brightness(0); }
+.pr-item-slot.empty::after { content: '?'; position: absolute; top: 30%; left: 50%; transform: translate(-50%, -50%);
+                             font: 900 30px 'NanumSquareRound', 'Noto Sans KR', sans-serif; color: #e8d3f5; text-shadow: 0 2px 4px #000; }
+.pr-item-slot.empty .pr-item-key { display: none; }
 
-/* ---- 중앙 하단 의심 게이지 (0이면 숨김) ---- */
-.pr-gauge { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(14px); display: flex; align-items: center; gap: 10px;
-            opacity: 0; pointer-events: none; transition: opacity .4s, transform .4s; --c1: #ffe066; --c2: #ffb020; }
-.pr-gauge.show { opacity: 1; transform: translateX(-50%); }
-.pr-gauge.mid { --c1: #ffb020; --c2: #ff7a00; }
-.pr-gauge.high { --c1: #ff7a00; --c2: #ff2d2d; }
-.pr-gauge-icon { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font: 900 1.6rem/1 system-ui;
-                 color: #1a0b14; background: var(--c1); box-shadow: 0 0 calc(8px + 22px * var(--sg)) var(--c2); }
-.pr-gauge.full .pr-gauge-icon { color: #fff; background: #ff2d2d; animation: pr-alert .45s ease-in-out infinite; }
-@keyframes pr-alert { 50% { transform: scale(1.2); } }
-.pr-gauge-body { width: 340px; }
-.pr-gauge-label { font-size: .8rem; font-weight: 700; color: var(--c1); text-shadow: 0 0 6px rgba(0,0,0,.9); margin-bottom: 4px; }
-.pr-gauge-track { position: relative; height: 12px; background: rgba(10,4,14,.8); border: 1px solid rgba(255,255,255,.18);
-                  transform: skewX(-20deg); overflow: hidden; }
-.pr-gauge-fill { position: absolute; inset: 0 auto 0 0; width: calc(var(--sg) * 100%); background: linear-gradient(90deg, var(--c1), var(--c2));
-                 box-shadow: 0 0 12px var(--c2); transition: width .35s ease-out; }
-.pr-gauge-tick { position: absolute; top: 0; bottom: 0; width: 2px; background: rgba(0,0,0,.55); }
+/* ---- 중앙 하단 의심 게이지 (0이면 숨김): 둥근 바가 차오르고 부우 얼굴이 채움 끝을 따라온다 ----
+   의심은 노랑 → 주황, 추적 중은 보라 줄무늬가 흐르며 빛난다
+   가운데에 두되 왼쪽 아래 아이템 칸(오른쪽 끝 약 540px)과 안 겹치게 750px 보다 왼쪽으로는 안 간다 */
+.pr-gauge { position: absolute; left: max(50%, 750px); bottom: 34px; width: 380px; margin-left: -190px; padding-top: 42px;
+            opacity: 0; transform: translateY(14px); pointer-events: none; transition: opacity .4s, transform .4s; --c1: #ffe066; --c2: #ffd23f; }
+.pr-gauge.show { opacity: 1; transform: none; }
+.pr-gauge.mid { --c1: #ffc53d; --c2: #ff9a1f; }
+.pr-gauge.high { --c1: #ffb020; --c2: #ff7a00; }
+.pr-gauge-label { position: absolute; top: 0; left: 50%; transform: translateX(-50%); padding: 3px 14px; border-radius: 10px 10px 0 0;
+                  background: #2b1836; border: 2px solid #70517e; border-bottom: 0; color: var(--c1); font-size: 15px; font-weight: 800; white-space: nowrap; }
+.pr-gauge-track { position: relative; height: 22px; border-radius: 999px; background: #1a0f22; border: 2px solid #70517e; box-shadow: 0 4px 8px #0008; }
+.pr-gauge-fill { position: absolute; top: 2px; bottom: 2px; left: 2px; width: calc(var(--sg) * (100% - 4px)); border-radius: 999px;
+                 background: linear-gradient(90deg, var(--c1), var(--c2)); box-shadow: 0 0 10px var(--c2); transition: width .35s ease-out; }
+.pr-gauge-boo { position: absolute; top: 50%; left: calc(22px + var(--sg) * (100% - 44px)); width: 44px; height: 44px; margin: -22px 0 0 -22px; padding: 3px; box-sizing: border-box;
+                border-radius: 50%; border: 3px solid #fff; background: #2a1836; object-fit: contain; transition: left .35s ease-out; }
+.pr-gauge.chase { --c1: #e9b8ff; }
+.pr-gauge.chase .pr-gauge-track { border-color: #e0a8ff; box-shadow: 0 0 18px #c56bff; animation: pr-gauge-glow .7s ease-in-out infinite; }
+.pr-gauge.chase .pr-gauge-fill { background: repeating-linear-gradient(-45deg, #9b3df0 0 14px, #d38bff 14px 28px); background-size: 39.6px 39.6px;
+                                 box-shadow: 0 0 14px #ff5fd2; animation: pr-gauge-stripes .5s linear infinite; }
+.pr-gauge.chase .pr-gauge-boo { border-color: #e0a8ff; box-shadow: 0 0 14px #c56bff; }
+@keyframes pr-gauge-stripes { to { background-position: 39.6px 0; } }
+@keyframes pr-gauge-glow { 50% { box-shadow: 0 0 30px #ff5fd2; } }
 
 /* ---- 화면 연출 ---- */
 /* 두근두근: 화면 가장자리가 박동에 맞춰 붉게 */
@@ -119,21 +115,43 @@
               background: radial-gradient(ellipse at center, transparent 55%, rgba(200,0,30,.85) 100%);
               animation: pr-fx-beat var(--beat) ease-out infinite; }
 @keyframes pr-fx-beat { 0% { opacity: var(--beat-k); } 18% { opacity: calc(var(--beat-k) * .35); } 30% { opacity: calc(var(--beat-k) * .8); } 100% { opacity: 0; } }
-/* 추적 중: 가장자리가 흐려지고 붉게 (가운데는 또렷하게) */
+/* 추적 중: 가장자리가 흐려지고 부우 보라로 (가운데는 또렷하게. CCTV의 붉은 가장자리와 구별) */
 .pr-fx-chase { position: absolute; inset: 0; pointer-events: none; backdrop-filter: blur(5px) saturate(1.4);
                -webkit-mask-image: radial-gradient(ellipse at center, transparent 38%, #000 78%);
                mask-image: radial-gradient(ellipse at center, transparent 38%, #000 78%);
-               background: rgba(160,0,20,.35); animation: pr-chase 1s ease-in-out infinite; }
-@keyframes pr-chase { 50% { background: rgba(200,0,25,.5); } }
-/* 피격: 번쩍 + BOO!! */
-.pr-fx-hit { position: absolute; inset: 0; pointer-events: none; display: grid; place-items: center;
-             animation: pr-hit-flash 1.3s ease-out forwards; }
-.pr-fx-hit span { font: 900 clamp(4rem, 14vw, 10rem)/1 system-ui; color: #fff; letter-spacing: .04em;
-                  -webkit-text-stroke: 4px #6d28d9; text-shadow: 0 0 30px #a855f7, 0 0 60px #ff2d2d;
-                  animation: pr-boo 1.3s cubic-bezier(.2,1.6,.4,1) forwards; }
-@keyframes pr-hit-flash { 0% { background: rgba(255,255,255,.75); } 12% { background: rgba(200,0,30,.55); } 100% { background: transparent; } }
-@keyframes pr-boo { 0% { transform: scale(.2) rotate(-12deg); opacity: 0; } 25% { transform: scale(1.15) rotate(4deg); opacity: 1; }
-                    70% { transform: scale(1); opacity: 1; } 100% { transform: scale(1.4); opacity: 0; } }
+               background: rgba(110,30,170,.3); animation: pr-chase 1s ease-in-out infinite; }
+@keyframes pr-chase { 50% { background: rgba(140,40,200,.45); } }
+/* 피격: 오른쪽 아래에서 부우가 튀어나오고 왼쪽 위에 "BOO!" 말풍선 (가운데 펌킨은 가리지 않음)
+   아파 보이지 않게 붉은 화면 대신, 가장자리만 부우 보라색으로 빛나고 처음에 옅게 하얗게 번쩍인다 */
+.pr-fx-hit { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.pr-fx-hit::before { content: ''; position: absolute; inset: 0; opacity: 0;
+                     background: radial-gradient(ellipse at center, transparent 55%, rgba(168, 85, 247, .6) 100%);
+                     animation: pr-hit-glow 1.3s ease-out forwards; }
+.pr-fx-hit::after { content: ''; position: absolute; inset: 0; background: #fff; opacity: 0;
+                    animation: pr-hit-pop .25s ease-out; }
+@keyframes pr-hit-glow { 0% { opacity: 0; } 8% { opacity: 1; } 65% { opacity: .7; } 100% { opacity: 0; } }
+@keyframes pr-hit-pop { 0% { opacity: .12; } 100% { opacity: 0; } }
+/* 부우: 화면 밖(오른쪽 아래)에서 비스듬히 튀어나와 살짝 넘쳤다가 자리 잡고, 끝나면 다시 숨는다. 일부는 화면 밖에 걸친다 */
+.pr-hit-boo { position: absolute; right: -9vh; bottom: -14vh; height: 72vh; width: auto;
+              animation: pr-hit-boo 1.3s ease-out forwards; }
+@keyframes pr-hit-boo {
+  0%   { transform: translate(60%, 60%) rotate(-35deg); }
+  18%  { transform: translate(-5%, -5%) rotate(-10deg); }
+  28%  { transform: translate(0, 0) rotate(-16deg); }
+  80%  { transform: translate(0, 0) rotate(-16deg); }
+  100% { transform: translate(60%, 60%) rotate(-30deg); }
+}
+/* 말풍선: 부우보다 조금 늦게, 오른쪽 아래(부우 쪽)에서 커지며 나타난다 */
+.pr-hit-bubble { position: absolute; left: 4vw; top: 12vh; width: 40vw; height: auto; opacity: 0;
+                 transform-origin: 100% 90%; animation: pr-hit-bubble 1.3s ease-out .1s forwards; }
+@keyframes pr-hit-bubble {
+  0%   { transform: scale(0) rotate(-20deg); opacity: 0; }
+  15%  { transform: scale(1.12) rotate(-5deg); opacity: 1; }
+  24%  { transform: scale(1) rotate(-9deg); opacity: 1; }
+  32%  { transform: scale(1.04) rotate(-7deg); opacity: 1; }
+  78%  { transform: scale(1) rotate(-8deg); opacity: 1; }
+  100% { transform: scale(.85) rotate(-8deg); opacity: 0; }
+}
 .pr-shake { animation: pr-shake .5s linear; }
 @keyframes pr-shake { 10%, 50%, 90% { transform: translate(-8px, 4px); } 30%, 70% { transform: translate(8px, -4px); } }
 
@@ -217,11 +235,6 @@
 @keyframes pr-rec { 50% { opacity: .2; } }
 .pr-boocam-empty { position: absolute; inset: 30px 6px 6px; display: grid; place-items: center; color: #c9b6d2; font-size: 13px; }
 
-/* 보기 전환 (쿼터뷰 ↔ 펌킨 카메라) */
-.pr-view { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
-           border: 1px solid rgba(255, 255, 255, .25); background: rgba(10, 6, 20, .6); color: #f1e6f7; font-size: 13px; font-weight: 700; }
-.pr-view:hover { border-color: #ffb36f; }
-.pr-view kbd { font: 700 11px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .15); }
 .pr-cam-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #c9b8d8; font-size: 18px; background: #000; }
 
 /* Server-owned hourglass effect; this label never advances an effect clock. */

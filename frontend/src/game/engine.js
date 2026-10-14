@@ -33,6 +33,15 @@ const ICON_MIN = 6, ICON_MAX = 140;    // 사탕 아이콘 반지름 한계 (can
 const MINI_W = 260;                    // 미니맵 CSS 폭 (px)
 const MINI_R = 1.0;                    // 미니맵에 보이는 반경 (m). 호박을 중심으로 이만큼만 보인다
 const MINI_DIM = 0.65;                 // 반경 밖을 덮는 어둠의 진하기 (0 = 안 어두움, 1 = 완전히 가림)
+// 미니맵 그림: 사탕 · 집은 상단 HUD와 같은 그림 묶음에서 잘라 쓰고, 나는 HUD 초상과 같은 펌킨 얼굴
+//   (브라우저가 아닌 시험 환경에는 Image가 없어서 처음 그릴 때 불러온다)
+const MINI_ICONS = { candy: [40, 178, 560, 292], house: [667, 675, 570, 495], houseDone: [40, 675, 570, 495] };
+let miniIcons = null, miniFace = null;
+function loadMinimapImages() {
+  if (miniIcons) return;
+  miniIcons = new Image(); miniIcons.src = '/assets/ui/top-hud-icons-v1.png';
+  miniFace = new Image(); miniFace.src = '/assets/ui/pumpkin_face_idle.webp';
+}
 
 const wsUrl = (path) => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`;
 
@@ -469,7 +478,7 @@ export class GameEngine {
     const bit = KEY_BITS[e.code];
     if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
-    if (this.error || this.game.s === 'paused') return;
+    if (this.error || this.game.s !== 'run') return;  // 시작 카운트다운·일시정지·종료 때는 움직이지 않는다
     if (!e.repeat) { this.keyMask |= bit; this.setMask(this.keyMask | this.padMask); }
   }
   // 1번(모래시계)·2번(투명망토) 키: 먹어 둔 아이템 사용 요청. 그 종류를 가졌고 같은 효과가 도는 중이 아닐 때만 보내며,
@@ -499,7 +508,7 @@ export class GameEngine {
       this.emit();
     }
     let bits = 0;
-    if (pad && !this.spectator && !this.error && this.game.s !== 'paused' && !document.hidden) {
+    if (pad && !this.spectator && !this.error && this.game.s === 'run' && !document.hidden) {
       const [x = 0, y = 0] = pad.axes;
       const on = (i) => !!pad.buttons[i]?.pressed;
       if (y < -PAD_DEADZONE || on(PAD_UP)) bits |= KEY_BITS.KeyW;
@@ -710,7 +719,8 @@ export class GameEngine {
     this.emit();
   }
 
-  // ---- 미니맵: 지도 전체를 보여주되, 펌킨 주변(반경 MINI_R)만 밝고 나머지는 어둡게 덮는다 ----
+  // ---- 미니맵: 지도 전체를 보여주되, 펌킨 주변(반경 MINI_R)만 밝고 나머지는 부드럽게 어둡게 덮는다 ----
+  // 벽은 두껍고 매끈한 선으로, 사탕 · 집은 상단 HUD와 같은 그림, 탈출문은 잠김(자물쇠) / 열림(금빛), 나는 펌킨 얼굴 + 방향
   buildMinimapBase() {
     const m = this.session.map, dpr = devicePixelRatio || 1, c = this.minimap;
     c.style.height = `${Math.round(MINI_W * m.h / m.w)}px`;
@@ -718,32 +728,52 @@ export class GameEngine {
     const base = document.createElement('canvas');
     base.width = c.width; base.height = c.height;
     const g = base.getContext('2d'), k = c.width / m.w;
-    g.fillStyle = '#1a1526'; g.fillRect(0, 0, c.width, c.height);
-    g.fillStyle = '#c9b8ff';
-    for (let r = 0; r < m.h; r++) {
-      for (let col = 0; col < m.w; col++) if (this.occ[r * m.w + col]) g.fillRect(col * k, r * k, Math.ceil(k), Math.ceil(k));
-    }
+    const floor = g.createLinearGradient(0, 0, 0, c.height);
+    floor.addColorStop(0, '#2b1836'); floor.addColorStop(1, '#1d1026');
+    g.fillStyle = floor; g.fillRect(0, 0, c.width, c.height);
+    // 벽: 칸마다 둥근 점을 크게 찍어 이어지게 한다. 바깥 빛 → 몸통 → 밝은 윗면 순서로 세 번
+    const wall = (radius, color, blur) => {
+      g.fillStyle = color; g.shadowColor = color; g.shadowBlur = blur;
+      g.beginPath();
+      for (let r = 0; r < m.h; r++) {
+        for (let col = 0; col < m.w; col++) {
+          if (!this.occ[r * m.w + col]) continue;
+          const u = (col + 0.5) * k, v = (r + 0.5) * k;
+          g.moveTo(u + radius, v); g.arc(u, v, radius, 0, Math.PI * 2);
+        }
+      }
+      g.fill();
+      g.shadowBlur = 0;
+    };
+    wall(Math.max(k * 2.2, 4 * dpr), '#6c4d86', 10 * dpr);
+    wall(Math.max(k * 1.5, 3 * dpr), '#a98bd0', 0);
+    wall(Math.max(k * 0.7, 1.4 * dpr), '#e4d3fb', 0);
     this.miniBase = base;
   }
 
   drawMinimap() {
     if (!this.session || !this.miniBase) return;
+    loadMinimapImages();
     const c = this.minimap, g = c.getContext('2d'), m = this.session.map, dpr = devicePixelRatio || 1;
     const k = c.width / m.w, ppm = k / m.res;           // 미니맵에서 1m = ppm px
     const toC = (x, y) => [(x - m.ox) / m.res * k, c.height - (y - m.oy) / m.res * k];
+    const icon = (bounds, u, v, w) => {                 // 상단 HUD 그림 묶음(MINI_ICONS)에서 하나를 가운데 맞춰 그린다
+      const h = w * bounds[3] / bounds[2];
+      if (miniIcons.complete) g.drawImage(miniIcons, ...bounds, u - w / 2, v - h / 2, w, h);
+    };
 
     // 1) 지도 전체와 모든 물체를 평소처럼 그린다
     g.drawImage(this.miniBase, 0, 0);
     for (const cd of this.session.candies) {           // 남은 사탕
       if (this.collected.has(cd.id)) continue;
       const [u, v] = toC(cd.x, cd.y);
-      g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
+      icon(MINI_ICONS.candy, u, v, 30 * dpr);
     }
     const collectedItems = new Set((this.interactions?.items ?? []).filter(item => item.collected).map(item => item.id));
     for (const item of this.session.items ?? []) {
       if (!item.enabled || collectedItems.has(item.id) || !['hourglass', 'cloak'].includes(item.kind)) continue;
       const [u, v] = toC(item.position.x, item.position.y);
-      g.save(); g.translate(u, v); g.scale(dpr, dpr);
+      g.save(); g.translate(u, v); g.scale(1.3 * dpr, 1.3 * dpr);
       g.fillStyle = '#172035'; g.strokeStyle = item.kind === 'cloak' ? '#b8eaff' : '#ffdb85'; g.lineWidth = 1.8;
       g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill();
       g.beginPath();
@@ -756,28 +786,25 @@ export class GameEngine {
       }
       g.stroke(); g.restore();
     }
-    for (const z of this.session.treatZones ?? []) {   // 트릿존: 반경 원 + 집. 다녀온 집은 노랗게 켜진다
-      const done = this.treatDone.has(z.id), [u, v] = toC(z.x, z.y), w = 18 * dpr;
-      g.fillStyle = done ? 'rgba(255, 210, 74, .22)' : 'rgba(255, 210, 74, .08)';
-      g.strokeStyle = done ? '#ffd24a' : 'rgba(255, 210, 74, .55)'; g.lineWidth = 1.5 * dpr;
-      g.beginPath(); g.arc(u, v, z.r * ppm, 0, 7); g.fill(); g.stroke();
-      g.save(); g.translate(u - w / 2, v - w / 2); g.scale(w / 24, w / 24);   // 집 모양은 HUD의 HouseIcon과 같은 24x24 도면
-      g.lineCap = g.lineJoin = 'round'; g.lineWidth = 2.2;
-      g.strokeStyle = g.fillStyle = done ? '#ffd24a' : '#9a8f78';
-      g.beginPath(); g.moveTo(3, 11.5); g.lineTo(12, 4); g.lineTo(21, 11.5); g.stroke();
-      g.fillRect(5.5, 10, 13, 9.5);
-      g.fillStyle = '#2a1a10'; g.fillRect(10, 13.5, 4, 6);
-      g.restore();
+    for (const z of this.session.treatZones ?? []) {   // 트릿존: 상단 HUD와 같은 집 그림. 다녀온 집은 불이 켜진 그림
+      const [u, v] = toC(z.x, z.y);
+      icon(this.treatDone.has(z.id) ? MINI_ICONS.houseDone : MINI_ICONS.house, u, v, 26 * dpr);
     }
-    { // 실제 탈출 판정 중심·반경. 색상은 서버의 gt.op로 결정한다.
-      const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR * ppm;
-      g.strokeStyle = this.gate.op != null ? '#69ef9d' : '#ff5b70'; g.lineWidth = 1.5 * dpr;
-      g.beginPath(); g.arc(u, v, r, 0, 7); g.stroke(); g.setLineDash([]);
-    }
-    {                                                  // 탈출문: 잠김 / 열림
-      const [u, v] = toC(this.session.gate.x, this.session.gate.y), w = 20 * dpr, h = w * GH / GW;
-      g.save(); g.translate(u - w / 2, v - h / 2); g.scale(w / GW, h / GH);
-      renderGate(g, gateOpenness(this.gateOpenAt), performance.now() / 1000, this.session.candies.map((cd) => cd.id), this.collected);
+    {                                                  // 탈출문: 잠김 = 회색 문 + 자물쇠, 열림 = 금빛 문 (서버의 gt.op)
+      const [u, v] = toC(this.session.gate.x, this.session.gate.y), open = this.gate.op != null;
+      g.save(); g.translate(u - 12 * dpr, v - 12 * dpr); g.scale(24 / 30 * dpr, 24 / 30 * dpr);
+      if (open) { g.shadowColor = '#ffb02a'; g.shadowBlur = 10; }
+      g.fillStyle = open ? '#ffd24a' : '#5c4f68'; g.strokeStyle = open ? '#fff3c4' : '#a796b4'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(6, 28); g.lineTo(6, 9); g.arc(15, 9, 9, Math.PI, 0); g.lineTo(24, 28); g.closePath(); g.fill(); g.stroke();
+      g.shadowBlur = 0;
+      if (open) {
+        g.fillStyle = '#fff6d8';
+        g.beginPath(); g.moveTo(10, 28); g.lineTo(10, 11); g.arc(15, 11, 5, Math.PI, 0); g.lineTo(20, 28); g.closePath(); g.fill();
+      } else {
+        g.fillStyle = g.strokeStyle = '#d9cde3';
+        g.fillRect(10, 15, 10, 8);
+        g.beginPath(); g.arc(15, 14, 3, Math.PI, 0); g.stroke();
+      }
       g.restore();
     }
     if (this.boo) {                                    // 부우: 하얀 유령 (항상 그림, 반경 밖이면 아래 어둠에 덮임)
@@ -790,31 +817,35 @@ export class GameEngine {
       g.beginPath(); g.arc(u - r * 0.35, v - r * 0.2, r * 0.18, 0, 7); g.arc(u + r * 0.35, v - r * 0.2, r * 0.18, 0, 7); g.fill();
     }
 
-    // 2) 전체를 어둡게 덮되, 펌킨 주변 원만 구멍을 뚫어 밝게 남긴다
-    g.save();
-    g.fillStyle = `rgba(5, 2, 12, ${MINI_DIM})`;
-    g.beginPath();
-    g.rect(0, 0, c.width, c.height);
+    // 2) 전체를 어둡게 덮되, 펌킨 주변은 손전등처럼 밝게 (가장자리는 부드럽게)
     if (this.pose) {
       const [u, v] = toC(this.pose[0], this.pose[1]), R = MINI_R * ppm;
-      g.moveTo(u + R, v);
-      g.arc(u, v, R, 0, Math.PI * 2);
+      const fog = g.createRadialGradient(u, v, R * 0.75, u, v, R * 1.35);
+      fog.addColorStop(0, 'rgba(8, 3, 14, 0)'); fog.addColorStop(1, `rgba(8, 3, 14, ${MINI_DIM})`);
+      g.fillStyle = fog;
+    } else {
+      g.fillStyle = `rgba(8, 3, 14, ${MINI_DIM})`;
     }
-    g.fill('evenodd');                                 // 사각형 안의 원 부분은 칠하지 않음 (구멍)
-    if (this.pose) {                                   // 밝은 영역 테두리
-      const [u, v] = toC(this.pose[0], this.pose[1]);
-      g.strokeStyle = 'rgba(255, 200, 120, .45)'; g.lineWidth = 1 * dpr;
-      g.beginPath(); g.arc(u, v, MINI_R * ppm, 0, Math.PI * 2); g.stroke();
-    }
-    g.restore();
+    g.fillRect(0, 0, c.width, c.height);
 
-    // 3) 나(펌킨): 어둠 위에 그려서 항상 밝게. 주황 원 + 바라보는 방향
+    // 3) 나(펌킨): 어둠 위에 그려서 항상 밝게. 펌킨 얼굴 + 금빛 테두리 + 바라보는 방향 화살표
     if (this.pose) {
-      const [u, v] = toC(this.pose[0], this.pose[1]), yaw = this.pose[2], r = 6 * dpr;
-      g.strokeStyle = '#ffb347'; g.lineWidth = 2 * dpr;
-      g.beginPath(); g.moveTo(u, v); g.lineTo(u + 2.3 * r * Math.cos(yaw), v - 2.3 * r * Math.sin(yaw)); g.stroke();
-      g.fillStyle = '#ff7a00'; g.beginPath(); g.arc(u, v, r, 0, 7); g.fill();
-      g.strokeStyle = '#fff'; g.lineWidth = 1.5 * dpr; g.stroke();
+      const [u, v] = toC(this.pose[0], this.pose[1]), yaw = this.pose[2], r = 15 * dpr;
+      g.save(); g.translate(u, v);
+      g.rotate(-yaw);                                  // 지도 위쪽이 +y라 화면 각도는 -yaw
+      g.fillStyle = '#ffe2a0';
+      g.beginPath(); g.moveTo(r + 10 * dpr, 0); g.lineTo(r + 1 * dpr, -7 * dpr); g.lineTo(r + 1 * dpr, 7 * dpr); g.closePath(); g.fill();
+      g.rotate(yaw);
+      g.fillStyle = '#2a1836'; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill();
+      if (miniFace.complete && miniFace.naturalWidth) {
+        g.save(); g.beginPath(); g.arc(0, 0, r - 1.5 * dpr, 0, Math.PI * 2); g.clip();
+        const w = 2 * r, h = w * miniFace.naturalHeight / miniFace.naturalWidth;
+        g.drawImage(miniFace, -r, -r + 0.2 * r, w, h);
+        g.restore();
+      }
+      g.strokeStyle = '#e6b04a'; g.lineWidth = 3 * dpr;
+      g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke();
+      g.restore();
     }
   }
 

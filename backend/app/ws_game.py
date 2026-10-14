@@ -95,8 +95,8 @@ async def ws_game(ws: WebSocket):
                     teleop.halt("다른 탭이 조작권을 가져감")
                     await _notify(prev, '{"t":"busy"}')
                 await ws.send_text('{"t":"own"}')
-            if t == "k" and game.state in ("clear", "over", "paused"):
-                t = "k-ignored"  # 일시정지 중이거나 회차가 끝나면 로봇을 움직이지 않는다
+            if t == "k" and game.state != "run":
+                t = "k-ignored"  # 시작 카운트다운·일시정지·회차 종료 때는 로봇을 움직이지 않는다
             if ws is teleop.owner:
                 if t == "k":
                     teleop.on_keys(int(msg.get("b", 0)) & 0xF)

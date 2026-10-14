@@ -24,7 +24,7 @@ const CANDY_URL = '/assets/models/plush_candy.glb';
 
 // themeLevel/cameraMode only override visuals in the isolated art preview.
 // Live positions, collection and exit readiness come from the existing engine.
-export default function QuarterView({ session, pose, boo, booState = null, booRound, pumpkinAnimation: pumpkinInput, pumpkinGame, collected, gate, artZonePreview, debugZones = false, cameraFocus, themeLevel, cameraMode = 'follow', frozen = false, interpolateMotion = true }) {
+export default function QuarterView({ session, pose, boo, booState = null, booRound, pumpkinAnimation: pumpkinInput, pumpkinGame, collected, gate, artZonePreview, debugZones = false, cameraFocus, themeLevel, cameraMode = 'follow', frozen = false, interpolateMotion = true, onPumpkinClip }) {
   const canvasRef = useRef(null);
   const modelsRef = useRef(null);
   const frozenRef = useRef(frozen);
@@ -32,6 +32,9 @@ export default function QuarterView({ session, pose, boo, booState = null, booRo
   const wasFrozenRef = useRef(frozen);
   const cameraFocusRef = useRef(cameraFocus);
   cameraFocusRef.current = cameraFocus;
+  // 펌킨 애니메이션 이름이 바뀌면 알린다 (HUD 초상이 같은 표정을 보여 준다)
+  const onPumpkinClipRef = useRef(onPumpkinClip);
+  onPumpkinClipRef.current = onPumpkinClip;
   if (wasFrozenRef.current !== frozen) { dirtyRef.current = true; wasFrozenRef.current = frozen; }
   frozenRef.current = frozen;
 
@@ -205,7 +208,9 @@ export default function QuarterView({ session, pose, boo, booState = null, booRo
       }
       exterior.update(camera);
       pumpkinAnimation.update(frozenRef.current ? 0 : dt, now);
-      canvas.dataset.pumpkinClip = pumpkinAnimation.animation?.currentClip ?? 'loading';
+      const pumpkinClip = pumpkinAnimation.animation?.currentClip ?? 'loading';
+      if (canvas.dataset.pumpkinClip !== pumpkinClip) onPumpkinClipRef.current?.(pumpkinClip);
+      canvas.dataset.pumpkinClip = pumpkinClip;
       booAnimation.update(frozenRef.current || ice.visible ? 0 : dt, camera);
       canvas.dataset.booClip = booAnimation.animation?.clipName ?? 'loading';
       renderer.render(scene, camera);
