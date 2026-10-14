@@ -521,19 +521,34 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
   const [saveError, setSaveError] = useState(null);
   const game = snap?.game ?? { s: 'ready' };
   const session = snap?.session;
-    // 연결되면 3 → 2 → 1 → 시작
+  // 시작 버튼(또는 Enter)을 누르면 3 → 2 → 1 → 시작
   const [count, setCount] = useState(null);
-  // 펌킨·부우가 모두 시작 준비(start_ready)를 마쳤다고 서버가 알려 줘야(notReady === null) 카운트다운을 시작한다
+  const [armed, setArmed] = useState(false);
+  // 펌킨·부우가 모두 시작 준비(start_ready)를 마쳤다고 서버가 알려 줘야(notReady === null) 시작 버튼을 보여 준다
   const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error && !watching && snap?.notReady === null;
+  // 카운트다운 중에 준비가 풀리면(로봇 복귀 등) 멈추고 다시 버튼을 기다린다
   useEffect(() => {
-    if (!canStart) { setCount(null); return; }
+    if (!canStart) setArmed(false);
+  }, [canStart]);
+  useEffect(() => {
+    if (!armed) { setCount(null); return; }
     setCount(3);
     const id = setInterval(() => setCount((n) => Math.max(n - 1, 0)), 1000);
     return () => clearInterval(id);
-  }, [canStart]);
+  }, [armed]);
   useEffect(() => {
-    if (count === 0) engine?.sendStart();
+    if (count !== 0) return undefined;
+    engine?.sendStart();
+    const id = setTimeout(() => setArmed(false), 3000);  // 거절되면 다시 시작 버튼으로
+    return () => clearTimeout(id);
   }, [count]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.code === 'Enter' && !e.repeat && canStart && !armed) setArmed(true);
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [canStart, armed]);
   // 카운트다운 소리: 3·2·1은 "띵", START!는 높고 긴 "띵~"
   useEffect(() => {
     if (count != null) playDing(count === 0);
@@ -591,9 +606,11 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
           <p className="pr-small">{session?.mock ? 'W 전진 (MOCK: 후진 없음)' : 'W/S 전진·후진'} · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
           {snap?.connected && snap?.notReady
             ? <div className="pr-ready-wait">{snap.notReady}</div>
-            : <div className="pr-countdown">
-                {!snap?.connected ? '서버 연결 중…' : snap?.notReady === undefined ? '로봇 상태 확인 중…' : count > 0 ? count : 'START!'}
-              </div>}
+            : canStart && !armed
+              ? <button type="button" className="pr-button pr-start" onClick={(e) => { e.currentTarget.blur(); setArmed(true); }}>게임 시작 (Enter)</button>
+              : <div className="pr-countdown">
+                  {!snap?.connected ? '서버 연결 중…' : snap?.notReady === undefined ? '로봇 상태 확인 중…' : count > 0 ? count : 'START!'}
+                </div>}
         </div>
       </div>
     );
