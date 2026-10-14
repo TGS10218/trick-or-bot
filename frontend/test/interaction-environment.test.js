@@ -128,7 +128,7 @@ for (const level of [4, 5]) test(`level ${level} left cat perches on its house w
     close(Math.hypot(first.x, first.z), zone.range_m);
     close(Math.hypot(last.x, last.z), zone.range_m);
     close(Math.atan2(last.x, last.z) - Math.atan2(first.x, first.z), zone.fov_rad);
-    close(zone.fov_rad, 25 * Math.PI / 180);
+    close(zone.fov_rad, (zone.id === 'webcam-3-2' ? 45 : 25) * Math.PI / 180);
     const origin = new THREE.Vector3().fromBufferAttribute(vertices, 0).applyMatrix4(watcher.fan.matrixWorld);
     close(origin.x, zone.position.x); close(origin.z, -zone.position.y);
 
@@ -202,7 +202,7 @@ test('exterior reserves the complete house, pad, pedestal and fan instead of hid
   disposeScene(art.group); disposeScene(exterior.group);
 });
 
-test('level 3 has two independent 25° fans, one anchored treat house and authoritative hourglass visibility', () => {
+test('level 3 has independent 25° left and 45° right fans, one anchored treat house and authoritative hourglass visibility', () => {
   const level3 = catalog.levels.find(item => item.session.lv === 3).session;
   const art = createInteractionEnvironment(level3, getLevelTheme(3), { labels: false });
   try {
@@ -211,7 +211,7 @@ test('level 3 has two independent 25° fans, one anchored treat house and author
     const leftZone = level3.artZones.webcam[0];
     for (const key of ['position', 'yaw_rad', 'range_m']) assert.deepEqual(leftZone[key], session.artZones.webcam[0][key]);
     for (const zone of level3.artZones.webcam) {
-      close(zone.fov_rad, 25 * Math.PI / 180);
+      close(zone.fov_rad, (zone.id === 'webcam-3-2' ? 45 : 25) * Math.PI / 180);
       const marker = art.markers.getObjectByName(`coordinate-${zone.id}`);
       const rays = marker.children.filter(node => node.name === 'fan-boundary');
       assert.equal(rays.length, 2);

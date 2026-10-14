@@ -34,8 +34,8 @@ layout:
       - id: webcam-3-2
         position: {x: -0.390, y: -2.289}
         yaw_rad: 2.356194490192345
-        range_m: 2.2
-        fov_rad: 0.4363323129985824
+        range_m: 2.0
+        fov_rad: 0.7853981633974483
 
   items:
     # 제안 배치: 실제 PGM의 자유 셀 row59,col33. 왼쪽 부채꼴 안쪽 위 통로.

@@ -60,7 +60,7 @@ test('watcher requires explicit visual fan dimensions and does not infer detecti
     const before = Array.from(watcher.fan.geometry.attributes.position.array);
     watcher.setVisualState({ detected: true });
     const alertColor = watcher.fan.material.color.getHex();
-    assert.equal(alertColor, 0xff604c);
+    assert.equal(alertColor, 0xff1a14);
     assert.deepEqual(Array.from(watcher.fan.geometry.attributes.position.array), before);
     // Only the declared visual state is read. No game-state/API fields required.
     const explicitVisualState = new Proxy({ detected: false, visible: true }, {
@@ -73,6 +73,34 @@ test('watcher requires explicit visual fan dimensions and does not infer detecti
     assert.notEqual(watcher.fan.material.color.getHex(), alertColor);
     assert.deepEqual(watcher.group.position.toArray(), [0, 0, 0]);
   } finally { disposeArtObject(watcher.group); }
+});
+
+test('each webcam fan becomes clear red independently and restores its exact idle style after clearing', () => {
+  const style = watcher => [watcher.fan.material.color.getHex(), watcher.fan.material.opacity,
+    watcher.border.material.color.getHex(), watcher.border.material.opacity];
+  for (const themeLevel of [1, 2, 3, 4, 5]) {
+    const watchers = [0, 1].map(() => createWatcherModel({ themeLevel, fanRadius: 1.8, fanAngleRad: 25 * Math.PI / 180 }));
+    try {
+      const [left, right] = watchers, idle = style(left);
+      const geometry = Array.from(left.fan.geometry.attributes.position.array);
+      assert.notEqual(left.fan.material, right.fan.material);
+      assert.notEqual(left.border.material, right.border.material);
+      assert.ok(left.fan.material.isMeshBasicMaterial);
+      left.setVisualState({ detected: true }); left.update(.12);
+      assert.equal(left.fan.material.color.getHex(), 0xff1a14);
+      assert.ok(left.fan.material.opacity >= .45 && left.fan.material.opacity > idle[1] * 3);
+      assert.equal(left.border.material.color.getHex(), 0xff3329);
+      assert.ok(left.border.material.opacity >= .8);
+      assert.deepEqual(style(right), idle, 'other camera remains idle');
+      right.setVisualState({ detected: true });
+      left.setVisualState({ detected: false }); left.update(.12);
+      assert.deepEqual(style(left), idle, 'normal no-detection restores the original color and brightness');
+      assert.equal(right.group.userData.detected, true, 'one camera clearing never clears another');
+      assert.deepEqual(Array.from(left.fan.geometry.attributes.position.array), geometry, 'warning does not alter FOV');
+      right.setVisualState({ detected: false }); right.update(1);
+      assert.deepEqual(style(right), idle, 'timeout uses the same idle reset');
+    } finally { watchers.forEach(watcher => disposeArtObject(watcher.group)); }
+  }
 });
 
 test('item visibility is explicit and requires no pickup, timer, or candy-list data', () => {

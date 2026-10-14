@@ -26,7 +26,7 @@ def test_latest_level4_fixed_zones_are_inherited_without_duplicate_entities():
     assert layout['art_zones']['treat'][1]['id'] == 'treat-4-2'
     assert layout['art_zones']['treat'][1]['rule_id'] == 't2'
     assert layout['art_zones']['webcam'][1]['position'] == {'x': -.390, 'y': -2.289}
-    assert all(math.isclose(camera['fov_rad'], math.radians(25), abs_tol=1e-12)
+    assert all(math.isclose(camera['fov_rad'], math.radians(45 if camera['id'] == 'webcam-3-2' else 25), abs_tol=1e-12)
                for camera in layout['art_zones']['webcam'])
     assert [item['id'] for item in layout['items']] == ['hourglass-5-1', 'cloak-5-1']
     assert [candy['id'] for candy in layout['candies']] == ['c1', 'c2', 'c3']

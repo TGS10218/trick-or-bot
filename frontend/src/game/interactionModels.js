@@ -656,10 +656,13 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     group.visible = visible;
     // A rooftop figure may be parented to a house while the fan keeps its anchor.
     body.visible = visible;
-    fan.material.color.setHex(detected ? 0xff604c : 0xef786a);
-    fan.material.opacity = detected ? 0.23 : themeLevel === 3 ? 0.13 : 0.10;
-    border.material.color.setHex(detected ? 0xff755c : 0xf79a89);
-    border.material.opacity = detected ? 0.95 : themeLevel === 3 ? 0.78 : 0.60;
+    // MeshBasicMaterial has no emissive channel: increase the existing red
+    // color/coverage so a real detection reads clearly from the overhead view.
+    // Each watcher owns these materials; clearing restores its original idle style.
+    fan.material.color.setHex(detected ? 0xff1a14 : 0xef786a);
+    fan.material.opacity = detected ? 0.50 : themeLevel === 3 ? 0.13 : 0.10;
+    border.material.color.setHex(detected ? 0xff3329 : 0xf79a89);
+    border.material.opacity = detected ? 0.98 : themeLevel === 3 ? 0.78 : 0.60;
     // Discrete reactions consume only server/mock detection state; no position test.
     if (bell) bell.rotation.z = detected ? -0.28 : 0;
     if (alertWing) alertWing.rotation.z = detected ? 0.82 : 0.40;
@@ -675,7 +678,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     alertTime += Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
     bell.rotation.z = Math.sin(alertTime * 12) * 0.28;
     figure.position.y = 0.035 + Math.sin(alertTime * 7) * 0.012;
-    border.material.opacity = 0.85 + Math.sin(alertTime * 8) * 0.1;
+    border.material.opacity = 0.90 + Math.sin(alertTime * 8) * 0.08;
   };
   setVisualState();
   group.updateMatrixWorld(true);

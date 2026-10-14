@@ -38,7 +38,8 @@ def test_level3_preserves_actual_gameplay_and_level2_confirmed_coordinates():
     cameras = three['layout']['art_zones']['webcam']
     assert len(cameras) == len({c['id'] for c in cameras}) == 2
     assert cameras[0] == two['layout']['art_zones']['webcam'][0]
-    assert all(math.isclose(c['fov_rad'], math.radians(25)) for c in cameras)
+    assert all(math.isclose(c['fov_rad'], math.radians(45 if c['id'] == 'webcam-3-2' else 25)) for c in cameras)
+    assert cameras[1]['range_m'] == 2.0
     assert len(three['layout']['items']) == 1
     session = public_session(levels[3])
     assert session['items'] == three['layout']['items']
@@ -468,8 +469,11 @@ def test_ros_bridge_copies_held_item_ids_and_marks_old_messages_unlinked():
                 freeze_remaining_s=0.0, pumpkin_cloaked=False, cloak_remaining_s=0.,
                 cloak_blocks_webcams=False, stamp=SimpleNamespace(sec=1, nanosec=0))
     def fixture():
-        return SimpleNamespace(_game_state=None, _node=SimpleNamespace(
-            get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=10**9))))
+        bridge = object.__new__(RosBridge)  # Exercise callbacks without starting a ROS node.
+        bridge._game_state = None
+        bridge._node = SimpleNamespace(
+            get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=10**9)))
+        return bridge
     current, old = fixture(), fixture()
     RosBridge._on_game_state(current, SimpleNamespace(**base, held_item_ids=['i']))
     RosBridge._on_game_state(old, SimpleNamespace(**base))  # held_item_ids가 없는 예전 빌드
