@@ -60,9 +60,11 @@ from tob_interfaces.msg import TargetObservation
 from tob_perception.detector import Detector
 
 
+# USB 웹캠을 직접 읽어 펌킨 관측과 선택적 디버그 영상을 발행한다.
 class WebcamDetectorNode(Node):
     """Own one USB capture and one detector in a configurable ROS namespace."""
 
+    # 설정과 모델을 검증하고 웹캠 장치, 발행기, 주기적 캡처 타이머를 준비한다.
     def __init__(self, debug=False, **node_options):
         """Validate startup settings before opening the device and timer."""
         super().__init__('webcam_detector_node', **node_options)
@@ -201,6 +203,7 @@ class WebcamDetectorNode(Node):
             self.destroy_node()
             raise
 
+    # 프레임이 유효한 uint8 BGR 이미지인지 검사하고 너비와 높이를 반환한다.
     @staticmethod
     def _validate_frame(frame):
         """Return actual dimensions only for a nonempty uint8 BGR array."""
@@ -215,6 +218,7 @@ class WebcamDetectorNode(Node):
             raise ValueError('Camera frame must be a nonempty HxWx3 uint8 BGR array')
         return frame.shape[1], frame.shape[0]
 
+    # ROS 시각의 역행을 감지해 이전 획득 시각을 초기화하고 현재 시각과 역행 여부를 반환한다.
     def _observe_clock(self):
         now = self.get_clock().now().nanoseconds
         rewound = self._last_clock_ns is not None and now < self._last_clock_ns
@@ -223,6 +227,7 @@ class WebcamDetectorNode(Node):
             self._last_acquired_ns = None
         return now, rewound
 
+    # ROS 시각과 단조 시각을 기준으로 프레임이 유효 시간 안에 있는지 확인한다.
     def _fresh(self, stamp_ns, acquired_mono):
         now, rewound = self._observe_clock()
         return (
@@ -231,12 +236,14 @@ class WebcamDetectorNode(Node):
             and 0 <= monotonic_ns() - acquired_mono <= self._timeout_ns
         )
 
+    # 카메라 장애 상태를 설정하고 캡처 타이머를 중단한 뒤 오류 원인을 기록한다.
     def _capture_failed(self, reason):
         self.capture_fault = True
         if self._timer is not None:
             self._timer.cancel()
         self.get_logger().error(f'USB camera failure: {reason}')
 
+    # 새 프레임의 시각·해상도를 검증하고 추론한 뒤 유효 시간 안의 관측만 발행한다.
     def _capture_callback(self):
         """Read a new frame; never refresh or republish an old observation."""
         if self.capture_fault:
@@ -308,6 +315,7 @@ class WebcamDetectorNode(Node):
         if self._debug_publisher is not None:
             self._publish_debug(frame, observation, acquired_ros, acquired_mono)
 
+    # 탐지 정보를 그린 JPEG를 생성하고 프레임이 아직 유효할 때 디버그 영상으로 발행한다.
     def _publish_debug(self, frame, observation, stamp_ns, acquired_mono):
         try:
             annotated = frame.copy()
@@ -340,6 +348,7 @@ class WebcamDetectorNode(Node):
         except Exception as exc:
             self.get_logger().error(f'Debug image processing failed: {exc}')
 
+    # 캡처 타이머를 중단하고 웹캠 장치를 해제한 뒤 ROS 노드를 정리한다.
     def destroy_node(self):
         """Cancel capture scheduling and release the device on every exit."""
         if self._timer is not None:
@@ -353,6 +362,7 @@ class WebcamDetectorNode(Node):
         return super().destroy_node()
 
 
+# ROS 노드를 실행하고 카메라 장애를 프로세스 실패로 처리하며 종료 시 자원을 정리한다.
 def main(args=None):
     """Run USB capture and report device faults as process failures."""
     argv = sys.argv if args is None else ['webcam_detector_node', *args]

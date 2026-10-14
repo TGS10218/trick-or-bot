@@ -57,9 +57,11 @@ from tob_interfaces.msg import TargetObservation
 from tob_perception.detector import Detector
 
 
+# 부우 카메라의 압축 RGB 영상에서 펌킨을 탐지해 ROS 관측 메시지를 발행한다.
 class BooDetectorNode(Node):
     """Process new RGB frames using one GPU detector instance."""
 
+    # 시작 설정과 모델을 준비하고 영상 구독 및 관측·디버그 발행기를 생성한다.
     def __init__(self, debug: bool = False):
         """Read startup parameters and connect image input to observations."""
         super().__init__('boo_detector_node')
@@ -132,6 +134,7 @@ class BooDetectorNode(Node):
             self.destroy_node()
             raise
 
+    # 영상을 디코딩해 최고 신뢰도 탐지를 선택하고 원본 시각과 정규화된 박스를 발행한다.
     def _image_callback(self, message: CompressedImage):
         """Publish one observation per successfully processed image."""
         try:
@@ -176,6 +179,7 @@ class BooDetectorNode(Node):
         if self._debug_publisher is not None:
             self._publish_debug_image(image, observation)
 
+    # 탐지 박스와 클래스·신뢰도를 영상에 표시해 원본 헤더를 가진 JPEG로 발행한다.
     def _publish_debug_image(self, image, observation: TargetObservation):
         """Publish an annotated JPEG image without affecting observations."""
         try:
@@ -211,6 +215,7 @@ class BooDetectorNode(Node):
             self.get_logger().error(f'Debug image publishing failed: {exc}')
 
 
+# 실행 인자를 처리하고 ROS 노드를 구동하며 종료 시 자원을 정리하고 종료 코드를 반환한다.
 def main(args=None):
     """Run the node; startup failures terminate without CPU fallback."""
     argv = sys.argv if args is None else ['boo_detector_node', *args]
