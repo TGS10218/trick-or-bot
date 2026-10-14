@@ -47,6 +47,8 @@
   없을 때만 웹캠의 지도 좌표로 의심·추격·수색을 한다(웹캠 단독도 허용). Boo 카메라가 펌킨을 보는 동안 도착한 웹캠 메시지는 저장하지
   않고 버려 처리 부담을 줄인다. 웹캠 관측은 거리를 주지 않으므로(distance_m=0) 잡힘 감시(capture_monitor)에는 쓰지 않고, 잡힘(HIT)은
   게임 관리 노드가 Boo 카메라 관측만 보고 판정한다.
+  받을 웹캠은 레벨마다 control.yaml의 levelN.webcam_sources로 정한다(Lv2는 webcam2, Lv3~5는 webcam1·webcam2, 항목이 없는 Lv1과 레벨을 모를 때는
+  없음). 전역 webcam_sources가 상한이고, 레벨 목록에 없는 웹캠 메시지는 저장하지 않고 버린다.
 - 돌진(Lv5, 개발팀장 확정 2026-10-14): levelN.dash_interval_s(Lv5는 30초)마다 펌킨이 보이지 않아도 그 순간 /tob/pumpkin/pose의 위치로 Nav2 이동한다.
   도착하면 돌진이 끝나고 좌우로 두리번거린 뒤 순찰로 돌아간다(수색과 같은 동작). 이동 중 펌킨을 감지하면 기존 FSM(추격)으로 넘어간다.
   속도는 그 레벨의 Boo 속도(Lv5 0.22 m/s)를 그대로 쓴다. 투명 망토 중인 펌킨에게도 정상 발동한다(실제 위치를 쓴다). 모래시계로 멈추면 돌진도 멈추고
@@ -91,6 +93,16 @@ def parse_points(xy) -> List[Point]:
     """[x1, y1, x2, y2, ...]를 (x, y) 쌍 목록으로 묶는다. 짝이 안 맞는 끝 값은 버린다."""
     xy = list(xy)
     return [(float(xy[i]), float(xy[i + 1])) for i in range(0, len(xy) - 1, 2)]
+
+
+def parse_sources(names) -> List[str]:
+    """출처 이름 목록에서 앞뒤 공백을 떼고 빈 이름과 중복을 버린다. 선언 기본값 ['']('웹캠 없음')도 빈 목록이 된다."""
+    out: List[str] = []
+    for name in names:
+        name = str(name).strip()
+        if name and name not in out:
+            out.append(name)
+    return out
 
 
 def pick_patrol(level: int, by_level: Dict[int, List[Point]], default: List[Point]) -> List[Point]:
@@ -147,6 +159,9 @@ class BooControllerNode(Node):
         self._fill_by_level: Dict[int, float] = {n: float(p(f'level{n}.suspicion_fill_s').value) for n in LEVELS_WITH_OWN_PATROL}
         self._speed_by_level: Dict[int, float] = {n: float(p(f'level{n}.max_speed_mps').value) for n in LEVELS_WITH_OWN_PATROL}
         self._dash_by_level: Dict[int, float] = {n: float(p(f'level{n}.dash_interval_s').value) for n in LEVELS_WITH_OWN_PATROL}
+        # 레벨별로 받을 웹캠 출처(전역 webcam_sources 안에서). 항목이 없는 레벨(Lv1)은 비어 있어 웹캠을 받지 않는다
+        self._webcam_by_level: Dict[int, List[str]] = {
+            n: parse_sources(p(f'level{n}.webcam_sources').value) for n in LEVELS_WITH_OWN_PATROL}
         self._dash_timer = DashTimer(0.0)
         self._dash_goal: Optional[Point] = None        # 돌진 목표(펌킨의 그때 위치). Nav2에 보낼 때까지 매 주기 시도한다
         self._dash_pose_age = float(p('dash_pose_max_age_s').value)
@@ -238,6 +253,8 @@ class BooControllerNode(Node):
         self._webcam_on = bool(p('webcam_enabled').value)
         self._webcam_sources = list(p('webcam_sources').value)
         self._webcam: Dict[str, tuple] = {}        # source -> (최신 TargetObservation, 받은 시각)
+        self._webcam_level_sources: List[str] = []   # 지금 레벨에서 받는 웹캠 출처. 레벨을 모르는 동안(0)은 비어 있다(웹캠을 받지 않는다)
+        self._webcam_ignored: set = set()          # 레벨 목록에 없어 무시했다고 이미 알린 웹캠 출처(레벨이 바뀌면 다시 알린다)
         self._webcam_dropped = 0                   # Boo 카메라가 보는 동안 버린 웹캠 메시지 수(5초마다 알리고 0으로)
         self._webcam_report_at = None
         self._direct_seen_at = None                # Boo 카메라 관측이 마지막으로 유효했던 시각
@@ -287,6 +304,7 @@ class BooControllerNode(Node):
             **{f'level{n}.suspicion_fill_s': 0.0 for n in LEVELS_WITH_OWN_PATROL},      # 0이면 기본 suspicion_fill_s
             **{f'level{n}.max_speed_mps': 0.0 for n in LEVELS_WITH_OWN_PATROL},         # 0이면 base_speed_mps
             **{f'level{n}.dash_interval_s': 0.0 for n in LEVELS_WITH_OWN_PATROL},       # 0이면 돌진 없음
+            **{f'level{n}.webcam_sources': [''] for n in LEVELS_WITH_OWN_PATROL},       # 그 레벨에서 받을 웹캠. ['']는 없음(빈 목록은 타입을 못 정한다)
             'dash_timeout_s': 45.0,
             'dash_pose_max_age_s': 1.0,
             'dash_retry_s': 5.0,
@@ -345,8 +363,15 @@ class BooControllerNode(Node):
                 st['ok'] += 1
 
     def _on_webcam(self, msg: TargetObservation) -> None:
-        """웹캠 관측을 받는다. Boo 카메라가 펌킨을 보고 있으면 저장하지 않고 버린다(Boo 카메라 우선, 처리 부담 절감)."""
+        """웹캠 관측을 받는다. 이 레벨에서 받지 않는 출처는 버리고, Boo 카메라가 펌킨을 보고 있으면 저장하지 않고 버린다(Boo 카메라 우선, 처리 부담 절감)."""
         if msg.source not in self._webcam_sources:
+            return
+        level_ok = getattr(self, '_webcam_level_sources', None)   # None: 레벨별 제한을 쓰지 않는 최소 객체(시험)
+        if level_ok is not None and msg.source not in level_ok:
+            if msg.source not in self._webcam_ignored:
+                self._webcam_ignored.add(msg.source)
+                hint = '아직 레벨을 모른다: GameState.level이 오면 정해진다' if self._level == 0 else 'control.yaml levelN.webcam_sources'
+                self.get_logger().info(f'웹캠 출처 {msg.source!r}는 레벨 {self._level}의 허용 목록 {level_ok}에 없어 무시한다({hint})')
             return
         now = self.get_clock().now()
         if self._direct_seen_at is not None and (now - self._direct_seen_at).nanoseconds / 1e9 < self._obs_timeout:
@@ -424,7 +449,7 @@ class BooControllerNode(Node):
         self._apply_level(int(getattr(msg, 'level', 0) or 0))
 
     def _apply_level(self, level: int) -> None:
-        """GameState.level이 바뀌면 그 레벨의 순찰 경로로 바꾼다. 레벨은 새 회차 시작(START) 때만 바뀌므로 이동 중에는 호출되지 않는다.
+        """GameState.level이 바뀌면 그 레벨의 순찰 경로·받을 웹캠으로 바꾼다. 레벨은 새 회차 시작(START) 때만 바뀌므로 이동 중에는 호출되지 않는다.
 
         level이 0(회차가 없는 READY)이면 이전 값을 유지한다. 그 레벨 전용 경로(control.yaml의 levelN.patrol_points_xy)가 없으면 기본 경로를 쓴다.
         """
@@ -445,10 +470,16 @@ class BooControllerNode(Node):
         self._dash_timer.set_interval(self._dash_by_level.get(level, 0.0))
         speed = self._speed_by_level.get(level, 0.0)
         self._speed_want = speed if speed > 0.0 else self._base_speed
+        # 이 레벨에서 받을 웹캠 = 레벨 목록 ∩ 전역 webcam_sources. 이전 레벨에서 받아 둔 웹캠 관측과 무시 알림은 버린다
+        # (속성이 없는 최소 객체(시험)에서도 안전하게 읽는다)
+        allowed = getattr(self, '_webcam_by_level', {}).get(level, [])
+        self._webcam_level_sources = [s for s in allowed if s in getattr(self, '_webcam_sources', allowed)]
+        self._webcam, self._webcam_ignored = {}, set()
         self.get_logger().info(
             f'레벨 {level}: 의심 게이지 {self._fsm.cfg.suspicion_fill_s:.1f} s, Boo 속도 {self._speed_want:.2f} m/s'
             + ('' if self._speed_enabled else '(속도는 Nav2에 내지 않는다: level_speed_enabled=false)')
-            + (f', {self._dash_timer.interval_s:.0f} s마다 돌진' if self._dash_timer.interval_s > 0 else ''))
+            + (f', {self._dash_timer.interval_s:.0f} s마다 돌진' if self._dash_timer.interval_s > 0 else '')
+            + f' / 허용 웹캠: {", ".join(self._webcam_level_sources) or "없음"}')
 
     def _set_cloak(self, active: bool, blocks_webcams: bool) -> None:
         """게임 권위 상태를 감지·목표 선택 경계에 적용한다. 안전 허가나 원시 인식은 건드리지 않는다."""

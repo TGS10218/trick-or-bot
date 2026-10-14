@@ -67,9 +67,13 @@
 
       # --- 레벨 2 전용 값 (안 적은 항목은 위의 Lv1 값을 그대로 씀) ---
       # 컨트롤러가 GameState.level이 2로 바뀌면 이 순찰 경로를 적용한다(2026-10-13 구현: 이전에는 이 블록을 아무도 읽지 않았다).
-      # levelN: 블록(N = 2~5)에는 patrol_points_xy만 읽는다. 다른 값(의심 시간 등)은 레벨 YAML이 확정되면 같은 방식으로 늘린다.
+      # levelN: 블록(N = 2~5)에는 patrol_points_xy와 webcam_sources만 읽는다. 다른 값(의심 시간 등)은 레벨 YAML이 확정되면 같은 방식으로 늘린다.
+      # webcam_sources: 그 레벨에서 받을 웹캠 출처(TargetObservation.source = camera_mapping.yaml의 camera_id). 아래 전역 webcam_sources(상한) 안에서만
+      #   받고, 목록에 없는 웹캠 메시지는 저장하지 않고 버린다(처음 한 번 로그로 알린다). 블록이나 항목이 없으면(Lv1, 레벨을 아직 모를 때 포함) 웹캠을 쓰지 않는다.
+      #   Lv2는 webcam2 한 대, Lv3~5는 webcam1·webcam2 두 대. 레벨마다 실행하는 웹캠 노드(launch)와 맞춰 둔다.
       # 순찰 지점 [x1, y1, x2, y2, ...] (map 좌표 [m]). MOCK(backend/config/level2.yaml boo_patrol)과 같은 순서
       level2:
+        webcam_sources: ["webcam2"]
         patrol_points_xy: [-3.11, 0.895,    # 중간 사탕 있는 곳
                            -2.83, 2.80,     # 직진해서 위
                            -1.20, 2.80,     # 우회전 (펌킨 스폰 근처)
@@ -84,6 +88,7 @@
       # Lv3: 도면의 외곽 순찰 루프(아래 시계방향이 아닌 도면 순서). 도면 꺾임 지점 → 지도 좌표 → 벽 0.30 m 이상 칸으로 보정.
       # 지점 번호(0부터): 0 왼쪽 아래 ⟳, 1·2 왼쪽 중간, 3 왼쪽 위 ⟳, 4 오른쪽 위, 5 오른쪽 중간 ⟳, 6·7·8 가운데 둘레, 9 오른쪽 아래
       level3:
+        webcam_sources: ["webcam1", "webcam2"]
         patrol_points_xy: [-3.24, -1.44,    # 0 ⟳ 왼쪽 아래(부우 스폰 근처에서 시작)
                            -3.24,  1.06,    # 1 위로(모래시계 근처)
                            -2.79,  1.21,    # 2 오른쪽으로 꺾음
@@ -100,6 +105,7 @@
       # Lv4·Lv5: 도면에는 제자리 회전 표시 5곳만 있다(경로선 없음). 5곳을 무작위 순서로 찾아가 한 바퀴씩 돈다(SRD Lv4 "무작위 순서").
       # Lv5의 "은신처 점검"은 은신처 좌표가 없어 Lv4와 같게 둔다.
       level4:
+        webcam_sources: ["webcam1", "webcam2"]
         patrol_points_xy: [-2.69,  2.61,    # 위쪽
                            -1.34,  1.11,    # 오른쪽 가운데
                            -3.19,  0.66,    # 왼쪽 가운데
@@ -110,6 +116,7 @@
         suspicion_fill_s: 1.5
         max_speed_mps: 0.20
       level5:
+        webcam_sources: ["webcam1", "webcam2"]
         patrol_points_xy: [-2.69,  2.61,
                            -1.34,  1.11,
                            -3.19,  0.66,
@@ -139,7 +146,7 @@
       # --- 웹캠 관측(2026-10-14 팀 확정): Boo 카메라 관측이 우선, 없을 때만 웹캠 좌표로 의심·추격·수색 ---
       webcam_enabled: true
       webcam_topic: /tob/target/webcam_observation
-      webcam_sources: ['webcam1', 'webcam2']
+      webcam_sources: ['webcam1', 'webcam2']   # 받을 수 있는 웹캠 전체(상한). 레벨마다 받을 웹캠은 위 levelN.webcam_sources로 줄인다
 
       # --- 시작 준비 (2026-10-13 재설계, TurtleBot4 표준 순서) ---
       # 이 노드는 초기 위치(initialpose)를 알리지 않는다. return_home_node가 시작할 때 "도크 확인 → 도크 위에서 도크 자리를 초기 위치로 알림 →
