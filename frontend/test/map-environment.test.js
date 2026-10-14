@@ -5,7 +5,9 @@ import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { extractMapLayout, createMapEnvironment } from '../src/game/createMapEnvironment.js';
+import { createInteractionEnvironment } from '../src/game/createInteractionEnvironment.js';
 import { LEVEL_THEMES } from '../src/game/levelThemes.js';
+import { disposeScene } from '../src/game/sceneResources.js';
 
 function fixture() {
   const rows = [
@@ -91,4 +93,116 @@ test('all five themes preserve the exported real map at the session API boundary
     assert.deepEqual(level.session.map, payload.session.map, 'actual level configs must share the common PGM');
   }
   verifyMap((payload.session ?? payload).map);
+});
+
+const overlaps = (a, b, epsilon = 1e-6) => a.minX < b.maxX - epsilon && a.maxX > b.minX + epsilon &&
+  a.minZ < b.maxZ - epsilon && a.maxZ > b.minZ + epsilon;
+const area = rect => (rect.maxX - rect.minX) * (rect.maxZ - rect.minZ);
+const totalArea = rectangles => rectangles.reduce((sum, rectangle) => sum + area(rectangle), 0);
+const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
+function instanceFootprints(group, name) {
+  const result = [], matrix = new THREE.Matrix4();
+  group.traverse(node => {
+    if (!node.isInstancedMesh || (name && node.name !== name)) return;
+    node.geometry.computeBoundingBox();
+    for (let i = 0; i < node.count; i++) {
+      node.getMatrixAt(i, matrix);
+      const box = node.geometry.boundingBox.clone().applyMatrix4(matrix);
+      result.push({ minX: box.min.x, maxX: box.max.x, minZ: box.min.z, maxZ: box.max.z });
+    }
+  });
+  return result;
+}
+
+function verifyOpening(map, replacements, theme = LEVEL_THEMES[4]) {
+  const before = JSON.stringify(map), occupied = extractMapLayout(map).occupied;
+  const original = createMapEnvironment(map, theme);
+  const opened = createMapEnvironment(map, theme, { wallReplacements: replacements });
+  try {
+    const { wallRenderFootprints: kept, wallRemovedFootprints: removed } = opened.userData;
+    assert.ok(removed.length > 0, 'opening removes actual occupied wall geometry');
+    assert.deepEqual(opened.userData.wallRectangles, original.userData.wallRectangles);
+    assert.equal(opened.userData.occupiedCellCount, original.userData.occupiedCellCount);
+    close(totalArea(kept) + totalArea(removed), totalArea(original.userData.wallRenderFootprints));
+    close(totalArea(kept) + totalArea(removed), occupied.reduce((sum, value) => sum + value, 0) * map.res ** 2);
+    for (const footprint of kept) for (const cut of replacements) assert.ok(!overlaps(footprint, cut));
+    for (const cut of removed) assert.ok(replacements.some(replacement =>
+      replacement.minX <= cut.minX && replacement.maxX >= cut.maxX &&
+      replacement.minZ <= cut.minZ && replacement.maxZ >= cut.maxZ));
+
+    // Inspect the rendered mesh instances as well as metadata: no foundation,
+    // soft wall course or ornament may remain in the declared opening.
+    for (const footprint of instanceFootprints(opened)) for (const cut of replacements) {
+      assert.ok(!overlaps(footprint, cut), 'actual wall/ornament instance still fills the opening');
+    }
+    const foundation = instanceFootprints(opened, 'box-wall');
+    assert.equal(foundation.length, kept.length);
+    close(totalArea(foundation), totalArea(kept));
+    for (const untouched of original.userData.wallRenderFootprints.filter(footprint =>
+      replacements.every(replacement => !overlaps(footprint, replacement)))) {
+      assert.ok(kept.some(footprint => ['minX', 'maxX', 'minZ', 'maxZ', 'rectangleIndex']
+        .every(key => footprint[key] === untouched[key])), 'an unrelated wall section changed');
+    }
+    assert.deepEqual(extractMapLayout(map).occupied, occupied);
+    assert.equal(JSON.stringify(map), before, 'visual opening must not mutate map/robot occupancy');
+    return removed;
+  } finally { dispose(original); dispose(opened); }
+}
+
+test('visual wall replacement cuts real geometry while retaining exact occupied-map area', () => {
+  const map = fixture();
+  verifyOpening(map, [{ id: 'cottage', minX: map.ox + .285, maxX: map.ox + .455,
+    minZ: -map.oy - .5, maxZ: -map.oy - .45 }]);
+});
+
+for (const levelNumber of [4, 5]) test(`level ${levelNumber} keeps the original fence opening and pad independent of the house visual offset`, {
+  skip: !existsSync(previewPath) && 'Generate the offline preview session first.',
+}, () => {
+  const payload = JSON.parse(readFileSync(previewPath, 'utf8'));
+  const session = payload.levels.find(level => level.session.lv === levelNumber).session;
+  const before = JSON.stringify(session);
+  const theme = LEVEL_THEMES[levelNumber];
+  const art = createInteractionEnvironment(session, theme, { labels: false });
+  const mountTheme = structuredClone(theme);
+  delete mountTheme.interactions.treatById['treat-4-2'].houseVisualOffset;
+  const mountedArt = createInteractionEnvironment(session, mountTheme, { labels: false });
+  try {
+    assert.equal(art.wallReplacements.length, 1);
+    assert.deepEqual(art.wallReplacements, mountedArt.wallReplacements,
+      'moving the displayed house must not move, widen or close the existing fence cut');
+    const removed = verifyOpening(session.map, art.wallReplacements, LEVEL_THEMES[levelNumber]);
+    art.group.updateMatrixWorld(true);
+    mountedArt.group.updateMatrixWorld(true);
+    const house = art.treats.get('treat-4-2');
+    const core = mountedArt.treats.get('treat-4-2').house.getObjectByName(levelNumber === 4
+      ? 'reference-cottage-broad-cream-stem' : 'reference-fortress-solid-quilt-core');
+    assert.ok(core, 'the original wall mount must have a solid house body');
+    const raycaster = new THREE.Raycaster();
+    // The original mount fills the cut. The subsequent user-directed visual
+    // translation intentionally keeps the cut/occupancy fixed and may expose it;
+    // do not silently recut walls or rotate/resize the house to hide that gap.
+    for (const cut of removed) for (const fx of [.05, .25, .5, .75, .95]) for (const fz of [.05, .5, .95]) {
+      const x = cut.minX + (cut.maxX - cut.minX) * fx, z = cut.minZ + (cut.maxZ - cut.minZ) * fz;
+      raycaster.set(new THREE.Vector3(x, .60, z), new THREE.Vector3(0, -1, 0));
+      assert.ok(raycaster.intersectObject(core, false).length > 0, `house body leaves a gap at ${x}, ${z}`);
+    }
+    const pad = house.pad.getWorldPosition(new THREE.Vector3());
+    const rule = session.treatZones.find(zone => zone.id === 't2');
+    assert.deepEqual(pad.toArray(), [rule.x, 0, -rule.y]);
+    // Lower structural meshes may not intrude into the fixed pad disc.
+    house.house.traverse(node => {
+      if (!node.isMesh || node.material.transparent || node.material.depthWrite === false) return;
+      const box = new THREE.Box3().setFromObject(node);
+      if (box.min.y > .35) return;
+      const dx = Math.max(box.min.x - pad.x, 0, pad.x - box.max.x);
+      const dz = Math.max(box.min.z - pad.z, 0, pad.z - box.max.z);
+      assert.ok(Math.hypot(dx, dz) > rule.r, `${node.name} covers the fixed pad`);
+    });
+    assert.equal(JSON.stringify(session), before);
+  } finally { disposeScene(art.group); disposeScene(mountedArt.group); }
+  for (const level of payload.levels.filter(level => ![4, 5].includes(level.session.lv))) {
+    const other = createInteractionEnvironment(level.session, LEVEL_THEMES[level.session.lv], { labels: false });
+    assert.deepEqual(other.wallReplacements, [], `level ${level.session.lv} must keep its fences`);
+    disposeScene(other.group);
+  }
 });

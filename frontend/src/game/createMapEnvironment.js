@@ -165,7 +165,44 @@ function flagGeometry() {
   return new THREE.ExtrudeGeometry(shape, { depth: 0.04, bevelEnabled: false });
 }
 
-export function createMapEnvironment(map, theme) {
+function intersectsFootprint(a, b) {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minZ < b.maxZ && a.maxZ > b.minZ;
+}
+
+// This subtraction affects render geometry only. The occupied cells and the
+// rectangles exported by extractMapLayout remain the collision/map source.
+function subtractWallReplacements(footprint, replacements, onRemoved) {
+  let pieces = [footprint];
+  for (const replacement of replacements) {
+    pieces = pieces.flatMap((piece) => {
+      if (!intersectsFootprint(piece, replacement)) return [piece];
+      const cut = {
+        minX: Math.max(piece.minX, replacement.minX), maxX: Math.min(piece.maxX, replacement.maxX),
+        minZ: Math.max(piece.minZ, replacement.minZ), maxZ: Math.min(piece.maxZ, replacement.maxZ),
+      };
+      onRemoved?.(cut, replacement);
+      const remaining = [];
+      // Four disjoint rectangles cover precisely the portion outside the cut.
+      if (piece.minX < cut.minX) remaining.push({ ...piece, maxX: cut.minX });
+      if (cut.maxX < piece.maxX) remaining.push({ ...piece, minX: cut.maxX });
+      if (piece.minZ < cut.minZ) remaining.push({ minX: cut.minX, maxX: cut.maxX, minZ: piece.minZ, maxZ: cut.minZ });
+      if (cut.maxZ < piece.maxZ) remaining.push({ minX: cut.minX, maxX: cut.maxX, minZ: cut.maxZ, maxZ: piece.maxZ });
+      return remaining;
+    });
+  }
+  return pieces;
+}
+
+export function createMapEnvironment(map, theme, { wallReplacements = [] } = {}) {
+  if (!Array.isArray(wallReplacements)) throw new TypeError('wallReplacements must be an array');
+  const replacements = wallReplacements.map((replacement) => {
+    if (!replacement || !['minX', 'maxX', 'minZ', 'maxZ'].every((key) => Number.isFinite(replacement[key]))) {
+      throw new TypeError('wallReplacements require finite world XZ bounds');
+    }
+    const { id, minX, maxX, minZ, maxZ } = replacement;
+    if (minX >= maxX || minZ >= maxZ) throw new RangeError('wallReplacements require positive width and depth');
+    return { id, minX, maxX, minZ, maxZ };
+  });
   const group = new THREE.Group();
   group.name = `map-environment-${theme.slug}`;
   const { occupied, rectangles, anchors } = extractMapLayout(map);
@@ -189,13 +226,32 @@ export function createMapEnvironment(map, theme) {
   group.add(floor);
   const batch = createBatcher(group, materials);
   const add = batch.add;
+  const wallRenderFootprints = [], wallRemovedFootprints = [];
+  const addWall = (shape, material, x, y, z, sx, sy, sz) => {
+    const footprint = { minX: x - sx / 2, maxX: x + sx / 2, minZ: z - sz / 2, maxZ: z + sz / 2 };
+    const pieces = subtractWallReplacements(footprint, replacements);
+    // Keep the original transforms byte-for-byte for all unaffected parts.
+    if (pieces.length === 1 && pieces[0] === footprint) {
+      add(shape, material, x, y, z, sx, sy, sz);
+      return;
+    }
+    for (const piece of pieces) add(shape, material,
+      (piece.minX + piece.maxX) / 2, y, (piece.minZ + piece.maxZ) / 2,
+      piece.maxX - piece.minX, sy, piece.maxZ - piece.minZ);
+  };
   const h = theme.wallHeight;
-  for (const rect of rectangles) {
+  for (const [rectangleIndex, rect] of rectangles.entries()) {
     const [x, y] = cellToMap(map, rect.row + (rect.rows - 1) / 2, rect.col + (rect.cols - 1) / 2);
     const width = rect.cols * map.res, depth = rect.rows * map.res;
+    const footprint = { minX: x - width / 2, maxX: x + width / 2, minZ: -y - depth / 2, maxZ: -y + depth / 2 };
+    const rendered = subtractWallReplacements(footprint, replacements, (cut, replacement) => {
+      wallRemovedFootprints.push({ ...cut, rectangleIndex, replacementId: replacement.id });
+    });
+    wallRenderFootprints.push(...rendered.map((piece) => ({ ...piece, rectangleIndex })));
     // A continuous exact footprint under soft courses never advertises gaps as
-    // walkable. The rounded body rises above it and conceals the bare box face.
-    add('box', 'wall', x, h * 0.22, -y, width, h * 0.44, depth);
+    // walkable. A visual replacement fills only its declared section with a
+    // house/structure, while the original occupancy stays impassable.
+    addWall('box', 'wall', x, h * 0.22, -y, width, h * 0.44, depth);
     const alongX = width >= depth;
     const length = Math.max(width, depth);
     const count = Math.max(1, Math.ceil(length / 0.24));
@@ -204,16 +260,16 @@ export function createMapEnvironment(map, theme) {
       const px = x + (alongX ? delta : 0), pz = -y + (alongX ? 0 : delta);
       const sx = alongX ? length / count : width, sz = alongX ? depth : length / count;
       if (theme.style === 'market') {
-        for (let course = 0; course < 2; course++) add('soft', course ? 'trim' : 'wall',
+        for (let course = 0; course < 2; course++) addWall('soft', course ? 'trim' : 'wall',
           px, h * (0.3 + course * 0.47), pz, sx * 0.99, h * 0.52, sz * 0.99);
       } else if (theme.style === 'fortress') {
         // Stacked, softly bowed pillow courses fit wholly inside the existing
         // occupied strip. No cloth flap extends over a walkable PGM cell.
-        for (let course = 0; course < 2; course++) add('soft',
+        for (let course = 0; course < 2; course++) addWall('soft',
           (i + rect.row + rect.col + course) % 3 ? 'cloth' : 'trim',
           px, h * (.28 + course * .49), pz, sx * .99, h * .54, sz * .99);
       } else {
-        for (let course = 0; course < 2; course++) add('soft', course && theme.style === 'cemetery' ? 'trim' : 'wall',
+        for (let course = 0; course < 2; course++) addWall('soft', course && theme.style === 'cemetery' ? 'trim' : 'wall',
           px, h * (0.3 + course * 0.47), pz, sx * 0.99, h * 0.52, sz * 0.99);
       }
     }
@@ -223,7 +279,14 @@ export function createMapEnvironment(map, theme) {
   // belong to a parent matrix, so a rotated cylinder cannot accidentally use
   // the ornament's *height* as its map depth. Length follows the occupied strip;
   // vertical size is independent of a thin PGM border's width.
+  const renderedAnchors = [];
   anchors.forEach((anchor, index) => {
+    const footprint = {
+      minX: anchor.x - anchor.width / 2, maxX: anchor.x + anchor.width / 2,
+      minZ: -anchor.y - anchor.depth / 2, maxZ: -anchor.y + anchor.depth / 2,
+    };
+    if (replacements.some((replacement) => intersectsFootprint(footprint, replacement))) return;
+    renderedAnchors.push(anchor);
     const long = Math.max(anchor.width, anchor.depth);
     const short = Math.min(anchor.width, anchor.depth);
     const scaleX = long * 0.9, scaleZ = short * 0.88;
@@ -251,8 +314,11 @@ export function createMapEnvironment(map, theme) {
     theme: theme.id,
     occupiedCellCount: occupied.reduce((sum, value) => sum + value, 0),
     wallRectangles: rectangles.map((rect) => ({ ...rect })),
+    wallReplacements: replacements,
+    wallRenderFootprints,
+    wallRemovedFootprints,
     // These are deterministic display anchors, not game objects or colliders.
-    decorationAnchors: anchors.map(({ row, col, rows, cols, x, y, width, depth, radius }) => ({ row, col, rows, cols, x, y, width, depth, radius })),
+    decorationAnchors: renderedAnchors.map(({ row, col, rows, cols, x, y, width, depth, radius }) => ({ row, col, rows, cols, x, y, width, depth, radius })),
     drawBatches: group.children.filter((child) => child.isInstancedMesh).length,
   };
   return group;

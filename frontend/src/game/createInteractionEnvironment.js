@@ -12,6 +12,7 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
   const group = new THREE.Group(); group.name = 'level-interaction-art';
   const markers = new THREE.Group(); markers.name = 'zone-coordinate-markers';
   const treats = new Map(), webcams = new Map(), items = new Map(), exclusions = [];
+  const wallReplacements = [];
   const treatRules = new Map(), tracker = createTreatEventTracker();
   let lastRound;
   const reserve = object => {
@@ -55,22 +56,74 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
     root.name = `coordinate-${zone.id}`; markers.add(root);
   };
   for (const zone of session.artZones?.treat ?? []) {
+    const appearance = { ...theme.interactions?.treat, ...theme.interactions?.treatById?.[zone.id] };
+    const mount = appearance.wallMount;
+    if (mount) {
+      const anchor = session.artZones?.webcam?.find(item => item.id === mount.webcamId);
+      if (!anchor) throw new Error(`Missing webcam anchor for house ${zone.id}`);
+      appearance.houseOffset = [anchor.position.x - zone.position.x + mount.offset[0],
+        zone.position.y - anchor.position.y + mount.offset[1]];
+      appearance.houseYawRad = 0;
+    }
     const model = createTreatHouseModel({ themeLevel: theme.id, padRadius: zone.radius_m,
-      appearance: { ...theme.interactions?.treat, ...theme.interactions?.treatById?.[zone.id] } });
+      appearance });
     model.group.position.copy(toWorld(zone.position.x, zone.position.y));
     model.group.userData.zoneId = zone.id;
-    group.add(model.group); treats.set(zone.id, model); treatRules.set(zone.id, zone.rule_id ?? zone.id); reserve(model.group);
+    if (mount) {
+      // Aim the actual off-centre door at the unchanged pad, using its model
+      // geometry rather than copying a second door coordinate into the theme.
+      model.group.updateMatrixWorld(true);
+      const door = model.house.worldToLocal(model.door.getWorldPosition(new THREE.Vector3()));
+      const [hx, hz] = appearance.houseOffset, distance = Math.hypot(hx, hz);
+      model.house.rotation.y = Math.atan2(-hx, -hz)
+        - Math.asin(THREE.MathUtils.clamp(door.x * model.house.scale.x / distance, -1, 1));
+      const [ox, oz] = mount.opening.offset, [width, depth] = mount.opening.size;
+      const x = zone.position.x + hx + ox, z = -zone.position.y + hz + oz;
+      wallReplacements.push({ id: zone.id, minX: x - width / 2, maxX: x + width / 2,
+        minZ: z - depth / 2, maxZ: z + depth / 2 });
+    }
+    // A final art-only ground translation preserves the established doorway
+    // rotation and fence opening. Pad, webcam and rule roots never receive it.
+    if (appearance.houseVisualOffset) {
+      const offset = appearance.houseVisualOffset;
+      if (!(Array.isArray(offset) && offset.length === 2 && offset.every(Number.isFinite))) {
+        throw new TypeError('House visual offset needs two finite world X/Z values.');
+      }
+      model.house.position.x += offset[0];
+      model.house.position.z += offset[1];
+    }
+    group.add(model.group); treats.set(zone.id, model); treatRules.set(zone.id, zone.rule_id ?? zone.id);
     marker(zone, '#83cdff', 'TREAT PAD');
   }
   for (const zone of session.artZones?.webcam ?? []) {
+    const appearance = { ...theme.interactions?.watcher, ...theme.interactions?.watcherById?.[zone.id] };
     const model = createWatcherModel({ themeLevel: theme.id, fanRadius: zone.range_m,
-      fanAngleRad: zone.fov_rad, appearance: theme.interactions?.watcher });
+      fanAngleRad: zone.fov_rad, appearance });
     model.group.position.copy(toWorld(zone.position.x, zone.position.y));
     model.group.rotation.y = Math.PI / 2 + yawToRotY(zone.yaw_rad);
     model.group.userData.zoneId = zone.id;
-    group.add(model.group); webcams.set(zone.id, model); reserve(model.group);
+    group.add(model.group); webcams.set(zone.id, model);
+    if (appearance.roofMount) {
+      const perch = treats.get(appearance.roofMount.treatId)?.roofPerch;
+      if (!perch) throw new Error(`Missing treat house roof perch for ${zone.id}`);
+      group.updateMatrixWorld(true);
+      const worldRotation = model.body.getWorldQuaternion(new THREE.Quaternion());
+      const worldScale = model.body.getWorldScale(new THREE.Vector3());
+      const perchRotation = perch.getWorldQuaternion(new THREE.Quaternion());
+      const perchScale = perch.getWorldScale(new THREE.Vector3());
+      perch.add(model.body);
+      model.body.quaternion.copy(perchRotation.invert().multiply(worldRotation));
+      model.body.scale.copy(worldScale.divide(perchScale));
+      model.body.position.set(0, -model.footHeight * model.body.scale.y, 0);
+      // Only the visual body is mounted. Fan, border, warning state and debug
+      // marker remain bound to the original webcam, with no observation offset.
+    }
     marker(zone, '#ffab9f', `FOV ${(zone.fov_rad * 180 / Math.PI).toFixed(0)}°`);
   }
+  // Reserve the completed assembly after mounting, so exterior foliage cannot
+  // fill the house/cat footprint. No reservation becomes a gameplay collider.
+  group.updateMatrixWorld(true);
+  for (const model of [...treats.values(), ...webcams.values()]) reserve(model.group);
   for (const item of session.items ?? []) {
     if (!['hourglass', 'cloak'].includes(item.kind) || item.enabled === false) continue;
     const model = item.kind === 'cloak' ? createCloakModel() : createHourglassModel();
@@ -101,5 +154,5 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
     for (const model of treats.values()) model.update(dt);
     for (const model of webcams.values()) model.update(dt);
   }
-  return { group, treats, webcams, items, markers, exclusions, setPreviewState, update };
+  return { group, treats, webcams, items, markers, exclusions, wallReplacements, setPreviewState, update };
 }
