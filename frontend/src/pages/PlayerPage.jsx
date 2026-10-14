@@ -520,7 +520,8 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
   const session = snap?.session;
     // 연결되면 3 → 2 → 1 → 시작
   const [count, setCount] = useState(null);
-  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error && !watching;
+  // 펌킨·부우가 모두 시작 준비(start_ready)를 마쳤다고 서버가 알려 줘야(notReady === null) 카운트다운을 시작한다
+  const canStart = game.s === 'ready' && !!snap?.connected && !snap?.error && !watching && snap?.notReady === null;
   useEffect(() => {
     if (!canStart) { setCount(null); return; }
     setCount(3);
@@ -585,9 +586,11 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개{session?.treatZones?.length ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고` : '를 모아'} 부우를 피해 탈출하라!</p>
           <p className="pr-small">{session?.mock ? 'W 전진 (MOCK: 후진 없음)' : 'W/S 전진·후진'} · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
-          <div className="pr-countdown">
-            {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
-          </div>
+          {snap?.connected && snap?.notReady
+            ? <div className="pr-ready-wait">{snap.notReady}</div>
+            : <div className="pr-countdown">
+                {!snap?.connected ? '서버 연결 중…' : snap?.notReady === undefined ? '로봇 상태 확인 중…' : count > 0 ? count : 'START!'}
+              </div>}
         </div>
       </div>
     );

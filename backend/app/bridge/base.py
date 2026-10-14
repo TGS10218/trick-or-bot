@@ -116,7 +116,8 @@ class Bridge(ABC):
 
     @abstractmethod
     def robot_status(self, robot: str) -> dict:
-        """{docked: bool|None, battery: 0~1|None, dock_busy: "dock"|"undock"|None}. 모르는 값은 None."""
+        """{docked: bool|None, battery: 0~1|None, dock_busy: "dock"|"undock"|None, start_ready: bool|None}.
+        모르는 값은 None. start_ready는 <ns>/start_ready (초기 위치·언도킹 완료) 값이다."""
 
     @abstractmethod
     async def dock(self, robot: str, undock: bool = False) -> str | None:

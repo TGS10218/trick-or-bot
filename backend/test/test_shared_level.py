@@ -63,6 +63,9 @@ class BridgeFixture:
     def camera_info(self):
         return {'w': 10, 'h': 10, 'fx': 5, 'fy': 5, 'cx': 5, 'cy': 5, 'frame': 'camera'}
 
+    def robot_status(self, robot):
+        return {'docked': True, 'battery': None, 'dock_busy': None, 'start_ready': True}
+
 
 def session_client(monkeypatch, cfg, bridge=None):
     """서버 시작 때 고정한 설정으로 API를 호출한다. 실제 연결은 만들지 않는다."""
