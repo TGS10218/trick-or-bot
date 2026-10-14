@@ -1,0 +1,75 @@
+@font-face {
+  font-family: 'TOB HUD Digits';
+  src: url('/assets/ui/top-hud/tob-hud-digits-bold.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  ascent-override: 72%;
+  descent-override: 1%;
+  line-gap-override: 0%;
+}
+
+/* Approved top HUD: centered time tab, quiet plum rim, stateful candy/cottage icons. */
+.pr-top {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(680px, calc(100vw - 576px));
+  container-type: inline-size;
+  color: #fff1d6;
+  font-family: 'NanumSquareRound', 'Noto Sans KR', sans-serif;
+}
+.pr-top-panel { position: relative; height: clamp(96px, 20cqw, 136px); }
+.pr-top-frame {
+  position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible;
+  filter: drop-shadow(0 5px 5px #09030bb3); pointer-events: none;
+}
+.pr-top-accent-light { stop-color: #ffe2a0; }
+.pr-top-accent-dark { stop-color: #d18b35; }
+.pr-top.warn .pr-top-accent-light { stop-color: #ffaaa0; }
+.pr-top.warn .pr-top-accent-dark { stop-color: #f36365; }
+.pr-top-time {
+  position: absolute; inset: 7% 0 auto; height: 30%;
+  display: flex; align-items: center; justify-content: center;
+  font-family: 'TOB HUD Digits', sans-serif;
+  font-size: clamp(28px, 6.45cqw, 44px); font-weight: 900; line-height: 1;
+  font-variant-numeric: tabular-nums; letter-spacing: 0;
+  text-shadow: 0 2px 1px #140919, 0 -1px #fff6e540;
+}
+.pr-top.warn .pr-top-time { color: #ff8076; }
+.pr-top-content { position: absolute; inset: 35% 2.6% 5%; display: grid; grid-template-columns: 1fr 1fr; }
+.pr-top-candies, .pr-top-right, .pr-top-houses { display: flex; align-items: center; justify-content: center; min-width: 0; }
+.pr-top-candies { gap: 3%; padding: 0 6%; }
+.pr-top-right { position: relative; gap: 5%; padding: 0 4% 0 8%; }
+.pr-top-right::before {
+  content: ''; position: absolute; left: 0; top: 18%; bottom: 18%; width: 1px;
+  background: linear-gradient(transparent, #a787b688 20%, #a787b688 80%, transparent);
+}
+.pr-top-houses { gap: 4%; flex: 1; }
+.pr-top-icon { display: block; overflow: hidden; flex-shrink: 1; min-width: 0; }
+.pr-top-icon.candy { width: 31%; aspect-ratio: 560 / 292; transform: rotate(-12deg); transform-origin: center; }
+.pr-top-icon.candy.incomplete { opacity: .66; }
+.pr-top-icon.house { width: 50%; max-width: 64px; aspect-ratio: 570 / 495; }
+.pr-top-icon.house.incomplete { opacity: .78; }
+.pr-top-view {
+  display: inline-flex; align-items: center; justify-content: center; gap: .55em;
+  flex-shrink: 0; padding: .4em .5em; min-height: 36px;
+  border: 2px solid #70517e; border-radius: 11px; background: #26172fbf; color: #e5cfee;
+  font: 800 clamp(11px, 2.05cqw, 14px)/1.1 'NanumSquareRound', 'Noto Sans KR', sans-serif;
+  box-shadow: inset 0 1px #bca3c516; white-space: nowrap; cursor: pointer;
+}
+.pr-top-view:hover { background: #42264e; border-color: #b48fc7; }
+.pr-top-view:focus-visible { outline: 2px solid #ead8f4; outline-offset: 3px; }
+.pr-top-view:active { background: #1d1026; }
+.pr-top-view kbd {
+  display: grid; place-items: center; padding: .28em .42em; border: 2px solid #745581;
+  border-radius: 7px; background: #21122a; font: inherit; color: #f4e3fc;
+}
+.pr-top-notices { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 5px; }
+.pr-top-notices:empty { display: none; }
+.pr-top-notices .pr-freeze, .pr-top-notices .pr-cloak { font-size: 12px; }
+@media (max-width: 895px) {
+  /* Keep the existing 260px minimap intact on narrow windows. */
+  .pr-top { top: var(--pr-top-below-map); width: min(680px, calc(100vw - 28px)); }
+}
