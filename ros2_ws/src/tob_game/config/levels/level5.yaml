@@ -7,7 +7,7 @@ level: 5
 name: "최후의 밤"
 
 rules:
-  time_limit_s: 120.0
+  time_limit_s: 180.0
 
 layout:
   # 기존 레벨 5는 레벨 1의 목록을 상속해 c1이 상단에 있어 Lv5 도면과 달랐다.

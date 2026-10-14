@@ -4,7 +4,7 @@ level: 4
 name: "예측 불가"
 
 rules:
-  time_limit_s: 150.0
+  time_limit_s: 180.0
 
 layout:
   treat_zones:
