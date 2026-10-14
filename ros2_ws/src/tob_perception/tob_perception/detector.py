@@ -45,7 +45,7 @@ class Detection:
     bbox: tuple[float, float, float, float]
     class_id: int
     confidence: float
-    
+
 
 class Detector:
     """Load a local PT model once and reuse it for BGR image inference."""
@@ -130,6 +130,12 @@ class Detector:
             ):
                 if not all(math.isfinite(value) for value in [*bbox, confidence]):
                     raise RuntimeError('Model returned nonfinite detection values')
+                if (
+                    not 0.0 <= confidence <= 1.0
+                    or bbox[2] <= bbox[0]
+                    or bbox[3] <= bbox[1]
+                ):
+                    raise RuntimeError('Model returned invalid confidence or bbox area')
                 if int(class_id) != self.target_class_id:
                     continue
                 if confidence < self.confidence_threshold:

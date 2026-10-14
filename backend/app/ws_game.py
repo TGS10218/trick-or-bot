@@ -120,7 +120,10 @@ async def ws_game(ws: WebSocket):
                     await ws.send_text(json.dumps({"t": "err", "m": f"{label}할 수 없음: {err}"}))
             if t == "use" and _role(ws) == "play":
                 # 관전 화면의 사용 요청은 무시한다. 진행 중이 아니거나 가진 게 없어도 조용히 무시한다 (게임 서버가 판정)
-                await game.use_item()
+                # item이 없으면 모래시계 (예전 화면과 호환). 알 수 없는 값은 무시한다
+                kind = msg.get("item", "hourglass")
+                if kind in ("hourglass", "cloak"):
+                    await game.use_item(kind)
             if t == "cdlog":
                 # 브라우저가 보고한 측정값 (서버 시계 기준으로 환산된 ms)
                 log.info("측정 %s: 판정→수신 %.0f ms, 판정→화면에서 사라짐 %.0f ms",

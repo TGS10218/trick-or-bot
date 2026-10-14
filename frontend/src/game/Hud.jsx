@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { hourglassIconUrl } from './hourglassIcon.js';
+import { itemIconUrl } from './itemIcon.js';
 
 // 데드 바이 데이라이트(생존자 상태 아이콘·공포 반경 심장박동)와 제5인격(감지 경고·화면 가장자리 연출)을 참고한 HUD.
 // 값은 모두 서버가 준다: hud = {hp, max, bs(부우 상태), sg(의심 0~1), cc(CCTV 감지)}, heartbeat = 부우와의 거리로 계산한 0~1
@@ -48,10 +48,32 @@ const EyeIcon = ({ open }) => (
   </svg>
 );
 
-// 맵 위의 3D 모래시계를 그대로 찍은 이미지 (hourglassIcon.js). WebGL을 못 쓰면 글자 아이콘
-const HourglassIcon = () => {
-  const [src] = useState(hourglassIconUrl);
-  return src ? <img className="pr-item-img" src={src} alt="" draggable="false" /> : <span className="pr-item-fallback" aria-hidden="true">⌛</span>;
+// 먹어 둔 아이템 칸 종류: 키(1·2)와 문구. 칸 두 개는 항상 이 순서·자리에 있다 (왼쪽부터 모래시계 1, 투명망토 2)
+const ITEM_SLOTS = {
+  hourglass: { label: '모래시계', key: 1, fallback: '⌛', ready: '모래시계: 1 키로 사용', active: '모래시계 사용 중: 타이머와 부우 정지' },
+  cloak: { label: '투명망토', key: 2, fallback: '🧥', ready: '투명망토: 2 키로 사용', active: '투명망토 사용 중: 부우에게 들키지 않음' },
+};
+const NO_ITEM = { held: 0, active: false, remaining: 0 };
+
+// 맵 위의 3D 아이템을 그대로 찍은 이미지 (itemIcon.js). WebGL을 못 쓰면 글자 아이콘
+const ItemIcon = ({ kind }) => {
+  const [src] = useState(() => itemIconUrl(kind));
+  return src ? <img className="pr-item-img" src={src} alt="" draggable="false" /> : <span className="pr-item-fallback" aria-hidden="true">{ITEM_SLOTS[kind].fallback}</span>;
+};
+
+// 항상 보이는 칸. 아직 못 먹었으면 흐린 빈 칸(empty), 가지고 있으면 밝게(ready, 키 안내), 효과 중에는 남은 초(active)
+const ItemSlot = ({ kind, held, active, remaining }) => {
+  const slot = ITEM_SLOTS[kind];
+  const state = active ? 'active' : held > 0 ? 'ready' : 'empty';
+  return (
+    <div className={`pr-item-slot ${kind} ${state}`}
+      title={{ active: slot.active, ready: slot.ready, empty: `${slot.label}: 아직 없음 (먹으면 ${slot.key} 키로 사용)` }[state]}>
+      <ItemIcon kind={kind} />
+      <small>{active ? `${Math.ceil(remaining)}초` : slot.label}</small>
+      {!active && <kbd className="pr-item-key">{slot.key}</kbd>}
+      {held > 1 && <b className="pr-item-count">×{held}</b>}
+    </div>
+  );
 };
 
 // SVG 그라데이션 정의 (한 번만)
@@ -64,9 +86,9 @@ export const HudDefs = () => (
   </svg>
 );
 
-// ---- 왼쪽 하단 상태 바: 초상화 + 하트 + 추적 / 두근두근 / CCTV, 그 오른쪽에 먹어 둔 모래시계 칸 ----
-// item = {held: 먹고 아직 안 쓴 개수, frozen: 효과 중, remaining: 효과 남은 초}. 모두 서버가 준 값이다
-export function StatusBar({ hud, heartbeat, showCctv, item = { held: 0, frozen: false, remaining: 0 } }) {
+// ---- 왼쪽 하단 상태 바: 초상화 + 하트 + 추적 / 두근두근 / CCTV, 그 오른쪽에 먹어 둔 모래시계·투명망토 칸 ----
+// items = {hourglass, cloak}, 각각 {held: 먹고 아직 안 쓴 개수, active: 효과 중, remaining: 효과 남은 초}. 모두 서버가 준 값이다
+export function StatusBar({ hud, heartbeat, showCctv, items = {} }) {
   const hpRatio = hud.max ? hud.hp / hud.max : 1;
   const chase = hud.bs === 'chase';
   const search = hud.bs === 'search';
@@ -86,7 +108,7 @@ export function StatusBar({ hud, heartbeat, showCctv, item = { held: 0, frozen: 
     return undefined;
   }, [hud.hp]);
 
-  useEffect(() => { hourglassIconUrl(); }, []);  // 먹는 순간에 멈칫하지 않게 미리 만들어 둔다
+  useEffect(() => { for (const kind of Object.keys(ITEM_SLOTS)) itemIconUrl(kind); }, []);  // 먹는 순간에 멈칫하지 않게 미리 만들어 둔다
 
   const beatSec = heartbeat > 0 ? 60 / (70 + 90 * heartbeat) : 1;
 
@@ -116,15 +138,7 @@ export function StatusBar({ hud, heartbeat, showCctv, item = { held: 0, frozen: 
         </div>
       </div>
     </div>
-    {(item.held > 0 || item.frozen) && (
-      <div className={`pr-item-slot ${item.frozen ? 'active' : 'ready'}`}
-        title={item.frozen ? '모래시계 사용 중: 타이머와 부우 정지' : '모래시계: 1 키로 사용'}>
-        <HourglassIcon />
-        <small>{item.frozen ? `${Math.ceil(item.remaining)}초` : '모래시계'}</small>
-        {!item.frozen && <kbd className="pr-item-key">1</kbd>}
-        {item.held > 1 && <b className="pr-item-count">×{item.held}</b>}
-      </div>
-    )}
+    {Object.keys(ITEM_SLOTS).map((kind) => <ItemSlot key={kind} kind={kind} {...(items[kind] ?? NO_ITEM)} />)}
     </div>
   );
 }

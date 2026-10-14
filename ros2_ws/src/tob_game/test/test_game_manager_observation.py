@@ -339,8 +339,13 @@ def test_cloak_keeps_raw_diagnostics_but_blocks_capture_and_buffered_expiry(mana
     begin_hold(manager)
     manager._pose = lambda *_: (2., 0.)
     observe_and_tick(manager, 10.3)
-    assert manager.round.hold_s == 0
-    assert manager.states[-1].pumpkin_cloaked
+    # 주워서 보관만 한 동안에는 아무것도 막지 않는다: 잡힘 누적이 이어진다.
+    assert manager.states[-1].held_item_ids == ['test-cloak']
+    assert not manager.states[-1].pumpkin_cloaked
+    assert manager.round.hold_s == pytest.approx(.2)
+    command(manager, GameCommand.Request.USE_CLOAK)
+    assert manager.states[-1].pumpkin_cloaked and not manager.states[-1].held_item_ids
+    assert manager.round.hold_s == 0  # 쓰는 순간 누적이 끊긴다.
     for step in range(1, 51):
         observe_and_tick(manager, 10.3 + step / 10)
         assert manager.round.hp == 3 and manager.round.hold_s == 0
@@ -384,4 +389,7 @@ def test_cloak_cannot_be_collected_from_invalid_or_expired_authority_pose(manage
     manager._tick()
     manager._publish_state()
     assert manager.round.interactions['collected_items'] == ['test-cloak']
+    assert manager.round.interactions['held_items'] == ['test-cloak']
+    assert not manager.states[-1].pumpkin_cloaked  # 주운 것만으로는 시작하지 않는다.
+    command(manager, GameCommand.Request.USE_CLOAK)
     assert manager.states[-1].pumpkin_cloaked

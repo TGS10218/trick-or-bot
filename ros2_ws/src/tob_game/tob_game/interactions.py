@@ -1,15 +1,17 @@
 """Shared, server-owned treat progress and independent item effect clocks.
 
-An hourglass is picked up by walking over it and kept in ``held_items``; the
-freeze starts only when the player uses it (``use_item``). A cloak takes effect
-immediately on pickup and never enters that inventory. Unused items vanish
-with the round.
+An hourglass or a cloak is picked up by walking over it and kept in
+``held_items``; its effect starts only when the player uses that kind of item
+(``use_item``). Unused items vanish with the round.
 
 This module has no ROS, motion, perception, capture, or rendering dependencies.
 Call only during RUNNING, using elapsed game time (which excludes PAUSED).
 """
 
 import math
+
+# Which effect each pickable item kind starts when used.
+_EFFECT_OF_KIND = {'hourglass': 'freeze', 'cloak': 'cloak'}
 
 
 def new_state():
@@ -44,7 +46,7 @@ def _advance_effects(state, elapsed_s):
 
 
 def advance(layout, state, elapsed_s, position, *, time_limit_s=math.inf):
-    """Keep dwell outside, collect each ID once, hold hourglasses, apply cloaks."""
+    """Keep dwell outside, collect each ID once, and hold hourglasses and cloaks."""
     delta_ms = max(0, round(elapsed_s * 1000) - round(state['elapsed_s'] * 1000))
     # Nanosecond clocks avoid display jitter. Dwell retains its millisecond
     # thresholds, including the interval before a between-tick item command.
@@ -74,41 +76,49 @@ def advance(layout, state, elapsed_s, position, *, time_limit_s=math.inf):
         # (for example 2.0 - 1.7 is slightly greater than 0.3).
         if distance <= radius or math.isclose(distance, radius, rel_tol=0, abs_tol=1e-12):
             state['collected_items'].append(item['id'])
-            effect = item['effect']
-            if item['kind'] == 'hourglass' and effect['kind'] == 'freeze':
+            if _EFFECT_OF_KIND.get(item['kind']) == item['effect']['kind']:
                 state['held_items'].append(item['id'])
-            elif effect['kind'] == 'cloak':
-                state['cloak_remaining_s'] = effect['duration_s']
-                state['cloak_blocks_webcams'] = effect['blocks_webcams']
 
 
-def _held_hourglass(layout, state):
+def _held_item(layout, state, kind):
+    """Return the oldest held item of this kind that the level config still defines."""
     items = {item['id']: item for item in layout.get('items', [])}
     return next((items[item_id] for item_id in state['held_items']
                  if item_id in items and items[item_id].get('enabled', False)
-                 and items[item_id]['kind'] == 'hourglass'
-                 and items[item_id]['effect']['kind'] == 'freeze'), None)
+                 and items[item_id]['kind'] == kind
+                 and items[item_id]['effect']['kind'] == _EFFECT_OF_KIND.get(kind)), None)
 
 
-def can_use_item(state, layout):
-    """Only a configured held hourglass can start a non-overlapping freeze."""
-    return state['freeze_remaining_s'] <= 0 and _held_hourglass(layout, state) is not None
+def holds_item(state, layout, kind='hourglass'):
+    """Return whether an unused item of this kind is held (picked up, not yet used)."""
+    return _held_item(layout, state, kind) is not None
 
 
-def use_item(layout, state, elapsed_s=None):
-    """Start the effect of the oldest held item; return its ID, or None if it cannot be used now.
+def can_use_item(state, layout, kind='hourglass'):
+    """Return whether a held item of this kind can start (never over its own running effect)."""
+    running = 'freeze_remaining_s' if kind == 'hourglass' else 'cloak_remaining_s'
+    return kind in _EFFECT_OF_KIND and state[running] <= 0 and holds_item(state, layout, kind)
 
-    Pass the current game time so the freeze starts at the moment of use instead of at
-    the previous tick (the countdown never steps back).
+
+def use_item(layout, state, elapsed_s=None, kind='hourglass'):
+    """Start the effect of the oldest held item of this kind and return its ID.
+
+    Return None if it cannot be used now. Pass the current game time so the effect
+    starts at the moment of use instead of at the previous tick (the countdown never
+    steps back).
     """
-    if not can_use_item(state, layout):
+    if not can_use_item(state, layout, kind):
         return None
-    item = _held_hourglass(layout, state)
+    item = _held_item(layout, state, kind)
     if elapsed_s is not None:
         _advance_effects(state, elapsed_s)
     item_id = item['id']
     state['held_items'].remove(item_id)
-    state['freeze_remaining_s'] = item['effect']['duration_s']
+    if kind == 'hourglass':
+        state['freeze_remaining_s'] = item['effect']['duration_s']
+    else:
+        state['cloak_remaining_s'] = item['effect']['duration_s']
+        state['cloak_blocks_webcams'] = item['effect']['blocks_webcams']
     return item_id
 
 
@@ -118,7 +128,8 @@ def snapshot(layout, state):
                    'stage': treat_stage(state['treat_ms'].get(zone['id'], 0), zone['hold_s']),
                    'completed': state['treat_ms'].get(zone['id'], 0) >= round(zone['hold_s'] * 1000)}
                   for zone in layout.get('treat_zones', [])],
-        'items': [{'id': item['id'], 'collected': item['id'] in state['collected_items'],
+        'items': [{'id': item['id'], 'kind': item['kind'],
+                   'collected': item['id'] in state['collected_items'],
                    'held': item['id'] in state['held_items']}
                   for item in layout.get('items', [])],
     }

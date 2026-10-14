@@ -77,7 +77,7 @@ def test_new_item_and_candy_proposals_use_free_floor_and_preserve_narrow_fans():
     assert pgm.free(*pgm.cell(**layout['candies'][1]['position']))
 
 
-def test_level5_hourglass_is_held_until_used_and_cloak_stays_immediate():
+def test_level5_hourglass_and_cloak_are_both_held_until_used():
     layout = load_level(5)['_common_level']['layout']
     previous = load_level(4)['_common_level']['layout']
     for item, old in zip(layout['items'], previous['items']):
@@ -94,9 +94,11 @@ def test_level5_hourglass_is_held_until_used_and_cloak_stays_immediate():
     assert state['freeze_remaining_s'] == 10 and not state['held_items']
     c = cloak['position']
     interaction_rules.advance(layout, state, 2, (c['x'], c['y']))
-    assert state['cloak_remaining_s'] == 5 and state['cloak_blocks_webcams'] is True
+    assert state['held_items'] == ['cloak-5-1'] and state['cloak_remaining_s'] == 0  # Held like the hourglass.
     assert state['freeze_remaining_s'] == 9
-    assert interaction_rules.use_item(layout, state, 2) is None
+    assert interaction_rules.use_item(layout, state, 2) is None  # The cloak is not an hourglass.
+    assert interaction_rules.use_item(layout, state, 2, 'cloak') == 'cloak-5-1'
+    assert state['cloak_remaining_s'] == 5 and state['cloak_blocks_webcams'] is True and not state['held_items']
     interaction_rules.advance(layout, state, 7, (c['x'], c['y']))
     assert state['cloak_remaining_s'] == 0 and state['freeze_remaining_s'] == 4
     assert interaction_rules.timer_elapsed(state) == 1
