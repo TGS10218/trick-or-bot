@@ -110,6 +110,7 @@ LATCH_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
 
 
 class DockPhase(str, Enum):
+    """도크 복귀 절차의 단계(IDLE → NAV → DOCK → DONE 또는 FAILED)를 나타낸다."""
     IDLE = 'IDLE'      # 할 일 없음(게임 진행 중이거나 시작 전)
     NAV = 'NAV'        # 도크 앞까지 Nav2로 이동 중
     DOCK = 'DOCK'      # 도킹 동작 중
@@ -118,6 +119,7 @@ class DockPhase(str, Enum):
 
 
 class DockAct(str, Enum):
+    """DockSequence가 호출한 쪽에 지금 하라고 알려 주는 행동의 종류(없음, 이동 목표 전송, 도킹 전송)이다."""
     NONE = 'NONE'
     SEND_NAV = 'SEND_NAV'      # 도크 앞 목표를 Nav2에 보낸다
     SEND_DOCK = 'SEND_DOCK'    # 도킹 액션을 보낸다
@@ -127,6 +129,7 @@ class DockSequence:
     """도크 복귀 절차의 단계와 재시도 횟수를 관리한다."""
 
     def __init__(self, nav_tries: int = 3, dock_tries: int = 2) -> None:
+        """이동 시도 횟수(nav_tries)와 도킹 시도 횟수(dock_tries)를 받아 저장하고(최소 1) 처음 상태로 만든다."""
         self.nav_tries = max(1, nav_tries)
         self.dock_tries = max(1, dock_tries)
         self.reset()
@@ -207,6 +210,7 @@ class DockSequence:
 
     @property
     def last_reason(self) -> Optional[str]:
+        """마지막으로 바뀐 단계의 이유 문장을 돌려준다. 아직 없으면 None이다."""
         return self.reason or None
 
 
@@ -223,6 +227,7 @@ def _read_level(path: str, _seen: Tuple[str, ...] = ()) -> dict:
         return data
 
     def merge(base, over):
+        """두 딕셔너리를 깊게 합친다. 같은 키가 둘 다 딕셔너리면 재귀로 합치고, 아니면 over 값이 base 값을 덮는다."""
         out = dict(base)
         for k, v in over.items():
             out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
@@ -266,6 +271,7 @@ class ReturnHomeNode(Node):
     """게임 종료(또는 명시적 요청) → 도크 앞 이동 → 도킹을 한 번 수행한다(절차 계산은 DockSequence)."""
 
     def __init__(self) -> None:
+        """파라미터를 선언해 읽고, 도크 앞·시작·도크 자리 자세를 정하고, publisher·subscriber·service·action client·timer를 만든다. 도크 앞 위치를 모르면 FAILED를 알린다."""
         super().__init__('return_home')
         defaults = {
             'control_period_s': 0.2,
@@ -466,18 +472,23 @@ class ReturnHomeNode(Node):
 
     # ---- 구독·서비스 ----
     def _on_game(self, msg: GameState) -> None:
+        """/tob/game/state 콜백: 최근 게임 상태와 받은 시각을 저장한다."""
         self._game, self._game_rx = msg, self.get_clock().now()
 
     def _on_safety(self, msg: SafetyState) -> None:
+        """safety topic 콜백: 최근 안전 상태(이동 허용 여부)와 받은 시각을 저장한다."""
         self._safety, self._safety_rx = msg, self.get_clock().now()
 
     def _on_dock_status(self, msg: DockStatus) -> None:
+        """<ns>/dock_status 콜백: 이 로봇의 도킹 여부(is_docked)를 저장한다."""
         self._docked = bool(msg.is_docked)
 
     def _on_peer_dock_status(self, msg: DockStatus) -> None:
+        """peer_dock_status_topic 콜백: 상대 로봇의 도킹 여부와 받은 시각을 저장한다."""
         self._peer_docked, self._peer_rx = bool(msg.is_docked), self.get_clock().now()
 
     def _on_pose(self, msg: PoseWithCovarianceStamped) -> None:
+        """amcl_pose 콜백: 위치추정의 (x, y, 방향)과 시각을 저장하고, 시작 절차가 위치를 알린 뒤에 온 값이면 그 응답(_pose_after)으로도 기록한다."""
         self._pose_seen = True
         self._amcl_stamp = rclpy.time.Time.from_msg(msg.header.stamp)
         q = msg.pose.pose.orientation
@@ -508,9 +519,11 @@ class ReturnHomeNode(Node):
 
     # ---- 판단 ----
     def _age_s(self, rx) -> float:
+        """rx(마지막으로 받은 시각)가 지난 지 몇 초인지 돌려준다. 한 번도 못 받았으면 무한대(inf)이다."""
         return float('inf') if rx is None else (self.get_clock().now() - rx).nanoseconds / 1e9
 
     def _game_running(self) -> bool:
+        """게임 상태를 최근(game_timeout_s 이내)에 받았고 phase가 RUNNING 또는 PAUSED이면 참이다."""
         return (self._game is not None and self._age_s(self._game_rx) <= self._game_timeout
                 and self._game.phase in (GameState.RUNNING, GameState.PAUSED))
 
@@ -527,6 +540,7 @@ class ReturnHomeNode(Node):
         return ended or self._manual
 
     def _motion_allowed(self) -> bool:
+        """이동이 허용된 상태인가. require_safety가 꺼져 있으면 항상 참이고, 켜져 있으면 safety 메시지가 motion_allowed이며 유효 시간 안일 때만 참이다."""
         if not self._need_safety:
             return True
         msg = self._safety
@@ -536,6 +550,7 @@ class ReturnHomeNode(Node):
 
     # ---- 주기 처리 ----
     def _tick(self) -> None:
+        """주기 타이머(control_period_s) 콜백: 복귀 요청 여부를 판단해 DockSequence를 시작·중단하고, Nav2 기동·타임아웃 검사·행동 전송을 하고, 단계가 바뀌면 로그와 status를 낸다."""
         now = self.get_clock().now()
         self._poll_nav2_process(now)
         self._startup_tick(now)
@@ -733,6 +748,7 @@ class ReturnHomeNode(Node):
         self._pose_pub.publish(msg)
 
     def _send_undock(self) -> None:
+        """Undock 액션 목표를 보낸다. 서버가 아직 안 보이면 경고를 내고 다음 주기에 다시 요청하도록 StartSequence에 알린다."""
         if not self._undock_client.server_is_ready():
             self.get_logger().warn('Undock 서버(<ns>/undock)가 아직 안 보인다. 계속 기다린다', throttle_duration_sec=10.0)
             self._startup.retry_undock(self.get_clock().now().nanoseconds / 1e9)     # 서버가 보일 때까지 다음 주기에 다시 요청한다
@@ -742,6 +758,7 @@ class ReturnHomeNode(Node):
         future.add_done_callback(self._on_undock_response)
 
     def _on_undock_response(self, future) -> None:
+        """Undock 목표의 수락 응답 콜백: 거절됐으면 StartSequence에 실패를 알리고, 수락됐으면 결과 콜백(_on_undock_done)을 건다."""
         handle = future.result()
         if handle is None or not handle.accepted:
             self.get_logger().warn('언도킹 요청이 거절됐다')
@@ -750,6 +767,7 @@ class ReturnHomeNode(Node):
         handle.get_result_async().add_done_callback(self._on_undock_done)
 
     def _on_undock_done(self, future) -> None:
+        """Undock 결과 콜백: 결과의 is_docked가 False(도크 밖)이면 성공으로 보고 StartSequence에 알린다."""
         result = future.result()
         ok = bool(result is not None and result.result.is_docked is False)
         self.get_logger().info(f'언도킹 {"끝: 도크 밖" if ok else "결과가 도크 밖이 아니다. 로봇을 확인할 것"}')
@@ -776,6 +794,7 @@ class ReturnHomeNode(Node):
 
     # ---- 탈출존에서 빠져나오기 ----
     def _on_odom(self, msg: Odometry) -> None:
+        """odom 콜백: odom 위치·방향을 저장하고, 속도가 기준을 넘으면 마지막 움직임 시각(_last_motion_s)을 갱신한다."""
         q = msg.pose.pose.orientation
         self._odom = (msg.pose.pose.position.x, msg.pose.pose.position.y, 2.0 * math.atan2(q.z, q.w))
         v, w = msg.twist.twist.linear, msg.twist.twist.angular
@@ -790,6 +809,7 @@ class ReturnHomeNode(Node):
         return math.hypot(self._pose[0] - cx, self._pose[1] - cy) <= r + self._exit_margin
 
     def _exit_publish(self, lin: float, ang: float) -> None:
+        """/cmd_vel(TwistStamped)로 직진 속도 lin[m/s]과 회전 속도 ang[rad/s]을 발행한다. 빠져나오기 동작에서만 쓴다."""
         msg = TwistStamped()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = 'base_link'
@@ -798,6 +818,7 @@ class ReturnHomeNode(Node):
         self._cmd_pub.publish(msg)
 
     def _exit_start(self, now) -> None:
+        """빠져나오기를 시작한다: odom과 map의 방향 차이를 구해 TURN 단계로 들어간다. odom이나 위치추정이 없으면 경고를 내고 DONE으로 건너뛴다."""
         if self._odom is None or self._pose is None:
             self.get_logger().warn('odom·위치추정을 못 받아 빠져나오기를 건너뛴다')
             self._exit_phase = 'DONE'
@@ -843,6 +864,7 @@ class ReturnHomeNode(Node):
         self._exit_publish(self._exit_speed, max(-0.3, min(0.3, 0.8 * err)))
 
     def _frame_id(self) -> str:
+        """frame_id 파라미터(초기 위치 메시지의 좌표계)를 돌려준다."""
         return self.get_parameter('frame_id').value
 
     def _nav2_active(self) -> bool:
@@ -892,6 +914,7 @@ class ReturnHomeNode(Node):
 
     # ---- 결과 처리 ----
     def _on_nav_result(self, token: int, state: Nav2State) -> None:
+        """Nav2Client 결과 콜백: 이전에 취소한 목표(token 불일치)나 NAV 단계가 아닐 때의 결과는 무시한다. 성공이면 DockSequence에 성공을, 우리가 중단한 취소가 아닌 실패이면 실패를 알리고 재시도 대기 시간을 둔다."""
         if token != self._nav_token or self._seq.phase != DockPhase.NAV:
             return   # 우리가 취소한 이전 목표의 결과는 무시한다
         self.get_logger().info(f'도크 앞 이동 목표 {token} 결과: {state.value}')
@@ -904,6 +927,7 @@ class ReturnHomeNode(Node):
             self._not_before = self.get_clock().now() + Duration(seconds=self._retry_wait)
 
     def _on_dock_response(self, token: int, future) -> None:
+        """Dock 목표의 수락 응답 콜백: 오래된 token이면 무시한다. 거절되면 도킹 실패로 처리하고, 수락되면 결과 콜백(_on_dock_done)을 건다."""
         if token != self._dock_token or self._seq.phase != DockPhase.DOCK:
             return
         handle = future.result()
@@ -915,6 +939,7 @@ class ReturnHomeNode(Node):
         handle.get_result_async().add_done_callback(lambda f, t=token: self._on_dock_done(t, f))
 
     def _on_dock_done(self, token: int, future) -> None:
+        """Dock 결과 콜백: 오래된 token이면 무시한다. 결과의 is_docked를 로그에 남기고 _finish_dock에 넘긴다."""
         if token != self._dock_token or self._seq.phase != DockPhase.DOCK:
             return
         result = future.result()
@@ -923,6 +948,7 @@ class ReturnHomeNode(Node):
         self._finish_dock(docked)
 
     def _finish_dock(self, docked: bool) -> None:
+        """도킹 한 번이 끝났을 때 처리한다: 목표 handle을 지우고 DockSequence에 결과를 알리며, 실패면 재시도 대기 시간을 둔다."""
         self._dock_handle = None
         self._seq.on_dock_result(docked)
         if not docked:
@@ -930,6 +956,7 @@ class ReturnHomeNode(Node):
 
     # ---- 중단 ----
     def _cancel_dock(self) -> None:
+        """진행 중인 도킹 목표가 있으면 취소를 요청하고 handle을 지운다."""
         if self._dock_handle is not None:
             self._dock_handle.cancel_goal_async()
             self._dock_handle = None
@@ -957,10 +984,12 @@ class ReturnHomeNode(Node):
         self._last_phase = DockPhase.IDLE
 
     def _publish_status(self, text: str) -> None:
+        """return_home/status topic(latched)에 상태 문장을 발행한다."""
         self._status_pub.publish(String(data=text))
 
     # ---- 이 로봇의 Nav2를 필요할 때만 켜고 끈다(manage_nav2) ----
     def _start_nav2(self) -> None:
+        """manage_nav2가 켜져 있고 아직 안 켠 경우에 이 로봇의 Nav2(ros2 launch)를 새 프로세스 그룹으로 켜고 로그를 /tmp에 남긴다. 켜지 못하면 오류를 로그로 남긴다."""
         if not self._manage_nav2 or self._proc is not None:
             return
         self._nav2_ok, self._active_future = False, None
@@ -993,6 +1022,7 @@ class ReturnHomeNode(Node):
             pass
 
     def _poll_nav2_process(self, now) -> None:
+        """켠 Nav2 프로세스를 점검한다: 끝났으면 핸들을 지우고(예기치 않은 종료면 경고), 종료 신호를 보낸 지 10 s가 지났는데도 살아 있으면 SIGKILL로 강제로 끈다."""
         if self._proc is None:
             return
         if self._proc.poll() is not None:
@@ -1018,6 +1048,7 @@ class ReturnHomeNode(Node):
 
 
 def main(args=None) -> None:
+    """rclpy를 초기화하고 ReturnHomeNode를 spin하며, 끝날 때 Nav2 정리·node 파괴·rclpy 종료를 한다."""
     rclpy.init(args=args)
     node = ReturnHomeNode()
     try:

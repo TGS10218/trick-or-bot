@@ -68,6 +68,7 @@ POSE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
 
 
 def _dist(a: Point, b: Point) -> float:
+    """두 지점 (x, y) 사이의 평면 직선거리[m]를 구한다."""
     return math.hypot(a[0] - b[0], a[1] - b[1])
 
 
@@ -96,6 +97,7 @@ class BooControllerNode(Node):
     """
 
     def __init__(self) -> None:
+        """파라미터를 읽어 FSM·Nav2 클라이언트·잡힘 감시기를 만들고, 구독·발행·0.1초 타이머(_tick)를 설정한다."""
         super().__init__('boo_controller')
         self._declare_params()
         p = self.get_parameter
@@ -271,6 +273,7 @@ class BooControllerNode(Node):
     # ---- 구독 콜백 ----
     # 아래 세 콜백은 최신 메시지와 받은 시각만 저장한다. 판단은 _tick에서 한다.
     def _on_obs(self, msg: TargetObservation) -> None:
+        """TargetObservation을 받으면 최신 메시지와 받은 시각을 저장하고, 관측 통계(전체·감지·사용 가능·거부 이유별 횟수)를 센다."""
         self._obs, self._obs_rx = msg, self.get_clock().now()
         st = self._obs_stat
         st['n'] += 1
@@ -321,6 +324,7 @@ class BooControllerNode(Node):
 
 
     def _on_game(self, msg: GameState) -> None:
+        """GameState를 받아 저장한다. 새 round_id가 연속으로 확인되면 새 라운드로 초기화하고, 투명망토·모래시계 상태와 레벨별 순찰 경로도 갱신한다."""
         if self._round_id is not None and msg.round_id != self._round_id:
             # 같은 새 round_id가 연속으로 와야 라운드 변경으로 본다. 게임 관리 노드와 손으로 낸 topic pub처럼
             # 발행자가 둘이라 서로 다른 round_id가 번갈아 들어오면 연속이 끊겨 초기화하지 않는다
@@ -453,6 +457,7 @@ class BooControllerNode(Node):
         self._round_start = self.get_clock().now()
 
     def _on_safety(self, msg: SafetyState) -> None:
+        """SafetyState를 받아 최신 메시지와 받은 시각을 저장한다."""
         self._safety, self._safety_rx = msg, self.get_clock().now()
 
     # ---- 초기 위치 ----
@@ -461,12 +466,14 @@ class BooControllerNode(Node):
         return self._start_ready or not self._wait_start
 
     def _on_start_ready(self, msg: Bool) -> None:
+        """시작 준비 신호(Bool)가 바뀌면 값을 저장하고 바뀐 사실을 log로 남긴다."""
         if bool(msg.data) != self._start_ready:
             self._start_ready = bool(msg.data)
             self.get_logger().info('시작 준비 완료: 이동을 시작할 수 있다' if self._start_ready
                                    else '시작 준비 신호가 꺼졌다: 이동하지 않고 기다린다')
 
     def _on_boo_pose(self, msg: PoseStamped) -> None:
+        """Boo의 위치(PoseStamped)에서 x, y를 저장하고 받은 시각을 기록한다."""
         self._boo_xy = (msg.pose.position.x, msg.pose.position.y)
         self._boo_xy_rx = self.get_clock().now()
 
@@ -861,6 +868,7 @@ class BooControllerNode(Node):
 
 
 def main(args=None) -> None:
+    """node를 만들어 spin하고, 종료할 때 node를 정리한 뒤 rclpy를 shutdown한다."""
     rclpy.init(args=args)
     node = BooControllerNode()
     try:
