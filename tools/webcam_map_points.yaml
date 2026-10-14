@@ -1,31 +1,51 @@
-# webcam_map_points.yaml 수정 제안: webcam1은 기존 값, webcam2는 새 측정값.
+# webcam1과 webcam2의 측정 좌표.
 # map XY: 로봇 base_link 위치(m).
-# webcam2 픽셀: 바닥에서 0.35m 높이의 부착점. base_link의 거의 수직 위라는 측정 전제.
+# 두 카메라 픽셀: 바닥에서 0.35m 높이의 부착점. base_link의 거의 수직 위라는 측정 전제.
 # p1~p12: H 계산점. T1~T4: 계산에 포함하지 않는 검증점.
 # 두 목록의 id와 role을 동일하게 유지한다.
 # 높이 설명은 기록용 주석이며 기존 calibrate_webcam.py의 출력 plane 설정을 변경하지 않는다.
 frame_id: map
 units: m
 map_reference: null  # 실제 사용한 지도 식별 정보는 아직 미확인.
-image_width: 640     # 기존 조건을 유지한 제안값. 이번 측정의 원본 해상도 확인 필요.
+image_width: 640
 image_height: 480
 
-# webcam1: 기존 좌표 유지.
+# webcam1: 새 map XY. z는 XY 호모그래피 입력에서 제외.
 map_points_01:
-  - {id: p1, x: -1.089, y: -1.145, role: calibration}
-  - {id: p2, x: -1.398, y: -1.409, role: calibration}
-  - {id: p3, x: -1.673, y: -1.748, role: calibration}
-  - {id: p4, x: -2.084, y: -1.613, role: calibration}
-  - {id: p5, x: -1.636, y: -1.180, role: calibration}
-  - {id: p6, x: -1.222, y: -0.905, role: calibration}
+  - {id: p1, x: -1.0173625863569702, y: -1.2140890401416442, role: calibration}
+  - {id: p2, x: -1.143699218775637, y: -1.3546033272771933, role: calibration}
+  - {id: p3, x: -1.536010867128814, y: -1.5569136412829656, role: calibration}
+  - {id: p4, x: -1.7255669135365135, y: -1.780032984121262, role: calibration}
+  - {id: p5, x: -1.3089607558007672, y: -0.853995603190032, role: calibration}
+  - {id: p6, x: -1.5555719414994555, y: -1.0373484772375603, role: calibration}
+  - {id: p7, x: -1.8884468377293429, y: -1.3196233329042384, role: calibration}
+  - {id: p8, x: -2.2286380034125566, y: -1.6249022648526212, role: calibration}
+  - {id: p9, x: -1.508818813906086, y: -0.584125206302919, role: calibration}
+  - {id: p10, x: -1.7922692657906991, y: -0.7882607602795364, role: calibration}
+  - {id: p11, x: -2.0473851159977032, y: -1.185201154074067, role: calibration}
+  - {id: p12, x: -2.126616107150479, y: -1.4353918751119017, role: calibration}
+  - {id: T1, x: -1.2957594172899918, y: -1.0752830934889288, role: validation}
+  - {id: T2, x: -1.84523176143647, y: -1.5700398260003596, role: validation}
+  - {id: T3, x: -1.653441571485814, y: -0.8405209303336316, role: validation}
+  - {id: T4, x: -2.079475141682679, y: -1.4335581342310753, role: validation}
 
 cam_points_01:
-  - {id: p1, u: 529, v: 325, role: calibration}
-  - {id: p2, u: 328, v: 284, role: calibration}
-  - {id: p3, u: 160, v: 257, role: calibration}
-  - {id: p4, u: 174, v: 174, role: calibration}
-  - {id: p5, u: 363, v: 197, role: calibration}
-  - {id: p6, u: 553, v: 248, role: calibration}
+  - {id: p1, u: 494, v: 196, role: calibration}
+  - {id: p2, u: 415, v: 179, role: calibration}
+  - {id: p3, u: 219, v: 114, role: calibration}
+  - {id: p4, u: 60, v: 101, role: calibration}
+  - {id: p5, u: 501, v: 80, role: calibration}
+  - {id: p6, u: 382, v: 63, role: calibration}
+  - {id: p7, u: 232, v: 31, role: calibration}
+  - {id: p8, u: 84, v: 8, role: calibration}
+  - {id: p9, u: 517, v: 38, role: calibration}
+  - {id: p10, u: 391, v: 15, role: calibration}
+  - {id: p11, u: 241, v: 5, role: calibration}
+  - {id: p12, u: 151, v: 3, role: calibration}
+  - {id: T1, u: 430, v: 110, role: validation}
+  - {id: T2, u: 155, v: 60, role: validation}
+  - {id: T3, u: 420, v: 34, role: validation}
+  - {id: T4, u: 159, v: 13, role: validation}
 
 # webcam2: 새 map XY. z와 orientation은 XY 호모그래피 입력에서 제외.
 map_points_02:
