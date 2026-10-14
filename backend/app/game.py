@@ -214,25 +214,24 @@ class Game:
                 await self.set_hud(cc=0)
             await self._sync_boo()
 
-    async def use_item(self) -> bool:
-        """먹어 둔 아이템(모래시계)을 쓴다. 진행 중이 아니거나 가진 게 없거나 효과가 이미 진행 중이면 조용히 무시한다.
+    async def use_item(self, kind: str = 'hourglass') -> bool:
+        """먹어 둔 아이템(kind = hourglass | cloak)을 쓴다. 진행 중이 아니거나 가진 게 없거나 같은 효과가 이미 진행 중이면 조용히 무시한다.
 
         ROS 모드에서는 game_manager가 판정하고 결과는 다음 GameState로 돌아온다.
         """
-        if self.state != 'run' or not self.interactions['held_items']:
+        layout = self.level['_common_level']['layout']
+        if self.state != 'run' or not interaction_rules.holds_item(self.interactions, layout, kind):
             return False
         if self.bridge.remote_game:
-            if (not self.interactions_linked or not interaction_rules.can_use_item(
-                    self.interactions, self.level['_common_level']['layout'])):
+            if not self.interactions_linked or not interaction_rules.can_use_item(self.interactions, layout, kind):
                 return False
-            accepted, message = await self.bridge.request_use_item(self.round_id)
+            accepted, message = await self.bridge.request_use_item(self.round_id, kind)
             if not accepted:
                 log.info('아이템 사용 거절: %s', message)
             return accepted
         was_frozen = self._freeze_active()
         was_cloaked = self._cloak_active()
-        if interaction_rules.use_item(self.level['_common_level']['layout'], self.interactions,
-                                      time.time() - self.t0) is None:
+        if interaction_rules.use_item(layout, self.interactions, time.time() - self.t0, kind) is None:
             return False
         self._sync_mock_freeze()
         await self._sync_cloak_change(was_cloaked)

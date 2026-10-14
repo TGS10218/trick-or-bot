@@ -193,7 +193,8 @@ class MockBridge(Bridge):
     """가짜 펌킨: 마지막 cmd_vel을 시간에 대해 적분해 움직이고, 가짜 카메라 JPEG를 만든다.
 
     벽은 Collision Monitor를 흉내 낸다: 전진 명령일 때 로봇 앞 사각형 안에 벽이 있으면 정지한다
-    (전진+회전도 정지, 후진·제자리 회전은 통과).
+    (전진+회전도 정지, 제자리 회전은 통과).
+    mock에서는 후진하지 않는다: 음수 선속도는 0으로 바꾸고 회전만 남긴다.
 
     가짜 부우는 순찰선을 왕복하고, 관리자 회수(override) 중에는 펌킨처럼 속도 명령을 적분한다.
     도킹은 요청 MOCK_DOCK_S초 뒤 상태만 뒤집고, 배터리는 고정 값이다.
@@ -268,6 +269,7 @@ class MockBridge(Bridge):
             self._boo_brain.reset()
 
     def send_cmd(self, lin: float, ang: float) -> None:
+        lin = max(lin, 0.0)  # mock은 후진 없음 (S·S+A/D는 정지·제자리 회전)
         with self._lock:
             self._blocked = lin > 0 and self._wall_ahead()
             if self._blocked:
