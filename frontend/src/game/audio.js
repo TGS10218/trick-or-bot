@@ -101,6 +101,7 @@ const VOICE_VERSIONS = {
   boo_gotcha: ['부우우', '부!'],  // 둘 다 유령 효과, 녹음이 다르다
   boo_no_candy: ['+5'], boo_hmm: ['+5'], boo_gate: ['+5'], boo_ending: ['+3'],
   pumpkin_phew: ['+2', '+4'], pumpkin_tot: ['+2', '+4'],
+  boo_chase: ['+5 메아리'],  // 추적 시작 "먹지말라고" (돌진 대사에서 옮김, 빠라바라바라밤 없이)
 };
 
 const buffers = {};     // 파일 경로 → 디코딩한 소리 (한 번만 불러온다)
@@ -170,6 +171,17 @@ export function stopGameSounds() {
 // startAt: 파일의 몇 초 지점부터 틀지 (일시정지 뒤 째깍을 끊긴 자리부터 이어 틀 때)
 export async function playSfx(name, startAt = 0) {
   playGameSound(await load(`sfx/${name}.mp3`), 'sfx', startAt);
+}
+
+// 남은 시간 째깍: 모래시계로 시간이 멈추면 이것만 끊고, 풀리면 남은 시간에 맞는 자리부터 다시 튼다
+let tickSrc = null;
+export async function playTick(startAt = 0) {
+  stopTick();
+  tickSrc = playGameSound(await load('sfx/clock_tick.mp3'), 'sfx', startAt);
+}
+export function stopTick() {
+  if (tickSrc) tickSrc.stop();
+  tickSrc = null;
 }
 
 // 버튼 클릭음: 화면이 바뀌어도 끊기지 않게 따로 낸다

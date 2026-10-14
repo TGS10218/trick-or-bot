@@ -11,8 +11,14 @@
 /* 상단 시간·수집 HUD는 topHud.css에서 관리한다. */
 
 /* 탈출문 안내 */
-.pr-gatehint { width: 100%; text-align: center; padding: 6px 14px;
-               border-radius: 10px; background: rgba(40, 10, 70, .7); color: #f3e8ff; font-weight: 600; white-space: nowrap; }
+/* 상단 바 아래 알림 줄(탈출 안내 · 알림 · 아이템 효과): 글자 크기 · 굵기 · 여백을 하나로 맞춘다 */
+.pr-gatehint, .pr-toast, .pr-freeze, .pr-cloak { font: 800 18px 'NanumSquareRound', 'Noto Sans KR', sans-serif; padding: 8px 18px; border-radius: 12px; white-space: nowrap; }
+.pr-gatehint { width: 100%; text-align: center; background: rgba(40, 10, 70, .7); color: #f3e8ff; }
+/* 알림이 사라질 때: 흐려지면서 높이를 접는다. 줄 간격(6px)도 같이 줄여 아래 알림이 끝까지 부드럽게 올라온다 */
+.pr-fade { max-height: 80px; }
+.pr-fade.wide { width: 100%; }
+.pr-fade.out { overflow: hidden; animation: pr-fade-out .3s ease-in forwards; }
+@keyframes pr-fade-out { to { max-height: 0; opacity: 0; margin-bottom: -6px; } }
 .pr-gatebar { margin-top: 5px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.15); overflow: hidden; }
 .pr-gatebar i { display: block; height: 100%; background: linear-gradient(90deg, #a855f7, #ffb347); transition: width .1s linear; }
 
@@ -183,9 +189,8 @@
   70% { transform: translateX(calc(-50% + 4px)); }
   100% { transform: translateX(-50%); }
 }
-.pr-toast { position: absolute; top: 120px; left: 50%; transform: translateX(-50%); padding: 8px 18px; border-radius: 10px;
-            background: rgba(120, 40, 200, .85); color: #fff; font-weight: 700; animation: pr-pop .35s ease-out; white-space: nowrap; }
-@keyframes pr-pop { from { transform: translateX(-50%) scale(.6); opacity: 0; } }
+.pr-toast { background: rgba(120, 40, 200, .85); color: #fff; animation: pr-pop .35s ease-out; }
+@keyframes pr-pop { from { transform: scale(.6); opacity: 0; } }
 
 /* 가운데 안내 화면: 시작 전 / 게임오버 / 클리어 */
 .pr-overlay { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(5, 2, 12, .62); text-align: center; }
@@ -238,5 +243,5 @@
 .pr-cam-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #c9b8d8; font-size: 18px; background: #000; }
 
 /* Server-owned hourglass effect; this label never advances an effect clock. */
-.pr-freeze { color:#bcefff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #82dfff66; border-radius:9px; background:#0b314bcc; }
-.pr-cloak { color:#e2e8ff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #c9cfff77; border-radius:9px; background:#242a48dd; }
+.pr-freeze { color:#bcefff; border:1px solid #82dfff66; background:#0b314bcc; }
+.pr-cloak { color:#e2e8ff; border:1px solid #c9cfff77; background:#242a48dd; }

@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { PumpkinAnimationController, PUMPKIN_EVENT } from '../src/game/PumpkinAnimationController.js';
 import { PUMPKIN_URL, createPumpkinModel } from '../src/game/pumpkinModel.js';
 import { createPumpkinCloak } from '../src/game/pumpkinCloak.js';
+import { createPumpkinCry } from '../src/game/pumpkinCry.js';
 
 const close = (actual, expected, tolerance = 1e-7) =>
   assert.ok(Math.abs(actual - expected) < tolerance, `${actual} != ${expected}`);
@@ -67,6 +68,32 @@ function snapshot(root) {
   }));
   return result;
 }
+
+test('result crying moves arms vertically and slides the hat once without accumulating offsets', t => {
+  const animation = loaded(t, { fadeSeconds: 0 });
+  animation.handleEvent(PUMPKIN_EVENT.FAILED);
+  const sample = createPumpkinCry({ ...source, scene: animation.root }, animation);
+  const arms = ['Candy_arm', 'Free_arm'].map(name => node(animation, name));
+  const hat = node(animation, 'Hat_follow');
+  sample(0);
+  const initial = arms.map(arm => ({ position: arm.position.clone(), rotation: arm.quaternion.clone() }));
+  const hatStart = hat.position.clone();
+  sample(.35);
+  arms.forEach((arm, i) => assert.ok(arm.position.y > initial[i].position.y));
+  for (const time of [1.2, 2.6, 3.2, 120]) {
+    sample(time);
+    arms.forEach((arm, i) => {
+      close(arm.position.x, initial[i].position.x);
+      close(arm.position.z, initial[i].position.z);
+      assert.deepEqual(arm.quaternion.toArray(), initial[i].rotation.toArray());
+    });
+  }
+  close(hat.position.x - hatStart.x, 1.12);
+  sample(3.2);
+  const settled = snapshot(animation.root);
+  sample(3.2);
+  assert.deepEqual(snapshot(animation.root), settled);
+});
 
 test('shipped Pumpkin has seven compatible clips and retains original torso dimensions', () => {
   assert.deepEqual(source.animations.map(clip => clip.name), [

@@ -68,7 +68,6 @@
 }
 .pr-top-notices { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 5px; }
 .pr-top-notices:empty { display: none; }
-.pr-top-notices .pr-freeze, .pr-top-notices .pr-cloak { font-size: 12px; }
 @media (max-width: 895px) {
   /* Keep the existing 260px minimap intact on narrow windows. */
   .pr-top { top: var(--pr-top-below-map); width: min(680px, calc(100vw - 28px)); }

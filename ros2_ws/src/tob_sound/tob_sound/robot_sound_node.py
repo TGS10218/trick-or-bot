@@ -66,14 +66,25 @@ WALL_BUMP = [(700, 0.08), (REST, 0.03)] + glide(900, 1500, 0.10, 4) + glide(1500
 ITEM_GET = [(1568, 0.06), (2093, 0.06), (1568, 0.06), (2093, 0.15)]               # 아이템 획득
 HOURGLASS_ON = glide(1600, 500, 0.50) + [(REST, 0.10), (500, 0.20)]               # 모래시계: 시간 멈춤
 HOURGLASS_OFF = glide(500, 1600, 0.40)                                            # 모래시계 끝
-TREAT_DONE = [(784, 0.08), (1047, 0.08), (1319, 0.08), (1568, 0.30)]              # 트릿존 완료
+# 트릿존 완료 팡파레 "빠바바밤-빠밤!"
+TREAT_DONE = [(1568, 0.10), (2093, 0.10), (2637, 0.10), (3136, 0.15), (REST, 0.05), (2637, 0.10), (3136, 0.40)]
+# 트릿존에 머무는 동안 펌킨이 "트릭 올 트릿"을 외친다: 녹음 리듬 그대로 "딴-딴-딴↗" (세 음절 같은 길이, 마지막만 살짝 위·길게)
+#   1/3 · 2/3 · 다 참에 한 번씩, 높이는 도 · 미 · 솔 (웹 불빛 소리와 같은 높이). 세 번째 뒤에 TREAT_DONE
+TREAT_CALL = {1: [(2093, 0.17), (REST, 0.05), (2093, 0.17), (REST, 0.05), (2349, 0.24)],
+              2: [(2637, 0.17), (REST, 0.05), (2637, 0.17), (REST, 0.05), (2960, 0.24)],
+              3: [(3136, 0.17), (REST, 0.05), (3136, 0.17), (REST, 0.05), (3520, 0.24)]}
+CLOAK_ON = [(2637, 0.05), (3136, 0.05)] * 3 + glide(3136, 1800, 0.35)               # 투명망토 "샤라락~ 스윽" (사라짐)
+CLOAK_OFF = glide(1800, 2600, 0.10) + [(REST, 0.03), (2637, 0.10)]                # 투명망토 끝 "뿅!" (다시 보임)
 PUMPKIN_PHEW = glide(900, 500, 0.50)                                               # 따돌림 "휴우~"
 
 # 두 로봇이 같이 내는 소리: (부우 음표, 펌킨 음표). 앞의 REST = 상대 차례 기다리기
 DUO_START = ([(784, 0.12), (988, 0.12), (1047, 0.45)],                            # 시작 "띠띠띵~" (한 옥타브 차이)
              [(1568, 0.12), (1976, 0.12), (2093, 0.45)])
-DUO_CLEAR = ([(REST, 1.10)] + glide(900, 650, 0.50, 5),                           # 클리어: 펌킨 팡파레 → 부우 시무룩
-             [(1568, 0.10), (2093, 0.10), (2637, 0.10), (3136, 0.15), (REST, 0.05), (2637, 0.10), (3136, 0.40)])
+# 클리어: 펌킨 "빠밤!" → 부우 "빠밤!"(한 옥타브 아래) → 한 음 올려 한 번 더 → 둘이 같이 "빠바바밤~!" (도미솔 화음)
+DUO_CLEAR = ([(REST, 0.40), (1047, 0.10), (1319, 0.25), (REST, 0.45), (1175, 0.10), (1397, 0.25), (REST, 0.05),
+              (1047, 0.10), (1319, 0.12), (1047, 0.10), (1319, 0.60)],
+             [(2093, 0.10), (2637, 0.25), (REST, 0.45), (2349, 0.10), (2794, 0.25), (REST, 0.45),
+              (2637, 0.10), (3136, 0.12), (2637, 0.10), (3136, 0.60)])
 DUO_HIT = (glide(1300, 1000, 0.20),                                               # 잡힘: 부우 "부!" → 펌킨 "읏↘" 작게 움찔
            [(REST, 0.35)] + glide(2000, 1700, 0.20, 5))
 DUO_GATE = ([(REST, 0.75), (1000, 0.10), (REST, 0.04)] + glide(1000, 1400, 0.25),  # 문 열림: 펌킨 "반짝↗" → 부우 "엥?!"
@@ -162,6 +173,8 @@ class RobotSoundNode(Node):
         super().__init__('robot_sound_node')
         self.declare_parameter('heartbeat_radius_m', 2.0)  # 웹 레벨 설정의 heartbeat_radius_m와 같은 값
         self.heartbeat_radius = self.get_parameter('heartbeat_radius_m').value
+        self.declare_parameter('treat_hold_s', 4.0)  # 레벨 설정의 트릿존 hold_s와 같은 값 (지금 레벨 모두 4초)
+        self.treat_hold_s = self.get_parameter('treat_hold_s').value
 
         self.boo_pub = self.create_publisher(AudioNoteVector, '/robot1/cmd_audio', 10)
         self.pumpkin_pub = self.create_publisher(AudioNoteVector, '/robot2/cmd_audio', 10)
@@ -180,7 +193,8 @@ class RobotSoundNode(Node):
         self.exit_enabled = False
         self.boo_frozen = False
         self.item_count = 0
-        self.treat_count = 0
+        self.treat_stage = {}   # 트릿존 id → 지금까지 찬 단계 (0~3)
+        self.cloaked = False
         self.behavior = None
         self.wall = False
         self.last_huh = 0.0
@@ -227,15 +241,39 @@ class RobotSoundNode(Node):
             self.play_pumpkin(HOURGLASS_OFF)
         if len(msg.collected_item_ids) > self.item_count:
             self.play_pumpkin(ITEM_GET)
-        if len(msg.completed_treat_ids) > self.treat_count:
-            self.play_pumpkin(TREAT_DONE)
+        self.check_treat_steps(msg)
+        if msg.pumpkin_cloaked and not self.cloaked:
+            self.play_pumpkin(CLOAK_ON)
+        if not msg.pumpkin_cloaked and self.cloaked:
+            self.play_pumpkin(CLOAK_OFF)
         self.update_song(msg)
 
         self.phase = msg.phase
         self.exit_enabled = msg.exit_enabled
         self.boo_frozen = msg.boo_frozen
         self.item_count = len(msg.collected_item_ids)
-        self.treat_count = len(msg.completed_treat_ids)
+        self.cloaked = msg.pumpkin_cloaked
+
+    # 트릿존에 머문 시간으로 단계를 센다 (game_manager의 treat_stage와 같은 계산: 1/3 · 2/3 · 다 참)
+    #   단계가 새로 찬 순간에만 외친다. 다 차면(3단계) 외침 바로 뒤에 완료 팡파레를 이어서 낸다
+    def check_treat_steps(self, msg):
+        total_ms = round(self.treat_hold_s * 1000)
+        for zone_id, elapsed_ms in zip(msg.treat_zone_ids, msg.treat_elapsed_ms):
+            if elapsed_ms >= total_ms:
+                stage = 3
+            elif elapsed_ms >= total_ms * 2 // 3:
+                stage = 2
+            elif elapsed_ms >= total_ms // 3:
+                stage = 1
+            else:
+                stage = 0
+            before = self.treat_stage.get(zone_id, 0)
+            if msg.phase == GameState.RUNNING and stage > before:
+                if stage == 3:
+                    self.play_pumpkin(TREAT_CALL[3] + [(REST, 0.15)] + TREAT_DONE)
+                else:
+                    self.play_pumpkin(TREAT_CALL[stage])
+            self.treat_stage[zone_id] = stage   # 새 판에서 0으로 돌아가면 다시 처음부터 센다
 
     def on_game_event(self, msg):
         if msg.event_type == GameEvent.CANDY_COLLECTED:

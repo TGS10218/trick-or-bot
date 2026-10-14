@@ -1,0 +1,78 @@
+@font-face {
+  font-family: 'TOB Nunito'; src: url('/assets/fonts/round/Nunito-Variable.ttf') format('truetype');
+  font-weight: 200 1000; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'TOB Maple'; src: url('/assets/fonts/round/Maplestory-Bold.ttf') format('truetype');
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'TOB Gmarket'; src: url('/assets/fonts/round/GmarketSansTTFMedium.ttf') format('truetype');
+  font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: 'TOB Gmarket'; src: url('/assets/fonts/round/GmarketSansTTFBold.ttf') format('truetype');
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+
+/* Scale the approved 920 × 900 composition together, including its canvas. */
+.pr-round-stage {
+  position: relative; width: min(920px, 102.222dvh, calc(100vw - 24px)); aspect-ratio: 920 / 900;
+  container-type: inline-size; color: #fff0d8; text-align: center;
+  font-family: 'TOB Gmarket', 'Noto Sans KR', sans-serif; font-weight: 500;
+}
+.pr-round-candy { display: block; width: 3.7cqw; height: 2.5cqw; flex-shrink: 0; transform: rotate(-10deg); }
+.pr-round-wordmark, .pr-overlay h1.pr-round-wordmark {
+  display: block; width: 81.52%; aspect-ratio: 1450 / 365; margin: 0;
+  filter: drop-shadow(0 1.09cqw 1.74cqw #11051e80);
+}
+.pr-round-wordmark svg { display: block; width: 100%; height: 100%; }
+.pr-round-wordmark.start { width: 72%; aspect-ratio: 1200 / 425; }
+.pr-round-ready { background: radial-gradient(ellipse at 50% 48%, #140b2145 5%, #10091d99 70%); }
+.pr-round-ready.started { pointer-events: none; }
+.pr-round-title { position: absolute; top: 25%; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; gap: 1.2cqw; }
+.pr-round-title span { font-size: 1.3cqw; letter-spacing: .33cqw; color: #c3a9d3; }
+.pr-round-title b { font: 700 3.37cqw/1.4 'TOB Maple', sans-serif; color: #fff1d8; text-shadow: 0 .22cqw #41204e; }
+.pr-round-count { position: absolute; top: 36%; left: 0; right: 0; height: 25%; display: grid; place-items: center; }
+.pr-round-number {
+  font: 900 18.91cqw/.95 'TOB Nunito', sans-serif; color: #fff0d5;
+  -webkit-text-stroke: .87cqw #3b204e; paint-order: stroke fill; letter-spacing: -.33cqw;
+  text-shadow: 0 .65cqw #492255, 0 1.3cqw #190c27, 0 1.96cqw 2.83cqw #0b071aad;
+}
+.pr-round-dots { position: absolute; top: 61%; left: 0; right: 0; display: flex; justify-content: center; gap: 1.3cqw; }
+.pr-round-dots i { width: .76cqw; height: .76cqw; border-radius: 50%; background: #594462; }
+.pr-round-dots .lit { background: #f1d4a8; box-shadow: 0 0 .87cqw #ffd5a330; }
+.started .pr-round-dots { visibility: hidden; }
+.pr-round-stage .pr-round-caption { position: absolute; top: 64%; left: 0; right: 0; margin: 0; color: #cbb6d5; font-size: 1.96cqw; }
+.started .pr-round-caption { color: #f1dec5; }
+.pr-round-stage .pr-round-wait { max-width: 90%; margin: 0; font-size: 2.6cqw; color: #ffe1b0; line-height: 1.5; }
+.pr-round-guide { position: absolute; bottom: 7%; left: 0; right: 0; }
+.pr-round-stage .pr-round-guide p { display: flex; align-items: center; justify-content: center; gap: 1.3cqw; margin: 0 0 2.17cqw; color: #e9d9ec; font-size: 1.85cqw; line-height: 1.6; }
+.pr-round-guide p b { color: #ffe1b0; }
+.pr-round-guide > div { display: flex; align-items: center; justify-content: center; gap: 1.96cqw; font-size: 1.41cqw; color: #a995b6; }
+.pr-round-guide > div > span { display: flex; align-items: center; gap: .65cqw; }
+.pr-round-guide kbd { display: grid; place-items: center; min-width: 2.61cqw; height: 2.72cqw; border: 1px solid #866b96; border-radius: .54cqw; color: #d8c5e2; background: #281b36b3; font: inherit; }
+.pr-round-guide i { height: 1.3cqw; width: 1px; background: #8c69915c; }
+.pr-round-guide small { display: block; margin-top: 1.41cqw; font-size: 1.2cqw; color: #8e7b9c; }
+
+.pr-gameover-overlay { background: radial-gradient(ellipse at 50% 42%, #170a2f95 0%, #12081ed6 75%, #0c0612ee 100%); backdrop-filter: blur(3px); }
+.pr-crying-pumpkin { position: absolute; top: 1.11%; left: 0; width: 100%; aspect-ratio: 920 / 660; pointer-events: none; filter: drop-shadow(0 2.4cqw 3.48cqw #0c031c99); }
+.pr-crying-pumpkin canvas { display: block; width: 100%; height: 100%; }
+.pr-crying-pumpkin img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.pr-gameover-overlay .pr-round-wordmark { position: absolute; top: 54.44%; left: 50%; transform: translateX(-50%); }
+.pr-gameover-copy { position: absolute; top: 76.67%; left: 0; right: 0; }
+.pr-gameover-copy h2 { margin: 0; font: 700 3.48cqw/1.35 'TOB Maple', sans-serif; letter-spacing: .02cqw; color: #ffe8c8; text-shadow: 0 .22cqw #4c275b, 0 .43cqw 1.09cqw #170a25; }
+.pr-gameover-overlay .pr-gameover-copy p { margin: 1.09cqw 0 0; font-size: 1.41cqw; color: #bba6cb; }
+.pr-gameover-score { position: absolute; top: 85.33%; left: 0; right: 0; display: flex; align-items: center; justify-content: center; gap: 1.09cqw; font-size: 1.41cqw; color: #b7a0c6; }
+.pr-gameover-score b { color: #fff0d5; font: 900 2.39cqw 'TOB Nunito', sans-serif; }
+.pr-gameover-score small { font-size: 1.63cqw; color: #9e86b1; }
+.pr-gameover-button {
+  position: absolute; bottom: 3.33%; left: 50%; transform: translateX(-50%);
+  min-width: 23.37cqw; height: 5.43cqw; padding: 0 2.17cqw; display: flex; justify-content: space-between; align-items: center; gap: 3.04cqw;
+  border: 1px solid #f9ba7a; border-radius: 1.3cqw; background: linear-gradient(#ffb366, #f6923c);
+  box-shadow: inset 0 1px #ffe2b180, 0 .54cqw 1.96cqw #0b051d70;
+  font: 700 1.63cqw 'TOB Gmarket', sans-serif; color: #442414; cursor: pointer; white-space: nowrap;
+}
+.pr-gameover-button span { font-size: 2.5cqw; }
+.pr-gameover-button:hover { background: linear-gradient(#ffc481, #ffa451); }
+.pr-gameover-button:focus-visible { outline: 3px solid #fff0d8; outline-offset: 4px; }

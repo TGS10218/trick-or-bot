@@ -1,0 +1,58 @@
+/* Keep the live Pumpkin unobstructed between the title and result form. */
+.pr-clear-overlay {
+  overflow: hidden;
+  background: linear-gradient(#10081bbd 0%, #120a1828 32%, transparent 52%, #10091b8a 70%, #10091bf5 89%),
+    radial-gradient(ellipse 44% 78% at 50% 48%, transparent 14%, #11091d2e 38%, #10091bbf 72%, #10091bf0 100%);
+}
+.pr-clear-stage {
+  position: relative; width: min(100vw, 177.778dvh); aspect-ratio: 1600 / 900; container-type: inline-size;
+  color: #fff0d8; text-align: center; font-family: 'TOB Gmarket', sans-serif; font-weight: 500;
+}
+.pr-clear-level { position: absolute; top: 6.89%; left: 0; right: 0; font-size: .8125cqw; color: #d8bdd5; letter-spacing: .08cqw; }
+.pr-clear-level span { padding: 0 .75cqw; color: #947392; }
+.pr-overlay h1.pr-clear-wordmark {
+  position: absolute; top: 10.44%; left: 50%; transform: translateX(-50%); width: 32.5%; aspect-ratio: 1970 / 590;
+  margin: 0; filter: drop-shadow(0 .56cqw .625cqw #12091e88);
+}
+.pr-clear-wordmark svg { display: block; width: 100%; height: 100%; overflow: hidden; }
+.pr-overlay .pr-clear-caption { position: absolute; top: 29.33%; left: 0; right: 0; margin: 0; font: 700 1.4375cqw/1.4 'TOB Maple', sans-serif; color: #ffefd6; text-shadow: 0 .125cqw #4c275b; }
+.pr-clear-footer { position: absolute; left: 50%; bottom: 5.78%; transform: translateX(-50%); width: 37.125%; }
+.pr-clear-stats { display: flex; align-items: center; justify-content: center; gap: 2.5cqw; margin-bottom: 1.875cqw; }
+.pr-clear-stats > i { width: 1px; height: 2.6875cqw; background: linear-gradient(transparent, #936e9a80, transparent); }
+.pr-clear-candy-stat { display: flex; gap: .9375cqw; align-items: center; }
+.pr-clear-candy-stat > svg { width: 4.0625cqw; height: 2.375cqw; transform: rotate(-12deg); overflow: hidden; }
+.pr-clear-stats span { display: block; font-size: .75cqw; color: #c2a9cc; margin-bottom: .125cqw; }
+.pr-clear-stats b { display: block; font: 900 1.9375cqw/1.2 'TOB Nunito', sans-serif; color: #fff1d6; }
+.pr-clear-stats small { font-size: 1.4375cqw; color: #c7afd1; }
+.pr-clear-time b { color: #ffdd96; }
+.pr-clear-time b small { color: #e8c88f; }
+.pr-clear-nickname { text-align: left; }
+.pr-clear-nickname > label { display: block; font-size: .75cqw; color: #bca6c8; margin: 0 0 .625cqw .125cqw; }
+.pr-clear-nickname-row { display: flex; gap: .75cqw; }
+.pr-clear-field {
+  display: flex; align-items: center; gap: .9375cqw; flex: 1; min-width: 0; height: 3.25cqw; padding: 0 1cqw;
+  border: 1px solid #796183; border-radius: .6875cqw; background: linear-gradient(140deg, #35213dda, #20152dcc); box-shadow: inset 0 1px #ffffff0d;
+}
+.pr-clear-field > span { font-size: .75cqw; color: #b89dc3; white-space: nowrap; }
+.pr-clear-field input { min-width: 0; width: 100%; background: transparent; border: 0; font: 500 1.0625cqw 'TOB Gmarket', sans-serif; color: #fff1df; outline: 0; }
+.pr-clear-field:focus-within { border-color: #e8b878; box-shadow: 0 0 0 1px #e8b87855; }
+.pr-clear-field small { font-size: .6875cqw; color: #8f779c; white-space: nowrap; }
+.pr-clear-button {
+  display: flex; align-items: center; justify-content: space-between; gap: 1.625cqw; min-width: 10.875cqw; height: 3.25cqw;
+  border: 1px solid #f9ba7a; border-radius: .6875cqw; background: linear-gradient(#ffb366, #f6923c);
+  box-shadow: inset 0 1px #ffe2b180, 0 .3125cqw 1.125cqw #0b051d70; color: #442414;
+  font: 700 .9375cqw 'TOB Gmarket', sans-serif; padding: 0 1.25cqw; cursor: pointer;
+}
+.pr-clear-button span { font-size: 1.4375cqw; }
+.pr-clear-button:hover:not(:disabled) { background: linear-gradient(#ffc481, #ffa451); }
+.pr-clear-button:focus-visible { outline: 3px solid #fff0d8; outline-offset: 4px; }
+.pr-clear-button:disabled { opacity: .6; cursor: default; }
+.pr-overlay .pr-clear-notice { margin: .625cqw 0 0; font-size: .8125cqw; color: #bca6c8; }
+.pr-overlay .pr-clear-notice.error { color: #ffb7bd; }
+.pr-clear-footer > .pr-clear-button { margin: .9375cqw auto 0; }
+.pr-clear-burst { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.pr-clear-particle { position: absolute; top: 0; left: 0; opacity: 0; }
+.pr-clear-particle svg { width: 100%; height: 100%; overflow: hidden; }
+.pr-clear-particle.candy { filter: drop-shadow(0 .3125cqw .3125cqw #08031599) drop-shadow(0 0 .625cqw #fabe6526); }
+.pr-clear-particle.ribbon path { fill: none; stroke: currentColor; stroke-width: 5; stroke-linecap: round; }
+.pr-clear-particle.confetti { background: currentColor; border-radius: .1875cqw; }
