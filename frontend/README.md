@@ -83,8 +83,8 @@ frontend/
 | --- | --- |
 | `engine.js` | `GameEngine`: WebSocket 연결, 서버 메시지 정리, 키·게임패드 입력 전송(이동 WASD, 아이템 1 모래시계·2 망토), 1인칭 영상 위 AR 표시, 미니맵 |
 | `useVideoFeed.js` | `/ws/video` 프레임을 받아 `ImageBitmap`으로 넘기는 React 훅 |
-| `poseInterpolation.js` | 5 Hz로 오는 포즈를 60 FPS로 보간(정지하면 외삽하지 않음) |
-| `treatZone.js` | 서버의 트릿존 단계 변화를 소리 등 화면 이벤트로 바꾸는 추적기 |
+| `poseInterpolation.js` | 화면에 그려지는 캐릭터가 끊기지 않게 움직이도록 5 Hz로 오는 포즈를 60 FPS로 보간(정지하면 외삽하지 않음) |
+| `treatZone.js` | 서버의 트릿존 단계 변화를 소리 등 이벤트로 바꾸는 추적기 |
 
 **HUD·UI**
 
@@ -102,7 +102,7 @@ frontend/
 | `QuarterView.jsx` | Three.js 렌더러. 지도·사탕·문·캐릭터·트릿 집·아이템을 그리고 서버 상태를 반영 |
 | `quarterProjection.js` | ROS 지도 좌표 ↔ Three.js 좌표 변환 |
 | `levelThemes.js` | 레벨 1~5 시각 테마(이름·색·장식 스타일) |
-| `sceneResources.js` | 장면 정리 시 지오메트리·재질·텍스처를 한 번씩만 해제 |
+| `sceneResources.js` | 3D 장면을 치울 때 그래픽 메모리를 깨끗이 돌려주는 청소 함수: 장면 정리 시 지오메트리·재질·텍스처를 한 번씩만 해제 |
 | `candyEffects.js` | 사탕 바닥 빛·반짝임 효과 |
 | `exitModel.js` | 탈출문 3D 모델 |
 
@@ -111,9 +111,9 @@ frontend/
 | 파일 | 기능 |
 | --- | --- |
 | `characterModels.js` | 펌킨·부우 모델을 장면마다 만들어 묶음 |
-| `pumpkinModel.js` · `booModel.js` | GLB 모델 로드와 크기·바닥 높이 맞춤 |
+| `pumpkinModel.js` · `booModel.js` | 캐릭터 하나 (GLB 모델) 로드와 크기·바닥 높이 맞춤 |
 | `PumpkinAnimationController.js` | 펌킨 애니메이션 클립(대기·걷기·획득·피격 등) 컨트롤러 |
-| `pumpkinPlayback.js` | 엔진의 펌킨 이벤트를 한 번씩만 소비해 재생할 클립 선택 |
+| `pumpkinPlayback.js` | 펌킨이 어떤 동작을 틀지 고름: 엔진의 펌킨 이벤트를 한 번씩만 소비해 재생할 클립 선택 |
 | `booAnimation.js` | 부우 클립(IDLE·PATROL·SUSPECT·CHASE·SEARCH)을 HUD 상태에 맞춰 재생 |
 | `pumpkinCloak.js` | 망토 효과 중 펌킨을 반투명하게 페이드 |
 
@@ -147,7 +147,7 @@ frontend/
 
 | 경로 | 내용 |
 | --- | --- |
-| `models/` | `pumpkin_witch.glb`(펌킨), `boo_plush_ghost_animated_v3.glb`(부우, 애니메이션 포함), `plush_candy.glb`(사탕). `boo_plush.glb`는 이전 정적 모델로 `src`에서 참조하지 않음 |
+| `models/` | `pumpkin_witch.glb`(펌킨), `boo_plush_ghost_animated_v3.glb`(부우, 애니메이션 포함), `plush_candy.glb`(사탕). (`boo_plush.glb`는 이전 정적 모델로, 현재 `boo_plush_ghost_animated_v3.glb`로 대체되어 `src`에서 참조하지 않음) |
 | `backgrounds/` | `mansion.png`: 저택 배경 |
 | `logo/` | 게임 로고(PNG·SVG) |
 | `rating/` | 등급 안내 이미지(전체이용가·공포·시험용). `violence.png`는 `src`에서 참조하지 않음 |
@@ -158,7 +158,7 @@ frontend/
 
 ### `test/` — 단위 테스트 (`npm test`)
 
-브라우저 없이 `node --test`로 실행합니다.
+브라우저 없이 = 백엔드 상에서 코드로의 단위 테스트 전용 코드: `node --test`로 실행합니다.
 
 | 파일 | 기능 |
 | --- | --- |
@@ -176,20 +176,19 @@ frontend/
 
 실제 플레이 화면 `PlayerPage`는 서버의 `session.lv`에 따라 `QuarterView`의 테마를 선택합니다.
 
-| 레벨 | 기존 게임 이름 | 외형 |
-| --- | --- | --- |
-| 1 | 첫 번째 밤 | 호박 울타리·수확 상자·천 깃발 |
-| 2 | 둘레길 | 둥근 묘비·잠든 유령 |
-| 3 | 멈춰 보기 | 청록 실타래·황동 시계·거미 |
-| 4 | 예측 불가 | 이끼 정원 상자·반점 버섯 |
-| 5 | 최후의 밤 | 남색·아이보리 쿠션·별과 달 자수 |
+| 레벨 | 기존 게임 이름 | 외형 | 제한 시간 |
+| --- | --- | --- | --- |
+| 1 | 첫 번째 밤 | 호박 울타리·수확 상자·천 깃발 | 240초 |
+| 2 | 둘레길 | 둥근 묘비·잠든 유령 | 210초 |
+| 3 | 멈춰 보기 | 청록 실타래·황동 시계·거미 | 180초 |
+| 4 | 예측 불가 | 이끼 정원 상자·반점 버섯 | 150초 |
+| 5 | 최후의 밤 | 남색·아이보리 쿠션·별과 달 자수 | 120초 |
 
-제한시간은 레벨 2가 **210초**, 레벨 3은 **180초**입니다. 레벨 1·4·5도 현재 240초입니다. 레벨 2·3·4·5는 **모든 사탕 획득 + 모든 트릿존 완료** 후 탈출할 수 있습니다. 레벨 4·5는 트릿존이 두 곳이며 각각 완료해야 합니다. 트릿존이 없는 레벨에서는 사탕을 모두 모으면 탈출할 수 있습니다. 탈출 가능 상태에서 기존 탈출존 안에 있으면 서버가 즉시 성공을 판정하며 문 애니메이션이나 추가 대기는 요구하지 않습니다. 게임 이름·시간·탈출 조건은 테마 파일에서 정하지 않으며, 레벨 선택 화면의 시간은 `/api/levels`에서 가져옵니다.
+기본 탈출 규칙은 **모든 사탕 획득 + 모든 트릿존 완료** 입니다. 레벨 4·5는 트릿존이 두 곳이며 각각 완료해야 합니다. 트릿존이 없는 레벨에서는 사탕을 모두 모으면 탈출할 수 있습니다. 탈출 가능 상태에서 기존 탈출존 안에 있으면 서버가 즉시 성공을 판정하며 문 애니메이션이나 추가 대기는 요구하지 않습니다. 게임 이름·시간·탈출 조건은 테마 파일에서 정하지 않으며, 레벨 선택 화면의 시간은 `/api/levels`에서 가져옵니다.
 
 - `backend/config/levelN.yaml`의 `level_config_path`와 `map_yaml`은 해당 표시 설정 파일의 **부모 디렉터리** 기준입니다.
 - `ros2_ws/src/tob_game/config/levels/level2.yaml`~`level4.yaml`은 `extends: level1.yaml`로 공통 규칙·배치를 상속합니다. `level5.yaml`은 최신 왼쪽 집·패드와 두 웹캠을 보존하기 위해 `level4.yaml`을 상속하고, 사탕·아이템 목록은 레벨 5 설정으로 교체합니다. 여기서도 `extends`는 해당 YAML의 부모 기준입니다. 순환 참조와 요청 레벨 불일치를 거절합니다.
 - 벽은 동일한 `backend/maps/holloween_pumpkin.yaml`과 PGM에서 읽습니다. 현재 원점 회전은 0이며 기존 `quarterProjection.js`를 그대로 사용합니다.
-- 게임 좌표·반경·판정 값은 프런트엔드 테마 파일에 복사하지 않습니다. 미리보기 JSON은 로더에서 다시 생성하는 폐기 가능한 결과물입니다.
 
 레벨 전환은 명시적인 START에서만 적용합니다. 세션 GET은 게임이나 로봇 위치를 바꾸지 않습니다. 진행·일시정지 중 다른 레벨 START는 거절합니다. mock은 수락된 START에서 설정을 바꾸고, 실물 모드는 ROS GameManager가 검증한 `GameState.level`을 받은 뒤 화면에 반영합니다.
 

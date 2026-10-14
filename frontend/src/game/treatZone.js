@@ -1,4 +1,5 @@
-// 서버가 알려 준 트릿존 단계 변화를 화면용 이벤트(소리 등)로 바꾸는 추적기. 재접속 때 지난 소리는 다시 내지 않는다.
+// 서버가 알려 준 트릿존 단계 변화를 화면용 이벤트(소리 등)로 바꾸는 추적기.
+// 서버는 stage(켜진 전등 개수)를 0, 0, 1, 1, 1, 2, 2.. 이런 식으로 발행하므로 0 -> 1, 1 -> 2 순간에 소리가 나도록
 
 // Display edges only. The server owns dwell time, stages, completion and rounds.
 // A reconnect snapshot establishes a baseline; historical sounds never replay.

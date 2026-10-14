@@ -107,8 +107,8 @@ ROBOT_CONFIG=robot_sim.yaml .venv/bin/python -m uvicorn app.main:app --host 127.
 | `level1.yaml` ~ `level5.yaml` | 레벨별 **표시 설정**: 영상 fps, 두근두근 반경, CCTV, 탈출문 그림 방향, mock 부우 순찰선, 그리고 공통 규칙 YAML과 지도 파일의 경로(이 파일의 부모 디렉터리 기준) |
 | `robot.yaml` | 실물 로봇 설정: 펌킨(`/robot2`)·부우(`/robot1`)의 이동 요청·카메라·TF·도킹·배터리 토픽, 속도 한계 |
 | `robot_sim.yaml` | Gazebo 시뮬레이터용. `robot.yaml`과 같은 구조에 preview 카메라 토픽과 시뮬레이션 시간 사용 |
+> 이 디렉터리의 `levelN.yaml`은 화면·mock 전용 값만 담습니다. 레벨 규칙 (제한시간, 사탕·트릿존·아이템 배치, 효과 시간)은 `ros2_ws/src/tob_game/config/levels/`에 있습니다. 
 
-> 레벨 규칙(제한시간, 사탕·트릿존·아이템 배치, 효과 시간)은 여기에 없고 `ros2_ws/src/tob_game/config/levels/`에만 있습니다. 이 디렉터리의 `levelN.yaml`은 화면·mock 전용 값만 담습니다.
 
 ### `maps/` — 지도
 
@@ -117,6 +117,14 @@ ROBOT_CONFIG=robot_sim.yaml .venv/bin/python -m uvicorn app.main:app --host 127.
 | `holloween_pumpkin.pgm` / `.yaml` | 펌킨(플레이어 로봇)용 지도. 게임 화면과 mock이 읽는 지도 |
 | `holloween_boo.pgm` / `.yaml` | 부우(추격 로봇)용 지도. 탈출문 영역에 진입하지 못하게 만든 지도 |
 | `past_map/` | 이전 버전 지도 보관용. 현재 게임은 사용하지 않음 |
+| `holloween_pumpkin.png` / `holloween_boo.png` | 위 두 PGM을 PNG로 바꾼 설명용 미리보기. 내용은 같고 게임은 읽지 않음 |
+
+| 펌킨(플레이어)용 · `holloween_pumpkin` | 부우(술래)용 · `holloween_boo` |
+| :---: | :---: |
+| <img src="maps/holloween_pumpkin.png" width="240" alt="펌킨용 지도: 탈출존으로 가는 통로가 열려 있음"> | <img src="maps/holloween_boo.png" width="240" alt="부우용 지도: 왼쪽 아래 탈출존으로 들어가는 좁은 통로 입구가 막혀 있음"> |
+| 탈출존으로 가는 통로가 열려 있음 | 왼쪽 아래, 탈출존으로 들어가는 좁은 통로 입구가 막혀 있음 |
+
+> 하드웨어적인 맵이 한 가지임에도 불구하고 로봇에 따라 맵이 따로 있는 이유는, 안전상의 이유로 부(술래)가 탈출존의 좁은 통로로 들어가는 것을 막기 위함입니다.
 
 ### `test/` — 테스트 (pytest)
 

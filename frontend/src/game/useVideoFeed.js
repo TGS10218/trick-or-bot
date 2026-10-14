@@ -1,4 +1,5 @@
-// /ws/video 로 로봇 카메라 프레임을 받아 ImageBitmap 으로 넘기는 React 훅.
+// /ws/video로 로봇 카메라 프레임을 받아 ImageBitmap 으로 넘기는 React 훅
+// 백엔드가 WebSocket으로 쏘는 로봇 카메라 영상(JPEG 바이트)를 브라우저가 바로 그릴 수 있는 그림 객체로 바꿔서 건네줌
 
 import { useEffect, useRef, useState } from 'react';
 
