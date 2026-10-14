@@ -41,6 +41,7 @@ def _wall_segments(m: dict) -> list[tuple[tuple[float, float], tuple[float, floa
     w, h, res, ox, oy, occ = m["w"], m["h"], m["res"], m["ox"], m["oy"], m["occ"]
 
     def o(r, c):
+        """(r, c) 셀이 격자 안에 있고 벽이면 True."""
         return 0 <= r < h and 0 <= c < w and occ[r * w + c] == 1
 
     segs = []
@@ -90,21 +91,21 @@ def _seg_hits_box(a, b, x1: float, y0: float, y1: float) -> bool:
 def _segs_cross(a, b, c, d) -> bool:
     """선분 ab와 cd가 만나는지 (끝점이 닿는 것도 포함)."""
     def side(p, q, r):
+        """점 r이 직선 pq의 어느 쪽에 있는지 (외적의 부호)."""
         return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
     d1, d2, d3, d4 = side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d)
     return (d1 * d2 <= 0) and (d3 * d4 <= 0) and not (d1 == d2 == 0)
 
 
 def _draw_pumpkin_body(draw, bounds):
-    """Rasterize tiny projected bodies without Pillow's inverted inner rectangle."""
+    """부우 카메라에 펌킨 몸통을 그린다. 아주 작으면 둥근 사각형 대신 사각형으로 그린다 (Pillow가 뒤집혀 그리는 문제 회피)."""
     x0, y0, x1, y1 = (round(value) for value in bounds)
     width, height = x1 - x0, y1 - y0
     colors = {'fill': (255, 136, 46), 'outline': (150, 70, 10), 'width': 2}
     if min(width, height) < 4:
         draw.rectangle((x0, y0, x1, y1), **colors)
     else:
-        # Integer coordinates and a radius capped by BOTH dimensions leave room
-        # for the two-pixel outline even when the object is clipped at the edge.
+        # 좌표를 정수로 맞추고 반지름을 가로·세로 중 짧은 쪽에 맞춰야, 화면 끝에서 잘려도 2px 테두리가 들어간다
         draw.rounded_rectangle((x0, y0, x1, y1), radius=min(width, height) // 3, **colors)
 
 
@@ -116,14 +117,17 @@ class _MockBooBrain:
     """
 
     def __init__(self):
+        """순찰 상태, 게이지 0으로 시작한다."""
         self.reset()
 
     def reset(self) -> None:
+        """순찰 상태, 게이지 0으로 되돌린다."""
         self.bs, self.sg = "patrol", 0.0
         self._t = None       # 마지막 갱신 시각 (monotonic)
         self._timer = 0.0    # chase: 못 본 시간, search: 수색한 시간
 
     def step(self, seen: bool) -> None:
+        """이번 주기에 펌킨이 보였는지(seen)에 따라 게이지와 상태를 한 단계 진행한다."""
         now = time.monotonic()
         dt = 0.0 if self._t is None else min(now - self._t, 0.5)  # 오래 멈췄다 와도 한 번에 크게 넘지 않게
         self._t = now
@@ -152,6 +156,7 @@ class _MockBooBrain:
 
 
 def _quat_mul(a, b):
+    """쿼터니언 곱 a × b. 순서는 (x, y, z, w)."""
     ax, ay, az, aw = a
     bx, by, bz, bw = b
     return (aw * bx + ax * bw + ay * bz - az * by,
@@ -164,11 +169,13 @@ class _Body:
     """차동 구동 로봇 하나: 마지막 속도 명령을 시간에 대해 적분한다. 호출한 쪽이 잠금을 책임진다."""
 
     def __init__(self, x: float, y: float, yaw: float):
+        """주어진 자세에서 정지 상태로 만든다."""
         self.x, self.y, self.yaw = x, y, yaw
         self.lin = self.ang = 0.0
         self.t = time.monotonic()
 
     def integrate(self) -> None:
+        """마지막 갱신 뒤 흐른 시간만큼 현재 속도로 위치를 옮긴다."""
         now = time.monotonic()
         dt, self.t = now - self.t, now
         lin, ang = self.lin, self.ang
@@ -184,10 +191,12 @@ class _Body:
             self.y += lin * math.sin(self.yaw) * dt
 
     def set_cmd(self, lin: float, ang: float) -> None:
+        """지금까지의 이동을 반영한 뒤 새 속도 명령으로 바꾼다."""
         self.integrate()
         self.lin, self.ang = lin, ang
 
     def pose(self) -> tuple[float, float, float]:
+        """현재 시각 기준 (x, y, yaw)."""
         self.integrate()
         return self.x, self.y, self.yaw
 
@@ -207,6 +216,7 @@ class MockBridge(Bridge):
     """
 
     def __init__(self, level: dict):
+        """레벨의 시작 위치·사탕·순찰선·지도로 가짜 로봇을 만든다. 카메라 스레드는 start()에서 시작한다."""
         self._start = level["pumpkin_start"]
         self._lock = threading.Lock()
         self.reset_pumpkin()
@@ -236,19 +246,24 @@ class MockBridge(Bridge):
         self._cam_thread = threading.Thread(target=self._camera_loop, daemon=True)
 
     def start(self) -> None:
+        """가짜 카메라 스레드를 시작한다."""
         self._running = True
         self._cam_thread.start()
 
     def stop(self) -> None:
+        """가짜 카메라 스레드를 멈춘다."""
         self._running = False
 
     def set_video_sink(self, sink: VideoSink) -> None:
+        """펌킨 영상을 받을 곳을 정한다."""
         self._sink = sink
 
     def set_boo_video_sink(self, sink: VideoSink) -> None:
+        """부우 영상을 받을 곳을 정한다."""
         self._boo_sink = sink
 
     def camera_info(self) -> dict:
+        """robot.yaml의 자리표시 카메라 파라미터."""
         return dict(ROBOT["camera_placeholder"])
 
     def reset_pumpkin(self) -> None:
@@ -258,7 +273,7 @@ class MockBridge(Bridge):
             self._blocked = False
 
     def configure_level(self, level: dict) -> None:
-        """수락된 다음 START에서만 mock 데이터를 바꾼다. 카메라 연결은 유지한다."""
+        """START가 수락된 뒤 mock의 지도·사탕·순찰선을 새 레벨로 바꾼다. 카메라 스레드는 그대로 둔다."""
         m = level['map']
         walls = _wall_segments(m)
         with self._lock:
@@ -272,6 +287,7 @@ class MockBridge(Bridge):
             self._boo_brain.reset()
 
     def send_cmd(self, lin: float, ang: float) -> None:
+        """펌킨 속도 명령. 후진은 막고, 앞에 벽이 있으면 멈춘다."""
         lin = max(lin, 0.0)  # mock은 후진 없음 (S·S+A/D는 정지·제자리 회전)
         with self._lock:
             self._blocked = lin > 0 and self._wall_ahead()
@@ -280,27 +296,33 @@ class MockBridge(Bridge):
             self._pumpkin.set_cmd(lin, ang)
 
     def _wall_ahead(self) -> bool:
+        """펌킨 앞 Collision Monitor 사각형 안에 벽이 있으면 True."""
         x, y, yaw = self._pumpkin.pose()
         c, s = math.cos(yaw), math.sin(yaw)
 
-        def local(p):  # map → 로봇 기준 (x 앞, y 왼쪽)
+        def local(p):
+            """map 좌표 → 로봇 기준 좌표 (x 앞, y 왼쪽)."""
             dx, dy = p[0] - x, p[1] - y
             return dx * c + dy * s, -dx * s + dy * c
 
         return any(_seg_hits_box(local(a), local(b), CM_FRONT, -CM_HALF_W, CM_HALF_W) for a, b in self._walls)
 
     def pumpkin_blocked(self) -> bool:
+        """마지막 전진 명령이 벽 때문에 막혔으면 True."""
         return self._blocked
 
     def pumpkin_pose(self):
+        """현재 펌킨 위치 (x, y, yaw)."""
         with self._lock:
             return self._pumpkin.pose()
 
     # ---- 관리자 제어 ----
     def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수 중 펌킨 속도 명령."""
         self.send_cmd(lin, ang)  # mock에는 게임 상태 검사 노드가 없어 경로가 같다
 
     def send_boo_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수 중 부우 속도 명령. 회수 중이 아니거나 모래시계로 멈춘 동안은 무시한다."""
         with self._lock:
             if self._boo_frozen_at is not None:
                 return
@@ -308,6 +330,7 @@ class MockBridge(Bridge):
                 self._boo_body.set_cmd(lin, ang)
 
     def set_boo_override(self, on: bool) -> None:
+        """회수가 시작되면 지금 순찰 위치에서 직접 조작으로, 끝나면 순찰로 돌린다."""
         with self._lock:
             if on and self._boo_body is None:
                 pose = self._patrol_pose()
@@ -317,10 +340,12 @@ class MockBridge(Bridge):
                 self._boo_body = None  # 순찰로 돌아간다 (시각 기준이라 위치가 순찰선으로 건너뛴다)
 
     def robot_status(self, robot: str) -> dict:
+        """가짜 배터리·도킹 상태. 시작 준비는 항상 완료로 본다."""
         return {"docked": self._docked[robot], "battery": MOCK_BATTERY[robot],
                 "dock_busy": self._dock_busy[robot], "start_ready": True}  # mock 로봇은 항상 시작 준비 완료
 
     async def dock(self, robot: str, undock: bool = False) -> str | None:
+        """MOCK_DOCK_S초 뒤 도킹 상태만 바꾼다. 요청이 받아들여지면 None, 아니면 거절 사유."""
         if robot not in self._docked:
             return f"알 수 없는 로봇: {robot}"
         if self._dock_busy[robot]:
@@ -330,6 +355,7 @@ class MockBridge(Bridge):
         self._dock_busy[robot] = "undock" if undock else "dock"
 
         def finish():
+            """도킹·언도킹을 끝낸다."""
             self._docked[robot] = not undock
             self._dock_busy[robot] = None
 
@@ -338,6 +364,7 @@ class MockBridge(Bridge):
 
     # ---- 가짜 부우 의심 게이지 ----
     def set_boo_frozen(self, frozen: bool) -> None:
+        """모래시계 효과: 부우 순찰·게이지를 멈춘다. 풀리면 멈췄던 시간만큼 순찰 시계를 미룬다."""
         with self._lock:
             now = time.monotonic()
             if frozen and self._boo_frozen_at is None:
@@ -351,19 +378,20 @@ class MockBridge(Bridge):
                 self._boo_brain._t = now
 
     def set_pumpkin_cloaked(self, cloaked: bool) -> None:
+        """망토 효과: 켜지는 순간 부우가 펌킨을 놓친 것으로 만든다."""
         if self._pumpkin_cloaked == cloaked:
             return
         self._pumpkin_cloaked = cloaked
         self._detection_after = time.monotonic()
         if cloaked:
-            # Lose the direct target immediately, without freezing patrol or
-            # touching raw camera rendering/pose estimation.
+            # 부우가 펌킨을 바로 놓친 것으로 만든다. 순찰과 카메라 그리기는 그대로 둔다
             self._boo_brain.bs = 'search' if self._boo_brain.bs == 'chase' else 'patrol'
             self._boo_brain.sg = 0.0
             self._boo_brain._timer = 0.0
             self._boo_brain._t = time.monotonic()
 
     def boo_state(self, active: bool) -> dict | None:
+        """진행 중이면 손전등 판정으로 게이지를 한 단계 진행해 돌려준다. 진행 중이 아니면 순찰로 되돌린다."""
         if not active:
             self._boo_brain.reset()
         elif self._boo_frozen_at is None:
@@ -394,6 +422,7 @@ class MockBridge(Bridge):
         return not any(_segs_cross((bx, by), (px, py), a, b) for a, b in self._walls)
 
     def boo_pose(self):
+        """회수 중이면 조작 위치, 아니면 순찰선 위 위치."""
         with self._lock:
             if self._boo_body is not None:
                 return self._boo_body.pose()
@@ -422,12 +451,14 @@ class MockBridge(Bridge):
 
     # ---- 가짜 카메라 ----
     def _camera_pose(self, x: float, y: float, yaw: float) -> Pose7:
+        """로봇 자세 → map 기준 카메라 광학 프레임 자세 (x, y, z, qx, qy, qz, qw)."""
         c, s = math.cos(yaw), math.sin(yaw)
         ox, oy, oz = CAM_OFFSET
         q = _quat_mul((0.0, 0.0, math.sin(yaw / 2), math.cos(yaw / 2)), Q_BASE_OPTICAL)
         return (x + c * ox - s * oy, y + s * ox + c * oy, oz, *q)
 
     def _camera_loop(self) -> None:
+        """카메라 스레드: CAMERA_FPS로 펌킨·부우 시점 영상을 그려, 보는 화면이 있는 쪽에만 보낸다."""
         from PIL import Image, ImageDraw, ImageFont  # mock에서만 필요
 
         cam = ROBOT["camera_placeholder"]
@@ -473,12 +504,14 @@ class MockBridge(Bridge):
             c, s = math.cos(yaw), math.sin(yaw)
 
             def to_cam(px, py, pz=0.0):
+                """map 좌표의 점을 카메라 광학 좌표로 바꾼다."""
                 # 로봇 yaw로 직접 풀기: 앞 = (c, s), 왼쪽 = (-s, c), 위 = z
                 dx, dy, dz = px - cam_x, py - cam_y, pz - cam_z
                 fwd, left = c * dx + s * dy, -s * dx + c * dy
                 return -left, -dz, fwd  # 광학 (x 오른쪽, y 아래, z 앞)
 
             def proj(p):
+                """광학 좌표의 점을 화면 픽셀 (u, v)로 투영한다."""
                 return fx * p[0] / p[2] + cx, fy * p[1] / p[2] + cy
 
             def seg(a, b):

@@ -14,6 +14,7 @@ class VideoHub:
     """카메라 스레드에서 받은 JPEG를 fps로 솎아 내고, 클라이언트마다 최신 프레임 1장만 들고 있다."""
 
     def __init__(self, loop: asyncio.AbstractEventLoop, fps: float):
+        """이벤트 루프(카메라 스레드가 프레임을 넘길 곳)와 목표 fps로 만든다."""
         self.loop = loop
         self.min_gap = 0.9 / fps  # 카메라와 목표 fps가 같을 때 지터로 프레임이 빠지지 않게 여유를 둔다
         self.last = 0.0
@@ -36,13 +37,16 @@ class VideoHub:
         self.loop.call_soon_threadsafe(self._fan_out, frame)
 
     def _fan_out(self, frame: bytes) -> None:
+        """이벤트 루프에서 모든 화면 자리에 새 프레임을 넣는다."""
         for slot in self.clients:
             slot.frame = frame  # 아직 못 보낸 프레임은 덮어쓴다 (큐 길이 1)
             slot.ready.set()
 
 
 class _Slot:
+    """화면 하나의 보낼 프레임 자리 (최신 1장만)."""
     def __init__(self):
+        """빈 자리와 새 프레임 알림 이벤트."""
         self.frame: bytes | None = None
         self.ready = asyncio.Event()
 
@@ -60,6 +64,7 @@ async def ws_video(ws: WebSocket, robot: str = "pumpkin"):
     hub.clients.add(slot)
 
     async def sender():
+        """새 프레임이 들어올 때마다 보낸다."""
         while True:
             await slot.ready.wait()
             slot.ready.clear()
