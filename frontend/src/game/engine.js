@@ -77,6 +77,7 @@ export class GameEngine {
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
     this.treatHit = null;              // 마지막 트릿존 완료 {n, id} (완료 빵빠레용, 늦게 들어온 화면은 울리지 않는다)
     this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
+    this.notReady = undefined;         // 시작 준비 안내: undefined = 아직 모름, null = 펌킨·부우 모두 start_ready, 문자열 = 시작할 수 없는 이유
     this.det = null;                   // 부우 카메라의 펌킨 감지 상자 [cx, cy, w, h] (0~1), 없으면 null
 
     this.ws = null; this.wsVideo = null;
@@ -155,7 +156,7 @@ export class GameEngine {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
       collected: [...this.collected], treats: [...this.treatDone], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
-      debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
+      debug: this.debug, toast: this.toast, notReady: this.notReady, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit, treatHit: this.treatHit,
       pose: this.pose, boo: this.boo, booState: this.connected ? this.booState : null,
       pumpkinAnimation: {
@@ -297,7 +298,7 @@ export class GameEngine {
       this.ws = null;
       this.interactionSnapshotPending = true;
       this.resetPumpkinAnimation();
-      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false; this.booState = null;
+      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false; this.booState = null; this.notReady = undefined;
       this.emit();
       if (!this.stopped) this.gameReconnect = setTimeout(() => {
         this.gameReconnect = null; this.connectGame();
@@ -388,6 +389,7 @@ export class GameEngine {
         this.addPumpkinEvent('HIT');
         break;
       case 'wall': this.wall = !!m.on; break;
+      case 'sr': this.notReady = m.m ?? null; break;
       case 'det': this.det = m.b; break;
       case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;

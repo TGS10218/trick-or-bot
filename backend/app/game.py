@@ -19,6 +19,13 @@ T0_TOLERANCE_S = 0.5  # GameState 경과시간으로 다시 계산한 시작 시
 PHASE_TO_WEB = {0: "ready", 1: "run", 2: "paused", 3: "clear", 4: "over"}
 # game_manager(tob_game/rules.py) 실패 사유 → 화면이 구분하는 사유
 REASON_TO_WEB = {"하트 소진": "caught", "제한시간 초과": "timeout"}
+# 두 로봇의 <ns>/start_ready(return_home_node가 초기 위치·언도킹을 끝내면 참)가 모두 참이어야 시작한다.
+# 아직 못 받았으면(None) 준비되지 않은 것으로 본다. 키는 준비되지 않은 로봇들
+NOT_READY_MSG = {
+    ("pumpkin",): "아직 펌킨이 준비되지 않았습니다.",
+    ("boo",): "아직 부우가 준비되지 않았습니다.",
+    ("pumpkin", "boo"): "아직 펌킨과 부우가 준비되지 않았습니다.",
+}
 
 
 class Game:
@@ -49,6 +56,7 @@ class Game:
         self.reason: str | None = None
         self.last_clear: dict | None = None    # 마지막 클리어 {lv, time, saved}. 닉네임 저장에 쓴다
         self._boo_hud_hold = 0.0               # mock HUD 미리보기로 부우 값을 넣었으면 이 시각까지 자동 갱신을 멈춘다
+        self._last_ready_msg = ""              # 바뀔 때만 화면에 다시 보낸다
 
     def _configure(self, level):
         """검증된 시작 스냅샷을 선택한다. 위치를 보내거나 로봇을 초기화하지 않는다."""
@@ -128,6 +136,14 @@ class Game:
         if self.reason:
             msg["r"] = self.reason
         return json.dumps(msg)
+
+    def not_ready(self) -> str | None:
+        """start_ready가 참이 아닌 로봇이 있으면 화면에 보일 안내 문구, 둘 다 준비되면 None."""
+        robots = tuple(r for r in ("pumpkin", "boo") if self.bridge.robot_status(r)["start_ready"] is not True)
+        return NOT_READY_MSG[robots] if robots else None
+
+    def ready_msg(self) -> str:
+        return json.dumps({"t": "sr", "m": self.not_ready()}, ensure_ascii=False, separators=(",", ":"))
 
     def hud_msg(self) -> str:
         return json.dumps({"t": "hud", **self.hud, "max": self.max_hearts, "lv": self.lv}, separators=(",", ":"))
@@ -307,6 +323,9 @@ class Game:
             return None if lv == self.lv else f"레벨 {self.lv} 회차가 진행 중입니다. 종료 후 레벨을 바꿔 주세요"
         if self._starting:
             return "회차 시작을 처리 중입니다"
+        if (problem := self.not_ready()) is not None:
+            log.warning("시작 거절: %s", problem)
+            return problem
         candidate = self.level_configs[lv]
         try:
             ensure_level_unchanged(candidate)
@@ -392,6 +411,9 @@ class Game:
     async def run(self) -> None:
         while True:
             await asyncio.sleep(CHECK_PERIOD)
+            if (ready := self.ready_msg()) != self._last_ready_msg:
+                self._last_ready_msg = ready
+                await self.broadcast(ready)
             if self.bridge.remote_game:
                 if (gs := self.bridge.game_state()) is not None:
                     await self._sync(gs)

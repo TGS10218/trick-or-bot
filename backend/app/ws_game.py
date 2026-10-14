@@ -73,6 +73,7 @@ async def ws_game(ws: WebSocket):
     await ws.send_text(game.gate_msg())       # 탈출문이 이미 열렸는지
     await ws.send_text(game.hud_msg())        # 하트·부우 상태·의심 게이지·CCTV
     await ws.send_text(game.interactions_msg())  # 재연결도 진행·획득·카메라별 상태를 복원
+    await ws.send_text(game.ready_msg())      # 두 로봇이 시작 준비(start_ready)를 마쳤는지 (아니면 시작 화면에 안내)
     pose_task = asyncio.create_task(_send_pose(ws, ws.app.state.bridge))
     try:
         while True:

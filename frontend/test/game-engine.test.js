@@ -695,3 +695,12 @@ test('ROS interaction-first ordering still announces a new tz event once, while 
   receive({ t: 'tz', id: 't1', n: 1 });
   assert.equal(engine.treatHit.n, 1);
 });
+
+test('start readiness is unknown until the server reports it, then follows each sr message', () => {
+  const { engine, receive } = fixture();
+  assert.equal(engine.snapshot().notReady, undefined, 'no countdown before the server reports start_ready');
+  receive({ t: 'sr', m: '아직 펌킨이 준비되지 않았습니다.' });
+  assert.equal(engine.snapshot().notReady, '아직 펌킨이 준비되지 않았습니다.');
+  receive({ t: 'sr', m: null });
+  assert.equal(engine.snapshot().notReady, null);
+});
