@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { createMushroomWatchpostHouse } from './mushroomWatchpost.js';
+import { createMushroomWatchpostCat } from './mushroomWatchpostCat.js';
+import { createBlanketWatchpostHouse } from './blanketWatchpost.js';
 
 // Art only: the caller supplies authoritative zone dimensions and visual state.
 // Model offsets never become game positions, collision geometry or detection tests.
@@ -12,27 +15,44 @@ const PALETTES = {
   5: { roof: 0x39466f, wall: 0xded2b5, trim: 0x53577d, accent: 0xe5bd71 },
 };
 
-function kit() {
+function kit({ plush = false } = {}) {
   const geometries = {
-    sphere: new THREE.SphereGeometry(1, 20, 12),
-    cylinder: new THREE.CylinderGeometry(1, 1, 1, 20),
+    sphere: new THREE.SphereGeometry(1, plush ? 32 : 20, plush ? 20 : 12),
+    cylinder: new THREE.CylinderGeometry(1, 1, 1, plush ? 32 : 20),
     box: new RoundedBoxGeometry(1, 1, 1, 3, 0.13),
   };
   // Tiny deterministic bump texture suggests felt without strands or alpha layers.
-  const pixels = new Uint8Array(32 * 32 * 4);
-  for (let i = 0; i < 32 * 32; i++) {
-    const n = 165 + ((i * 29 + Math.floor(i / 32) * 37) % 70);
+  const size = plush ? 128 : 32;
+  const pixels = new Uint8Array(size * size * 4);
+  const fibers = plush ? new Uint8Array(size * size * 4) : null;
+  for (let i = 0; i < size * size; i++) {
+    const x = i % size, y = Math.floor(i / size);
+    // Fine crossing fibres belong only to the reference cottage/cat materials.
+    const n = plush ? Math.round(150 + 23 * Math.sin(x * 1.7 + Math.sin(y * .48) * 3)
+      + 18 * Math.cos(y * 2.1 + Math.sin(x * .57) * 2) + ((i * 29 + y * 37) % 29))
+      : 165 + ((i * 29 + y * 37) % 70);
     pixels.set([n, n, n, 255], i * 4);
+    if (fibers) { const shade = Math.round(239 + (n - 150) * .18); fibers.set([shade, shade, shade, 255], i * 4); }
   }
-  const felt = new THREE.DataTexture(pixels, 32, 32);
+  const felt = new THREE.DataTexture(pixels, size, size);
   felt.wrapS = felt.wrapT = THREE.RepeatWrapping;
   felt.repeat.set(3, 3);
   felt.needsUpdate = true;
+  const fiberMap = fibers ? new THREE.DataTexture(fibers, size, size) : null;
+  if (fiberMap) {
+    fiberMap.wrapS = fiberMap.wrapT = THREE.RepeatWrapping; fiberMap.repeat.set(3, 3);
+    fiberMap.colorSpace = THREE.SRGBColorSpace; fiberMap.needsUpdate = true;
+    for (const texture of [felt, fiberMap]) {
+      texture.magFilter = THREE.LinearFilter; texture.minFilter = THREE.LinearMipmapLinearFilter;
+      texture.generateMipmaps = true;
+    }
+  }
   const materials = new Map();
   const material = (color, extra = {}) => {
     const key = JSON.stringify([color, extra]);
     if (!materials.has(key)) materials.set(key, new THREE.MeshStandardMaterial({
-      color, roughness: 0.95, bumpMap: felt, bumpScale: 0.009, ...extra,
+      color, roughness: 0.95, bumpMap: felt, bumpScale: plush ? 0.014 : 0.009,
+      ...(plush ? { map: fiberMap } : {}), ...extra,
     }));
     return materials.get(key);
   };
@@ -120,12 +140,19 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   if (!(Number.isFinite(padRadius) && padRadius > 0)) throw new TypeError('Treat pad needs a positive radius.');
   const {
     houseOffset = [0, -0.97], houseYawRad = 0, houseScale = 1, fence = null,
+    progressLights = 'roof-lamps',
   } = appearance;
+  const referenceCottage = themeLevel === 4 && appearance.houseStyle === 'mushroom-watchpost';
+  const referenceFortress = themeLevel === 5 && appearance.houseStyle === 'blanket-watchpost';
+  const referenceHouse = referenceCottage || referenceFortress;
+  const integratedLights = referenceHouse || progressLights === 'window-door-lantern';
   if (!(Array.isArray(houseOffset) && houseOffset.length === 2 && houseOffset.every(Number.isFinite)
     && Number.isFinite(houseYawRad) && Number.isFinite(houseScale) && houseScale > 0)) {
     throw new TypeError('Treat house appearance needs a finite offset, yaw and positive scale.');
   }
-  const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit();
+  const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit({ plush: referenceHouse });
+  // A more detailed house skin must not change the existing level 5 pad art.
+  const padKit = referenceFortress ? kit() : k;
   const group = new THREE.Group();
   group.name = 'treat-house-art';
   const pad = new THREE.Group();
@@ -139,9 +166,9 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   padFill.name = 'authoritative-treat-pad';
   ring(pad, 0x75caff, padRadius, Math.min(0.025, padRadius * 0.08), 0.024);
   ring(pad, 0x4a94ff, padRadius * 0.91, padRadius * 0.018, 0.025, 0.55);
-  const glow = k.material(0x9bddff, { emissive: 0x408bff, emissiveIntensity: 2 });
+  const glow = padKit.material(0x9bddff, { emissive: 0x408bff, emissiveIntensity: 2 });
   for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
-    k.ball(pad, glow, [Math.sin(angle) * padRadius * 0.69, 0.029, Math.cos(angle) * padRadius * 0.69],
+    padKit.ball(pad, glow, [Math.sin(angle) * padRadius * 0.69, 0.029, Math.cos(angle) * padRadius * 0.69],
       [padRadius * 0.065, 0.005, padRadius * 0.065]);
   }
 
@@ -152,160 +179,198 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   house.scale.setScalar(houseScale);
   group.add(house);
   const wall = k.material(p.wall), roof = k.material(p.roof), trim = k.material(p.trim), ivory = k.material(0xf5e7c6);
-  if (themeLevel === 4) {
-    const stem = k.cylinder(house, wall, [0, 0.45, 0], .48, .86);
-    stem.scale.z *= .82; stem.name = 'mushroom-house-soft-stem';
-  } else k.box(house, wall, [0, 0.45, 0], [1.0, 0.86, 0.78]);
-  if (themeLevel === 5) {
-    const cushions = new THREE.Group(); cushions.name = 'fortress-cream-cushion-walls'; house.add(cushions);
-    for (let row = 0; row < 3; row++) {
-      const y = .17 + row * .255;
-      for (const side of [-1, 1]) for (let col = 0; col < 3; col++) {
-        k.box(cushions, row % 2 ? wall : ivory,
-          [side * .47, y, -.26 + col * .26], [.12, .235, .245]);
-        k.box(cushions, trim, [side * .534, y - .07, -.26 + col * .26], [.006, .01, .15]);
-      }
-      for (let col = 0; col < 4; col++) k.box(cushions, row % 2 ? ivory : wall,
-        [-.36 + col * .24, y, -.38], [.23, .235, .095]);
-    }
-  }
-  if (themeLevel === 2) {
-    const stone = k.material(0xb6a2c9), paleStone = k.material(0xc9b9d6);
-    for (let row = 0; row < 4; row++) {
-      const y = 0.14 + row * 0.19;
-      for (const side of [-1, 1]) for (let col = 0; col < 3; col++) {
-        k.box(house, (row + col) % 3 === 0 ? paleStone : stone,
-          [side * 0.505, y, (col - 1) * 0.235], [0.03, 0.17, 0.21]);
-      }
-      for (let col = 0; col < 4; col++) {
-        k.box(house, (row + col) % 3 === 0 ? paleStone : stone,
-          [(col - 1.5) * 0.23, y, -0.398], [0.21, 0.17, 0.025]);
-      }
-    }
-  }
-  // Soft stone corners and stitched wall seams remain readable at game scale.
-  for (const x of [-0.45, 0.45]) for (let i = 0; i < 4; i++) {
-    k.box(house, ivory, [x, 0.14 + i * 0.2, 0.32], [0.16, 0.17, 0.19]);
-  }
-  const door = k.box(house, trim, [0.1, 0.35, 0.406], [0.34, 0.65, 0.065]);
-  door.name = 'treat-door-facing-local-positive-z';
-  k.ball(house, trim, [0.1, 0.65, 0.406], [0.17, 0.15, 0.04]);
-  for (let x = -0.005; x < 0.23; x += 0.07) k.box(house, k.material(0x533d3c), [x, 0.37, 0.445], [0.012, 0.45, 0.012]);
-  k.ball(house, k.material(0xe4b761), [0.2, 0.38, 0.47], [0.024, 0.024, 0.018]);
-
-  const windowMaterial = k.material(0x413c55, { emissive: 0xffbd5a, emissiveIntensity: 0 });
-  const window = k.ball(house, windowMaterial, [-0.3, 0.55, 0.42], [0.095, 0.13, 0.025]);
-  window.name = 'completion-window';
-  for (const dim of [[0.014, 0.26, 0.025], [0.18, 0.014, 0.025]]) k.box(house, trim, [-0.3, 0.55, 0.45], dim);
-
-  if (themeLevel === 4) {
-    const cap = k.ball(house, roof, [0, 0.91, 0], [0.65, 0.27, 0.53]);
-    cap.name = 'mushroom-house-berry-cap';
-    k.ball(house, ivory, [0, .86, 0], [.63, .055, .51]);
-    for (const [x, z] of [[-0.35, 0.2], [0.28, 0.24], [0.05, -0.25], [-0.3, -0.19]]) {
-      k.ball(house, ivory, [x, 1.12 - Math.abs(x) * 0.12, z], [0.105, 0.035, 0.085]);
-    }
-    const root = k.material(0x9d895e), leaf = k.material(0x7c8d51);
-    for (const side of [-1, 1]) {
-      softThread(k, house, root, [[side * .43, .74, -.2], [side * .48, .39, -.13],
-        [side * .48, .12, -.19], [side * .55, .06, -.25]], .032);
-      for (let i = 0; i < 3; i++) {
-        const sprig = k.ball(house, leaf, [side * .47, .19 + i * .105, -.20], [.065, .025, .033]);
-        sprig.rotation.z = side * (.4 + i * .15);
-      }
-    }
-  } else if (themeLevel === 5) {
-    // The blanket skin is authored to the mushroom roof's local envelope:
-    // X ±.65, Z ±.53, top 1.18. It does not rescale the house, pad or threshold.
-    const quilt = new THREE.Group(); quilt.name = 'fortress-low-quilt-roof'; house.add(quilt);
-    k.ball(quilt, roof, [0, .94, 0], [.65, .24, .53]);
-    const edge = k.material(0x707b9d), seam = k.material(0x929bb4);
-    k.ball(quilt, edge, [0, .866, 0], [.632, .037, .515]);
-    for (let row = 0; row < 3; row++) for (let col = 0; col < 5; col++) {
-      const x = (col - 2) * .222, z = (row - 1) * .264;
-      const rise = Math.sqrt(Math.max(0, 1 - (x / .65) ** 2 - (z / .53) ** 2));
-      const cushion = k.ball(quilt, (col + row) % 4 === 0 ? k.material(0x44537d) : roof,
-        [x, .925 + rise * .16, z], [.137, .083, .162]);
-      cushion.rotation.z = -x * .18;
-      for (let stitch = 0; stitch < 3; stitch++) k.box(quilt, seam,
-        [x - .075 + stitch * .075, .974 + rise * .16, z + .092], [.027, .008, .012]);
-    }
-  } else {
-    for (let row = 0; row < 4; row++) for (let col = 0; col < 6; col++) {
-      const x = (col - 2.5) * 0.205, z = (row - 1.5) * 0.23;
-      const tile = k.ball(house, roof, [x, 0.95 + (1 - Math.abs(z) / 0.46) * 0.18, z], [0.14, 0.105, 0.17]);
-      tile.rotation.x = -Math.sign(z) * 0.18;
-    }
-  }
-  if (themeLevel === 3) {
-    const brass = k.material(p.accent);
-    const clock = k.cylinder(house, brass, [0, 1.00, 0.48], 0.13, 0.035);
-    clock.name = 'workshop-roof-clock';
-    clock.rotation.x = Math.PI / 2;
-    const dial = k.cylinder(house, ivory, [0, 1.00, 0.505], 0.105, 0.02);
-    dial.rotation.x = Math.PI / 2;
-    k.box(house, trim, [0, 1.035, 0.52], [0.012, 0.07, 0.012]);
-    const hand = k.box(house, trim, [0.035, 1.005, 0.52], [0.075, 0.012, 0.012]);
-    hand.rotation.z = 0.45;
-    for (let i = 0; i < 12; i++) {
-      const a = i * Math.PI / 6;
-      k.ball(house, trim, [Math.sin(a) * 0.084, 1 + Math.cos(a) * 0.084, 0.521], [0.006, 0.006, 0.004]);
-    }
-    for (const [x, y, radius] of [[-0.32, 0.18, 0.082], [0.37, 0.21, 0.067], [0.36, 0.72, 0.065]]) {
-      const gear = workshopGear(k, house, brass, [x, y, 0.424], radius);
-      gear.name = 'workshop-brass-gear';
-    }
-    // Fine yarn webs sit against the side walls, clear of the door and window.
-    const web = new THREE.Group(); web.name = 'workshop-soft-thread-web'; house.add(web);
-    for (const side of [-1, 1]) {
-      const x = side * 0.516;
-      const anchor = [x, 0.85, -0.30];
-      for (const endpoint of [[x, 0.46, -0.30], [x, 0.52, -0.08], [x, 0.68, 0.16], [x, 0.85, 0.22]]) {
-        softThread(k, web, ivory, [anchor, endpoint], 0.005);
-      }
-      for (const amount of [0.38, 0.70, 1]) {
-        softThread(k, web, ivory, [
-          [x, 0.85 - 0.39 * amount, -0.30],
-          [x, 0.85 - 0.31 * amount, -0.30 + 0.20 * amount],
-          [x, 0.85 - 0.18 * amount, -0.30 + 0.42 * amount],
-          [x, 0.85, -0.30 + 0.52 * amount],
-        ], 0.004);
-      }
-    }
-  } else if (themeLevel === 5) {
-    const gold = k.material(p.accent), star = starGeometry(.078);
-    const motifs = new THREE.Group(); motifs.name = 'fortress-star-moon-embroidery'; house.add(motifs);
-    k.mesh(motifs, star, gold, [-.32, 1.00, .447]);
-    k.mesh(motifs, star, gold, [.35, 1.015, .399]);
-    const moon = k.mesh(motifs, moonGeometry(.082), gold, [-.17, 1.109, .23]);
-    moon.rotation.x = -.55;
-    const ghost = new THREE.Group(); ghost.name = 'fortress-little-ghost-badge'; house.add(ghost);
-    k.ball(ghost, ivory, [.09, .953, .49], [.069, .075, .018]);
-    for (const side of [-1, 1]) {
-      k.ball(ghost, ivory, [.09 + side * .044, .905, .49], [.032, .025, .017]);
-      k.ball(ghost, trim, [.09 + side * .024, .96, .51], [.007, .012, .006]);
-    }
-  } else if (themeLevel === 2) {
-    k.ball(house, ivory, [0, 1.01, 0.42], [0.15, 0.15, 0.06]);
-    face(k, house, 1.025, 0.48, 0.58, true);
-  } else if (themeLevel === 1) {
-    const pumpkin = new THREE.Group(); pumpkin.position.set(0, 1.01, 0.47); house.add(pumpkin);
-    for (let i = 0; i < 6; i++) {
-      const a = i / 6 * Math.PI * 2;
-      k.ball(pumpkin, k.material(0xf39735), [Math.cos(a) * 0.08, 0, Math.sin(a) * 0.06], [0.065, 0.12, 0.05]);
-    }
-    k.box(pumpkin, trim, [0, 0.135, 0], [0.038, 0.075, 0.038]);
-  }
-
-  // Exactly three roof lamps, each with an independent material/state.
+  let door, window, roofPerch = null, progressGlows = [];
   const lamps = [];
-  for (let i = 0; i < 3; i++) {
-    const x = (i - 1) * 0.26;
-    k.cylinder(house, trim, [x, 1.22, -0.09], 0.072, 0.09);
-    const material = new THREE.MeshStandardMaterial({ color: 0x293247, roughness: 0.3, emissive: 0xffb947, emissiveIntensity: 0 });
-    const lamp = k.ball(house, material, [x, 1.31, -0.09], [0.083, 0.083, 0.083]);
-    lamp.name = `roof-lamp-${i + 1}`;
-    lamps.push(lamp);
+  if (referenceHouse) {
+    const artwork = referenceFortress ? createBlanketWatchpostHouse({ k, house })
+      : createMushroomWatchpostHouse({ k, house });
+    ({ door, window, roofPerch, progressGlows = [] } = artwork); lamps.push(...artwork.lamps);
+  } else {
+    if (themeLevel === 4) {
+      const stem = k.cylinder(house, wall, [0, 0.45, 0], .48, .86);
+      stem.scale.z *= .82; stem.name = 'mushroom-house-soft-stem';
+    } else k.box(house, wall, [0, 0.45, 0], [1.0, 0.86, 0.78]);
+    if (themeLevel === 5) {
+      const cushions = new THREE.Group(); cushions.name = 'fortress-cream-cushion-walls'; house.add(cushions);
+      for (let row = 0; row < 3; row++) {
+        const y = .17 + row * .255;
+        for (const side of [-1, 1]) for (let col = 0; col < 3; col++) {
+          k.box(cushions, row % 2 ? wall : ivory,
+            [side * .47, y, -.26 + col * .26], [.12, .235, .245]);
+          k.box(cushions, trim, [side * .534, y - .07, -.26 + col * .26], [.006, .01, .15]);
+        }
+        for (let col = 0; col < 4; col++) k.box(cushions, row % 2 ? ivory : wall,
+          [-.36 + col * .24, y, -.38], [.23, .235, .095]);
+      }
+    }
+    if (themeLevel === 2) {
+      const stone = k.material(0xb6a2c9), paleStone = k.material(0xc9b9d6);
+      for (let row = 0; row < 4; row++) {
+        const y = 0.14 + row * 0.19;
+        for (const side of [-1, 1]) for (let col = 0; col < 3; col++) {
+          k.box(house, (row + col) % 3 === 0 ? paleStone : stone,
+            [side * 0.505, y, (col - 1) * 0.235], [0.03, 0.17, 0.21]);
+        }
+        for (let col = 0; col < 4; col++) {
+          k.box(house, (row + col) % 3 === 0 ? paleStone : stone,
+            [(col - 1.5) * 0.23, y, -0.398], [0.21, 0.17, 0.025]);
+        }
+      }
+    }
+    // Soft stone corners and stitched wall seams remain readable at game scale.
+    for (const x of [-0.45, 0.45]) for (let i = 0; i < 4; i++) {
+      k.box(house, ivory, [x, 0.14 + i * 0.2, 0.32], [0.16, 0.17, 0.19]);
+    }
+    door = k.box(house, trim, [0.1, 0.35, 0.406], [0.34, 0.65, 0.065]);
+    door.name = 'treat-door-facing-local-positive-z';
+    k.ball(house, trim, [0.1, 0.65, 0.406], [0.17, 0.15, 0.04]);
+    for (let x = -0.005; x < 0.23; x += 0.07) k.box(house, k.material(0x533d3c), [x, 0.37, 0.445], [0.012, 0.45, 0.012]);
+    k.ball(house, k.material(0xe4b761), [0.2, 0.38, 0.47], [0.024, 0.024, 0.018]);
+
+    const windowMaterial = k.material(0x413c55, { emissive: 0xffbd5a, emissiveIntensity: 0 });
+    window = k.ball(house, windowMaterial, [-0.3, 0.55, 0.42], [0.095, 0.13, 0.025]);
+    window.name = integratedLights ? 'progress-window-light' : 'completion-window';
+    for (const dim of [[0.014, 0.26, 0.025], [0.18, 0.014, 0.025]]) k.box(house, trim, [-0.3, 0.55, 0.45], dim);
+
+    if (themeLevel === 4) {
+      const cap = k.ball(house, roof, [0, 0.91, 0], [0.65, 0.27, 0.53]);
+      cap.name = 'mushroom-house-berry-cap';
+      k.ball(house, ivory, [0, .86, 0], [.63, .055, .51]);
+      for (const [x, z] of [[-0.35, 0.2], [0.28, 0.24], [0.05, -0.25], [-0.3, -0.19]]) {
+        k.ball(house, ivory, [x, 1.12 - Math.abs(x) * 0.12, z], [0.105, 0.035, 0.085]);
+      }
+      const root = k.material(0x9d895e), leaf = k.material(0x7c8d51);
+      for (const side of [-1, 1]) {
+        softThread(k, house, root, [[side * .43, .74, -.2], [side * .48, .39, -.13],
+          [side * .48, .12, -.19], [side * .55, .06, -.25]], .032);
+        for (let i = 0; i < 3; i++) {
+          const sprig = k.ball(house, leaf, [side * .47, .19 + i * .105, -.20], [.065, .025, .033]);
+          sprig.rotation.z = side * (.4 + i * .15);
+        }
+      }
+    } else if (themeLevel === 5) {
+      // The blanket skin is authored to the mushroom roof's local envelope:
+      // X ±.65, Z ±.53, top 1.18. It does not rescale the house, pad or threshold.
+      const quilt = new THREE.Group(); quilt.name = 'fortress-low-quilt-roof'; house.add(quilt);
+      k.ball(quilt, roof, [0, .94, 0], [.65, .24, .53]);
+      const edge = k.material(0x707b9d), seam = k.material(0x929bb4);
+      k.ball(quilt, edge, [0, .866, 0], [.632, .037, .515]);
+      for (let row = 0; row < 3; row++) for (let col = 0; col < 5; col++) {
+        const x = (col - 2) * .222, z = (row - 1) * .264;
+        const rise = Math.sqrt(Math.max(0, 1 - (x / .65) ** 2 - (z / .53) ** 2));
+        const cushion = k.ball(quilt, (col + row) % 4 === 0 ? k.material(0x44537d) : roof,
+          [x, .925 + rise * .16, z], [.137, .083, .162]);
+        cushion.rotation.z = -x * .18;
+        for (let stitch = 0; stitch < 3; stitch++) k.box(quilt, seam,
+          [x - .075 + stitch * .075, .974 + rise * .16, z + .092], [.027, .008, .012]);
+      }
+    } else {
+      for (let row = 0; row < 4; row++) for (let col = 0; col < 6; col++) {
+        const x = (col - 2.5) * 0.205, z = (row - 1.5) * 0.23;
+        const tile = k.ball(house, roof, [x, 0.95 + (1 - Math.abs(z) / 0.46) * 0.18, z], [0.14, 0.105, 0.17]);
+        tile.rotation.x = -Math.sign(z) * 0.18;
+      }
+    }
+    if (themeLevel === 3) {
+      const brass = k.material(p.accent);
+      const clock = k.cylinder(house, brass, [0, 1.00, 0.48], 0.13, 0.035);
+      clock.name = 'workshop-roof-clock';
+      clock.rotation.x = Math.PI / 2;
+      const dial = k.cylinder(house, ivory, [0, 1.00, 0.505], 0.105, 0.02);
+      dial.rotation.x = Math.PI / 2;
+      k.box(house, trim, [0, 1.035, 0.52], [0.012, 0.07, 0.012]);
+      const hand = k.box(house, trim, [0.035, 1.005, 0.52], [0.075, 0.012, 0.012]);
+      hand.rotation.z = 0.45;
+      for (let i = 0; i < 12; i++) {
+        const a = i * Math.PI / 6;
+        k.ball(house, trim, [Math.sin(a) * 0.084, 1 + Math.cos(a) * 0.084, 0.521], [0.006, 0.006, 0.004]);
+      }
+      for (const [x, y, radius] of [[-0.32, 0.18, 0.082], [0.37, 0.21, 0.067], [0.36, 0.72, 0.065]]) {
+        const gear = workshopGear(k, house, brass, [x, y, 0.424], radius);
+        gear.name = 'workshop-brass-gear';
+      }
+      // Fine yarn webs sit against the side walls, clear of the door and window.
+      const web = new THREE.Group(); web.name = 'workshop-soft-thread-web'; house.add(web);
+      for (const side of [-1, 1]) {
+        const x = side * 0.516;
+        const anchor = [x, 0.85, -0.30];
+        for (const endpoint of [[x, 0.46, -0.30], [x, 0.52, -0.08], [x, 0.68, 0.16], [x, 0.85, 0.22]]) {
+          softThread(k, web, ivory, [anchor, endpoint], 0.005);
+        }
+        for (const amount of [0.38, 0.70, 1]) {
+          softThread(k, web, ivory, [
+            [x, 0.85 - 0.39 * amount, -0.30],
+            [x, 0.85 - 0.31 * amount, -0.30 + 0.20 * amount],
+            [x, 0.85 - 0.18 * amount, -0.30 + 0.42 * amount],
+            [x, 0.85, -0.30 + 0.52 * amount],
+          ], 0.004);
+        }
+      }
+    } else if (themeLevel === 5) {
+      const gold = k.material(p.accent), star = starGeometry(.078);
+      const motifs = new THREE.Group(); motifs.name = 'fortress-star-moon-embroidery'; house.add(motifs);
+      k.mesh(motifs, star, gold, [-.32, 1.00, .447]);
+      k.mesh(motifs, star, gold, [.35, 1.015, .399]);
+      const moon = k.mesh(motifs, moonGeometry(.082), gold, [-.17, 1.109, .23]);
+      moon.rotation.x = -.55;
+      const ghost = new THREE.Group(); ghost.name = 'fortress-little-ghost-badge'; house.add(ghost);
+      k.ball(ghost, ivory, [.09, .953, .49], [.069, .075, .018]);
+      for (const side of [-1, 1]) {
+        k.ball(ghost, ivory, [.09 + side * .044, .905, .49], [.032, .025, .017]);
+        k.ball(ghost, trim, [.09 + side * .024, .96, .51], [.007, .012, .006]);
+      }
+    } else if (themeLevel === 2) {
+      k.ball(house, ivory, [0, 1.01, 0.42], [0.15, 0.15, 0.06]);
+      face(k, house, 1.025, 0.48, 0.58, true);
+    } else if (themeLevel === 1) {
+      const pumpkin = new THREE.Group(); pumpkin.position.set(0, 1.01, 0.47); house.add(pumpkin);
+      for (let i = 0; i < 6; i++) {
+        const a = i / 6 * Math.PI * 2;
+        k.ball(pumpkin, k.material(0xf39735), [Math.cos(a) * 0.08, 0, Math.sin(a) * 0.06], [0.065, 0.12, 0.05]);
+      }
+      k.box(pumpkin, trim, [0, 0.135, 0], [0.038, 0.075, 0.038]);
+    }
+
+    // The rooftop watchpost uses the house itself for its three progress lights.
+    // All other houses retain the original three roof lamps and completion window.
+    if (integratedLights) {
+      const lightMaterial = () => new THREE.MeshStandardMaterial({
+        color: 0x293247, roughness: 0.4, emissive: 0xffbd5a, emissiveIntensity: 0,
+      });
+      const doorLight = k.box(house, lightMaterial(), [.1, .54, .469], [.19, .22, .026]);
+      doorLight.name = 'progress-door-light';
+      k.box(house, ivory, [.1, .54, .488], [.015, .23, .012]);
+      k.box(house, ivory, [.1, .54, .488], [.20, .015, .012]);
+
+      // A single low lantern leaves the central roof clear for the cat's silhouette.
+      const brass = k.material(0xb99558);
+      k.cylinder(house, brass, [.43, 1.08, .24], .10, .055);
+      const lantern = k.ball(house, lightMaterial(), [.43, 1.19, .24], [.082, .105, .082]);
+      lantern.name = 'progress-roof-lantern';
+      k.cylinder(house, brass, [.43, 1.295, .24], .10, .032);
+      k.ball(house, ivory, [.43, 1.328, .24], [.073, .029, .073]);
+      for (const side of [-1, 1]) k.box(house, brass,
+        [.43 + side * .075, 1.19, .24], [.012, .20, .014]);
+      lamps.push(window, doorLight, lantern);
+
+      // The mounting origin is the top of a felt cushion, not a gameplay anchor.
+      const cushion = k.cylinder(house, k.material(0x7b8656), [0, 1.17, -.04], .29, .07);
+      cushion.scale.z *= .9;
+      cushion.name = 'watchpost-felt-roof-cushion';
+      roofPerch = new THREE.Object3D();
+      roofPerch.name = 'watchpost-roof-perch';
+      roofPerch.position.set(0, 1.205, -.04);
+      house.add(roofPerch);
+    } else {
+      for (let i = 0; i < 3; i++) {
+        const x = (i - 1) * 0.26;
+        k.cylinder(house, trim, [x, 1.22, -0.09], 0.072, 0.09);
+        const material = new THREE.MeshStandardMaterial({ color: 0x293247, roughness: 0.3, emissive: 0xffb947, emissiveIntensity: 0 });
+        const lamp = k.ball(house, material, [x, 1.31, -0.09], [0.083, 0.083, 0.083]);
+        lamp.name = `roof-lamp-${i + 1}`;
+        lamps.push(lamp);
+      }
+    }
   }
   const fenceGroup = new THREE.Group();
   fenceGroup.name = 'low-south-boundary-fence';
@@ -327,11 +392,14 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   const setVisualState = ({ stage = 0, enabled = true } = {}) => {
     const steps = enabled ? Math.max(0, Math.min(3, Math.trunc(stage) || 0)) : 0;
     for (let i = 0; i < lamps.length; i++) {
-      lamps[i].material.color.setHex(i < steps ? 0xffd677 : 0x293247);
-      lamps[i].material.emissiveIntensity = i < steps ? 1.8 : 0;
+      lamps[i].material.color.setHex(i < steps ? (referenceHouse ? 0xffcf52 : 0xffd677) : 0x293247);
+      lamps[i].material.emissiveIntensity = i < steps ? (referenceHouse ? 1.4 : 1.8) : 0;
+      if (progressGlows[i]) progressGlows[i].visible = i < steps;
     }
-    window.material.color.setHex(steps === 3 ? 0xffd182 : 0x413c55);
-    window.material.emissiveIntensity = steps === 3 ? 1.4 : 0;
+    if (!integratedLights) {
+      window.material.color.setHex(steps === 3 ? 0xffd182 : 0x413c55);
+      window.material.emissiveIntensity = steps === 3 ? 1.4 : 0;
+    }
     pad.visible = enabled;
     group.userData.visualStage = steps;
   };
@@ -372,7 +440,7 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   setVisualState();
   group.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(group);
-  return { group, pad, house, door, fence: fenceGroup, lamps, window, bounds, padRadius,
+  return { group, pad, house, door, fence: fenceGroup, lamps, window, roofPerch, progressGlows, bounds, padRadius,
     celebration, celebrate, resetCelebration, update, setVisualState };
 }
 
@@ -385,29 +453,31 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   if (!(Number.isFinite(fanRadius) && fanRadius > 0 && Number.isFinite(fanAngleRad) && fanAngleRad > 0 && fanAngleRad <= Math.PI * 2)) {
     throw new TypeError('Watcher art needs an explicit fanRadius and fanAngleRad.');
   }
-  const { modelScale = 1 } = appearance;
+  const { modelScale = 1, pedestal = true } = appearance;
   if (!(Number.isFinite(modelScale) && modelScale > 0)) throw new TypeError('Watcher appearance needs a positive model scale.');
-  const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit(), group = new THREE.Group();
+  const blanketCat = themeLevel === 5 && appearance.figureStyle === 'blanket-cat';
+  const referenceCat = (themeLevel === 4 && appearance.figureStyle === 'cottage-cat') || blanketCat;
+  const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit({ plush: referenceCat }), group = new THREE.Group();
   group.name = 'watcher-art';
-  const body = new THREE.Group(); body.name = 'watcher-pedestal-and-figure';
+  const body = new THREE.Group(); body.name = pedestal ? 'watcher-pedestal-and-figure' : 'watcher-rooftop-figure';
   body.scale.setScalar(modelScale); group.add(body);
   const figure = new THREE.Group();
   figure.name = themeLevel === 2 ? 'binocular-crow' : themeLevel === 3 ? 'binocular-spider'
     : themeLevel === 4 ? 'binocular-fluffy-cat' : themeLevel === 5 ? 'binocular-sleepy-cat' : 'binocular-watcher';
   body.add(figure);
   const ivory = k.material(0xf1e5d3), roof = k.material(p.roof), dark = k.material(0x272839), gold = k.material(0xc8a060);
-  if (themeLevel === 5) {
+  if (pedestal && themeLevel === 5) {
     const pedestal = new THREE.Group(); pedestal.name = 'watcher-cushion-pedestal'; body.add(pedestal);
     for (let row = 0; row < 3; row++) {
       k.box(pedestal, row === 1 ? roof : ivory, [0, .085 + row * .17, 0], [.48, .16, .48]);
       for (let stitch = 0; stitch < 4; stitch++) k.box(pedestal, k.material(p.trim),
         [-.15 + stitch * .10, .085 + row * .17, .241], [.04, .008, .007]);
     }
-  } else {
+  } else if (pedestal) {
     k.cylinder(body, k.material(p.trim), [0, 0.25, 0], 0.22, 0.48);
     for (const y of [0.06, 0.45]) k.cylinder(body, ivory, [0, y, 0], 0.28, 0.1);
   }
-  if (themeLevel === 3) {
+  if (pedestal && themeLevel === 3) {
     const yarn = k.material(0x59968c), winding = new THREE.TorusGeometry(0.219, 0.009, 5, 24);
     const spool = new THREE.Group(); spool.name = 'watcher-teal-thread-spool'; body.add(spool);
     for (let i = 0; i < 14; i++) {
@@ -417,7 +487,10 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     for (const y of [0.055, 0.465]) k.cylinder(spool, gold, [0, y, 0], 0.282, 0.012);
   }
   let bell = null, alertWing = null;
-  if (themeLevel === 2) {
+  if (referenceCat) {
+    ({ bell } = createMushroomWatchpostCat({ k, figure, body,
+      variant: blanketCat ? 'blanket' : 'mushroom' }));
+  } else if (themeLevel === 2) {
     const feathers = k.material(0x605b85), featherEdge = k.material(0x8e81ab);
     const beak = k.material(0xddaa57);
     // Round felt crow, tucked wings and a soft beak; no sharp ears or spikes.
@@ -520,7 +593,7 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     if (themeLevel === 5) {
       k.ball(cap, ivory, [-.235, 1.285, .015], [.04, .044, .04]);
       k.mesh(cap, capStar, gold, [-.13, 1.25, .09], [.65, .65, .65]);
-    } else {
+    } else if (pedestal) {
       const bark = k.material(0x9b855b);
       for (let i = 0; i < 9; i++) {
         const a = i * Math.PI * 2 / 9;
@@ -544,14 +617,16 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
     hat.rotation.z = -0.15;
     k.mesh(figure, starGeometry(0.055), gold, [0.035, 1.075, 0.15]);
   }
-  const binocularY = themeLevel === 2 ? 0.81 : themeLevel === 3 ? 0.68 : [4, 5].includes(themeLevel) ? .73 : 0.61;
-  k.box(figure, gold, [0, binocularY, 0.30], [0.15, 0.035, 0.07]);
-  for (const side of [-1, 1]) {
-    const barrel = k.cylinder(figure, gold, [side * 0.09, binocularY, 0.31], 0.075, 0.17);
-    barrel.rotation.x = Math.PI / 2;
-    const lens = k.cylinder(figure, dark, [side * 0.09, binocularY, 0.407], 0.056, 0.02);
-    lens.rotation.x = Math.PI / 2;
-    k.ball(figure, k.material(0x8cb4ca), [side * 0.09 - 0.017, binocularY + 0.019, 0.421], [0.012, 0.014, 0.004]);
+  if (!referenceCat) {
+    const binocularY = themeLevel === 2 ? 0.81 : themeLevel === 3 ? 0.68 : [4, 5].includes(themeLevel) ? .73 : 0.61;
+    k.box(figure, gold, [0, binocularY, 0.30], [0.15, 0.035, 0.07]);
+    for (const side of [-1, 1]) {
+      const barrel = k.cylinder(figure, gold, [side * 0.09, binocularY, 0.31], 0.075, 0.17);
+      barrel.rotation.x = Math.PI / 2;
+      const lens = k.cylinder(figure, dark, [side * 0.09, binocularY, 0.407], 0.056, 0.02);
+      lens.rotation.x = Math.PI / 2;
+      k.ball(figure, k.material(0x8cb4ca), [side * 0.09 - 0.017, binocularY + 0.019, 0.421], [0.012, 0.014, 0.004]);
+    }
   }
 
   const vertices = [0, 0.012, 0];
@@ -579,6 +654,8 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   let alertTime = 0;
   const setVisualState = ({ detected = false, visible = true } = {}) => {
     group.visible = visible;
+    // A rooftop figure may be parented to a house while the fan keeps its anchor.
+    body.visible = visible;
     fan.material.color.setHex(detected ? 0xff604c : 0xef786a);
     fan.material.opacity = detected ? 0.23 : themeLevel === 3 ? 0.13 : 0.10;
     border.material.color.setHex(detected ? 0xff755c : 0xf79a89);
@@ -603,7 +680,8 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   setVisualState();
   group.updateMatrixWorld(true);
   const bodyBounds = new THREE.Box3().setFromObject(body);
-  return { group, fan, border, body, figure, bell, bodyBounds, setVisualState, update };
+  const footHeight = new THREE.Box3().setFromObject(figure).min.y / modelScale;
+  return { group, fan, border, body, figure, bell, bodyBounds, footHeight, setVisualState, update };
 }
 
 export function createHourglassModel() {

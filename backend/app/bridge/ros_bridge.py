@@ -117,12 +117,15 @@ class RosBridge(Bridge):
         self._node.create_timer(1.0, self._update_boo_image_sub)
 
         # 로봇별 배터리·도킹 상태와 도킹 액션
-        self._status = {r: {"docked": None, "battery": None, "dock_busy": None} for r in ROBOTS}
+        self._status = {r: {"docked": None, "battery": None, "dock_busy": None, "start_ready": None} for r in ROBOTS}
         self._dock_clients: dict[str, dict[str, ActionClient]] = {}
         for r in ROBOTS:
             c = ROBOT[r]
             self._node.create_subscription(
                 BatteryState, c["battery_topic"], lambda m, r=r: self._on_battery(r, m), SENSOR_QOS)
+            # return_home_node가 TRANSIENT_LOCAL로 발행한다. 늦게 켜진 게임 서버도 마지막 값을 받는다
+            self._node.create_subscription(
+                Bool, c["start_ready_topic"], lambda m, r=r: self._on_start_ready(r, m), LATCHED_QOS)
             if Dock is not None:
                 self._node.create_subscription(
                     DockStatus, c["dock_status_topic"], lambda m, r=r: self._on_dock_status(r, m), SENSOR_QOS)
@@ -241,6 +244,9 @@ class RosBridge(Bridge):
     def _on_battery(self, robot: str, msg: BatteryState) -> None:
         p = float(msg.percentage)
         self._status[robot]["battery"] = min(1.0, max(0.0, p)) if math.isfinite(p) else None
+
+    def _on_start_ready(self, robot: str, msg: Bool) -> None:
+        self._status[robot]["start_ready"] = bool(msg.data)
 
     def _on_dock_status(self, robot: str, msg) -> None:
         self._status[robot]["docked"] = bool(msg.is_docked)

@@ -51,17 +51,38 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
   Object.freeze({ ...theme, wallHeight: 0.2, light: Object.freeze(theme.light),
     // Local model layout only; map anchors are read from layout.art_zones.
     interactions: Object.freeze({
-      treat: { houseOffset: [.63, 0], houseYawRad: -Math.PI / 2, houseScale: .60,
+      treat: { houseOffset: [.63, 0], horuseYawRad: -Math.PI / 2, houseScale: .60,
         celebration: ![4, 5].includes(theme.id),
         fence: { minX: -.36, maxX: .96, z: .40, height: .12 } },
-      // Garden/fortress house behind the left watcher, outside the wall. Model-local layout;
-      // its authoritative pad anchor/radius still comes from the session YAML.
+      // Model-local layout only; authoritative pad anchors/radii come from the
+      // session. Both left watchpost houses replace one visible fence section.
       // Each theme receives its own object/offset: editing a skin cannot mutate level 4.
       treatById: [4, 5].includes(theme.id) ? {
-        'treat-4-2': { houseOffset: [-1.30, -1.05], houseYawRad: Math.atan2(1.30, 1.05),
-          houseScale: .552, fence: null }, // House only: previous .46 × 1.2; pad stays unscaled.
+        // The session-aware wall mount overrides this standalone art fallback.
+        'treat-4-2': { houseOffset: [-1.23, -.95], houseYawRad: Math.atan2(1.28, .95),
+          houseScale: .552, fence: null,
+          houseStyle: theme.id === 4 ? 'mushroom-watchpost' : 'blanket-watchpost',
+          progressLights: 'window-door-lantern',
+          // Screenshot-matched ground translation of the assembled Lv5 house.
+          // Applied after aiming/cutting: preserves yaw, height, pad and webcam.
+          ...(theme.id === 5 ? { houseVisualOffset: [-.09056867, -.28981624] } : {}),
+          // Measured art offsets from the existing left webcam, in world X/Z.
+          // Keep the original cut fixed even when the visual house moves away;
+          // occupancy is unchanged and this is not a new walkable exit.
+          wallMount: { webcamId: 'webcam-2-1',
+            // Lv5: map +Y 4cm is world -Z 4cm. Keep the fence cut in place.
+            offset: [-.325, theme.id === 5 ? .06 : .10],
+            opening: { offset: [.025, theme.id === 5 ? .04 : 0], size: [.45, .15] } },
+        }, // House only: previous .46 × 1.2; pad stays unscaled.
       } : {},
       watcher: { modelScale: .65 },
+      // The garden/fortress left cats sit on their houses. The webcam root and fan
+      // continue to use the session anchor, heading and dimensions unchanged.
+      watcherById: [4, 5].includes(theme.id) ? {
+        'webcam-2-1': { pedestal: false,
+          figureStyle: theme.id === 4 ? 'cottage-cat' : 'blanket-cat',
+          roofMount: { treatId: 'treat-4-2' } },
+      } : {},
       hourglass: { modelScale: .42 },
       cloak: { modelScale: .42 },
     }),

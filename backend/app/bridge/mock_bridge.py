@@ -315,7 +315,7 @@ class MockBridge(Bridge):
 
     def robot_status(self, robot: str) -> dict:
         return {"docked": self._docked[robot], "battery": MOCK_BATTERY[robot],
-                "dock_busy": self._dock_busy[robot]}
+                "dock_busy": self._dock_busy[robot], "start_ready": True}  # mock 로봇은 항상 시작 준비 완료
 
     async def dock(self, robot: str, undock: bool = False) -> str | None:
         if robot not in self._docked:

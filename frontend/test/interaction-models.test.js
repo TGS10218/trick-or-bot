@@ -260,16 +260,18 @@ test('hourglass floor glow is local artwork with no real light and disappears wi
   } finally { disposeArtObject(item.group); }
 });
 
-test('blanket houses preserve the final garden house, threshold, pad and fence world transforms', () => {
+test('blanket and base garden skins preserve the same envelope under equal visual placement', () => {
   const garden = getLevelTheme(4).interactions, fortress = getLevelTheme(5).interactions;
   const before = JSON.stringify(garden);
   assert.notEqual(garden.treatById, fortress.treatById);
-  assert.notEqual(garden.treatById['treat-4-2'].houseOffset, fortress.treatById['treat-4-2'].houseOffset);
   for (const [id, mapPosition] of [['treat-2-1', [-1.29, -1.539]], ['treat-4-2', [-3.64, .811]]]) {
     const models = [4, 5].map(themeLevel => {
-      const settings = getLevelTheme(themeLevel).interactions;
       const model = createTreatHouseModel({ themeLevel, padRadius: .30,
-        appearance: { ...settings.treat, ...settings.treatById[id] } });
+        // Compare base skin normalization at the unchanged fortress placement.
+        // The level 4 wall mount is resolved from session anchors by the adapter,
+        // and is tested separately with the combined cottage and cat.
+        appearance: { ...fortress.treat, ...fortress.treatById[id],
+          progressLights: undefined, houseStyle: undefined } });
       model.group.position.set(mapPosition[0], 0, -mapPosition[1]);
       model.group.updateMatrixWorld(true);
       return model;
@@ -290,7 +292,8 @@ test('blanket houses preserve the final garden house, threshold, pad and fence w
       assert.deepEqual(new THREE.Box3().setFromObject(current.fence), new THREE.Box3().setFromObject(old.fence));
       assert.deepEqual(current.pad.matrixWorld.elements, old.pad.matrixWorld.elements);
       assert.equal(current.pad.getObjectByName('authoritative-treat-pad').geometry.parameters.radius, .30);
-      assert.equal(current.house.scale.x, id === 'treat-4-2' ? .552 : .60);
+      const configured = getLevelTheme(5).interactions;
+      assert.equal(current.house.scale.x, (configured.treatById[id] ?? configured.treat).houseScale);
       current.setVisualState({ stage: 3 }); current.celebrate(); current.update(.1);
       assert.equal(current.celebration.visible, false, 'completion must not introduce fireworks');
       assert.ok(current.lamps.every(lamp => lamp.material.emissiveIntensity > 0));
@@ -300,6 +303,42 @@ test('blanket houses preserve the final garden house, threshold, pad and fence w
     } finally { models.forEach(model => disposeArtObject(model.group)); }
   }
   assert.equal(JSON.stringify(garden), before, 'constructing and completing level 5 cannot mutate level 4 settings');
+});
+
+test('reference cottage and crouched cat keep plush features local to the selected art skin', () => {
+  const settings = getLevelTheme(4).interactions;
+  const house = createTreatHouseModel({ themeLevel: 4, padRadius: .30,
+    appearance: { ...settings.treat, ...settings.treatById['treat-4-2'] } });
+  const watcher = createWatcherModel({ themeLevel: 4, fanRadius: 1.8, fanAngleRad: Math.PI * 25 / 180,
+    appearance: { ...settings.watcher, ...settings.watcherById['webcam-2-1'] } });
+  try {
+    for (const name of ['reference-cottage-broad-cream-stem', 'reference-scalloped-raspberry-mushroom-cap',
+      'reference-roof-moss-cat-bedding', 'reference-hanging-candy-sign', 'reference-roof-lantern-branch',
+      'reference-round-cottage-window-frame', 'reference-door-oval-window-frame']) {
+      assert.ok(house.house.getObjectByName(name), name);
+    }
+    for (const name of ['cottage-cat-crouched-body', 'cottage-cat-plush-head',
+      'cottage-cat-golden-binoculars', 'cottage-cat-crooked-felt-witch-hat',
+      'cottage-cat-visible-eye--1', 'cottage-cat-visible-eye-1']) {
+      assert.ok(watcher.figure.getObjectByName(name), name);
+    }
+    house.group.updateMatrixWorld(true); watcher.group.updateMatrixWorld(true);
+    const cap = house.house.getObjectByName('reference-scalloped-raspberry-mushroom-cap');
+    const stem = house.house.getObjectByName('reference-cottage-broad-cream-stem');
+    const size = object => new THREE.Box3().setFromObject(object).getSize(new THREE.Vector3());
+    assert.ok(size(cap).x > size(stem).x && size(cap).z > size(stem).z, 'cap overhangs the rounded cottage');
+    assert.equal(house.house.scale.x, settings.treatById['treat-4-2'].houseScale,
+      'the reference sculpt does not solve visibility by changing the placement scale');
+    assert.ok(Math.abs(watcher.footHeight - .458) < 1e-6, 'new crouched paws keep the established foot height');
+    assert.deepEqual(house.pad.position.toArray(), [0, 0, 0]);
+    assert.equal(house.pad.getObjectByName('authoritative-treat-pad').geometry.parameters.radius, .30);
+    house.setVisualState({ stage: 3, enabled: false });
+    assert.ok(house.lamps.every(lamp => lamp.material.emissiveIntensity === 0));
+    assert.equal(house.pad.visible, false);
+    house.setVisualState({ stage: 2 });
+    assert.deepEqual(house.lamps.map(lamp => lamp.material.emissiveIntensity > 0), [true, true, false]);
+    for (const root of [house.house, watcher.figure]) root.traverse(node => assert.ok(!node.isLight));
+  } finally { disposeArtObject(house.group); disposeArtObject(watcher.group); }
 });
 
 test('sleep-cap watcher preserves the garden fan and binoculars inside the former visual envelope', () => {
