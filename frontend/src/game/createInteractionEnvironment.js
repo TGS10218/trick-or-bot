@@ -79,6 +79,16 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
       wallReplacements.push({ id: zone.id, minX: x - width / 2, maxX: x + width / 2,
         minZ: z - depth / 2, maxZ: z + depth / 2 });
     }
+    // A final art-only ground translation preserves the established doorway
+    // rotation and fence opening. Pad, webcam and rule roots never receive it.
+    if (appearance.houseVisualOffset) {
+      const offset = appearance.houseVisualOffset;
+      if (!(Array.isArray(offset) && offset.length === 2 && offset.every(Number.isFinite))) {
+        throw new TypeError('House visual offset needs two finite world X/Z values.');
+      }
+      model.house.position.x += offset[0];
+      model.house.position.z += offset[1];
+    }
     group.add(model.group); treats.set(zone.id, model); treatRules.set(zone.id, zone.rule_id ?? zone.id);
     marker(zone, '#83cdff', 'TREAT PAD');
   }
