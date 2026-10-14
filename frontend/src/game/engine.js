@@ -7,7 +7,10 @@ import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './s
 import { booStateFromHud } from './booAnimation.js';
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
-const USE_ITEM_KEYS = new Set(['Digit1', 'Numpad1']);  // 먹어 둔 모래시계 사용. e.code라 한글 입력 상태에서도 동작
+// 먹어 둔 아이템 사용: 1 = 모래시계, 2 = 투명망토. e.code라 한글 입력 상태에서도 동작
+const USE_ITEM_KEYS = new Map([['Digit1', 'hourglass'], ['Numpad1', 'hourglass'], ['Digit2', 'cloak'], ['Numpad2', 'cloak']]);
+// 서버가 items[].kind를 주지만, 종류가 없던 예전 메시지의 보유 아이템은 모래시계다
+const itemKind = (item) => item.kind ?? 'hourglass';
 const HEARTBEAT_MS = 100;
 const PUMPKIN_START_METERS = 0.015;  // 서버의 1cm 양자화 경계에서 오가는 값으로 걷기를 시작하지 않는다
 const PUMPKIN_MOVE_METERS = 0.005;
@@ -267,13 +270,13 @@ export class GameEngine {
     const sameRound = message.round === this.pumpkinItemRound;
     if (!this.pumpkinItemBaselinePending && sameRound && message.status === 'authoritative') {
       for (const id of collected) if (!this.pumpkinItems.has(id)) this.addPumpkinEvent('ITEM_COLLECTED');
-      // A consumed held item with an active freeze confirms hourglass use.
-      // Key presses can be rejected; repeated effect snapshots are not new uses.
-      if (message.effects?.boo_frozen === true) {
-        const heldBefore = new Set((this.interactions?.items ?? []).filter(item => item.held).map(item => item.id));
-        for (const item of message.items ?? []) {
-          if (item.collected && !item.held && heldBefore.has(item.id)) this.addPumpkinEvent('ITEM_COLLECTED');
-        }
+      // A consumed held item whose effect is now active confirms its use (freeze for an
+      // hourglass, cloak for a cloak). Key presses can be rejected; repeated effect
+      // snapshots are not new uses.
+      const heldBefore = new Set((this.interactions?.items ?? []).filter(item => item.held).map(item => item.id));
+      for (const item of message.items ?? []) {
+        const effectOn = itemKind(item) === 'cloak' ? message.effects?.pumpkin_cloaked : message.effects?.boo_frozen;
+        if (effectOn === true && item.collected && !item.held && heldBefore.has(item.id)) this.addPumpkinEvent('ITEM_COLLECTED');
       }
     }
     this.pumpkinItems = collected;
@@ -369,11 +372,12 @@ export class GameEngine {
       }
       case 'interactions': {
         this.updatePumpkinItems(m);
-        const heldBefore = this.interactions?.items?.some((item) => item.held) ?? false;
+        const heldBefore = new Set((this.interactions?.items ?? []).filter((item) => item.held).map((item) => item.id));
         this.interactions = { ...m, initial: this.interactionSnapshotPending };
         // 다시 접속해서 받은 첫 상태에서는 알리지 않는다. 먹은 순간만 안내한다
-        if (!this.interactionSnapshotPending && !heldBefore && m.items?.some((item) => item.held)) {
-          this.showToast('⌛ 모래시계를 얻었다! 1번 키로 사용');
+        const picked = (m.items ?? []).find((item) => item.held && !heldBefore.has(item.id));
+        if (!this.interactionSnapshotPending && picked) {
+          this.showToast(itemKind(picked) === 'cloak' ? '🧥 투명망토를 얻었다! 2번 키로 사용' : '⌛ 모래시계를 얻었다! 1번 키로 사용');
         }
         this.interactionSnapshotPending = false;
         if (m.status === 'authoritative') this.treatDone = new Set((m.treat ?? []).filter(item => item.completed).map(item => item.id));
@@ -456,7 +460,7 @@ export class GameEngine {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
     if (USE_ITEM_KEYS.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) {  // Ctrl+1 같은 브라우저 단축키는 건드리지 않는다
-      if (!e.repeat) this.useItem();
+      if (!e.repeat) this.useItem(USE_ITEM_KEYS.get(e.code));
       return;
     }
     const bit = KEY_BITS[e.code];
@@ -465,13 +469,14 @@ export class GameEngine {
     if (this.error || this.game.s === 'paused') return;
     if (!e.repeat) { this.keyMask |= bit; this.setMask(this.keyMask | this.padMask); }
   }
-  // 1번 키: 먹어 둔 아이템(모래시계) 사용 요청. 가진 게 있고 효과 중이 아닐 때만 보내며,
+  // 1번(모래시계)·2번(투명망토) 키: 먹어 둔 아이템 사용 요청. 그 종류를 가졌고 같은 효과가 도는 중이 아닐 때만 보내며,
   // 관전·일시정지·종료 후에는 보내지 않는다. 사용 여부는 서버가 판정하고 결과는 interactions로 돌아온다
-  useItem() {
+  useItem(kind = 'hourglass') {
     if (this.spectator || this.error || this.game.s !== 'run') return false;
-    if (!this.interactions?.items?.some((item) => item.held)) return false;
-    if (this.interactions.effects?.boo_frozen) return false;
-    this.send({ t: 'use' });
+    if (!this.interactions?.items?.some((item) => item.held && itemKind(item) === kind)) return false;
+    const effects = this.interactions.effects;
+    if (kind === 'cloak' ? effects?.pumpkin_cloaked : effects?.boo_frozen) return false;
+    this.send({ t: 'use', item: kind });
     return true;
   }
 

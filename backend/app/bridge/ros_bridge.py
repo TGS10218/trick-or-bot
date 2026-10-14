@@ -386,13 +386,15 @@ class RosBridge(Bridge):
     async def request_resume(self, round_id: str) -> tuple[bool, str]:
         return await self._game_command(GameCommand.Request.RESUME, 0, round_id)
 
-    async def request_use_item(self, round_id: str) -> tuple[bool, str]:
-        return await self._game_command(GameCommand.Request.USE_ITEM, 0, round_id)
+    async def request_use_item(self, round_id: str, kind: str = "hourglass") -> tuple[bool, str]:
+        command = GameCommand.Request.USE_CLOAK if kind == "cloak" else GameCommand.Request.USE_ITEM
+        return await self._game_command(command, 0, round_id)
 
     async def _game_command(self, command: int, level: int, round_id: str) -> tuple[bool, str]:
         name = {GameCommand.Request.START: "START", GameCommand.Request.PAUSE: "PAUSE",
                 GameCommand.Request.RESUME: "RESUME", GameCommand.Request.RESET: "RESET",
-                GameCommand.Request.USE_ITEM: "USE_ITEM"}.get(command, str(command))
+                GameCommand.Request.USE_ITEM: "USE_ITEM",
+                GameCommand.Request.USE_CLOAK: "USE_CLOAK"}.get(command, str(command))
         if not self._game_cmd.service_is_ready():
             return False, "게임 관리자(game_manager)에 연결되지 않았습니다"
         req = GameCommand.Request(command=command, level=level, round_id=round_id)

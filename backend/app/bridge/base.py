@@ -49,8 +49,8 @@ class Bridge(ABC):
         """게임 관리자에게 재개를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
         return True, ""
 
-    async def request_use_item(self, round_id: str) -> tuple[bool, str]:
-        """게임 관리자에게 보유 아이템 사용을 요청한다. (수락 여부, 거절 사유). mock은 서버가 직접 판정한다."""
+    async def request_use_item(self, round_id: str, kind: str = "hourglass") -> tuple[bool, str]:
+        """게임 관리자에게 보유 아이템(kind = hourglass | cloak) 사용을 요청한다. (수락 여부, 거절 사유). mock은 서버가 직접 판정한다."""
         return False, "mock에서는 게임 서버가 직접 처리합니다"
 
     def game_state(self) -> dict | None:

@@ -68,7 +68,9 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const allCollected = !!session && collected.size === total;
   const watching = !!s?.spectator;
   const exitEnabled = s?.gate?.op != null;
-  const heldItems = (s?.interactions?.items ?? []).filter((item) => item.held).length;  // 먹고 아직 안 쓴 모래시계 (서버 상태)
+  // 먹고 아직 안 쓴 아이템 개수 (서버 상태). 종류가 없던 예전 메시지의 아이템은 모래시계다
+  const heldCount = (kind) => (s?.interactions?.items ?? []).filter((item) => item.held && (item.kind ?? 'hourglass') === kind).length;
+  const effects = s?.interactions?.effects;
 
   // 두근두근: 부우와의 거리(5 Hz 위치)로 0~1. 반경 밖이면 0. 벽은 무시 (데바데 공포 반경처럼)
   const hud = s?.hud ?? { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };
@@ -134,10 +136,18 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <StatusBar
           hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc}
-          item={{
-            held: !watching && game.s === 'run' ? heldItems : 0,  // 관전 화면은 쓸 수 없으니 보유 표시를 하지 않는다
-            frozen: s?.interactions?.effects?.boo_frozen === true,
-            remaining: s?.interactions?.effects?.freeze_remaining_s ?? 0,
+          items={{
+            // 관전 화면은 쓸 수 없으니 보유 표시를 하지 않는다
+            hourglass: {
+              held: !watching && game.s === 'run' ? heldCount('hourglass') : 0,
+              active: effects?.boo_frozen === true,
+              remaining: effects?.freeze_remaining_s ?? 0,
+            },
+            cloak: {
+              held: !watching && game.s === 'run' ? heldCount('cloak') : 0,
+              active: effects?.pumpkin_cloaked === true,
+              remaining: effects?.cloak_remaining_s ?? 0,
+            },
           }}
         />
       )}
