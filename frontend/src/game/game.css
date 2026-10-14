@@ -69,7 +69,7 @@
 .pr-tile.cctv.on { color: #ffe066; border-color: #ff4d4d; background: rgba(90,0,0,.55); box-shadow: 0 0 16px #ff4d4d; }
 .pr-tile.cctv.on svg { animation: pr-eye .8s ease-in-out infinite; }
 @keyframes pr-eye { 50% { transform: scale(1.18); filter: drop-shadow(0 0 6px #ff4d4d); } }
-/* 먹어 둔 모래시계 칸 (상태 바 오른쪽): 가지고 있으면 금빛(1 키로 사용), 효과가 도는 동안은 하늘색과 남은 초 */
+/* 먹어 둔 아이템 칸 두 개 (상태 바 오른쪽, 왼쪽부터 모래시계 1 키 → 투명망토 2 키): 가지고 있으면 금빛(키로 사용), 효과가 도는 동안은 하늘색과 남은 초 */
 .pr-item-slot { position: relative; min-width: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
                 padding: 5px 10px 6px; border: 1px solid #3d2b47; border-radius: 8px; background: rgba(14,8,22,.82); }
 .pr-item-img { height: 60px; width: auto; user-select: none; pointer-events: none; }
@@ -82,6 +82,16 @@
 .pr-item-key { position: absolute; top: 4px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 3px; background: #ffe08a; color: #3a2a06;
                font: 800 11px/15px ui-monospace, monospace; text-align: center; }
 .pr-item-count { position: absolute; bottom: 3px; right: 6px; font-size: 11px; color: #fff; }
+/* 투명망토 칸 (모래시계 칸 오른쪽, 2 키): 금빛·하늘색인 모래시계와 구별되게 연보라 */
+.pr-item-slot.cloak.ready { color: #e2e8ff; border-color: #a9a4ff; background: rgba(36,34,84,.74); box-shadow: 0 0 12px rgba(169,164,255,.55); animation-name: pr-item-pulse-cloak; }
+.pr-item-slot.cloak.active { color: #f0f0ff; border-color: #c9cfff; background: rgba(36,42,72,.82); box-shadow: 0 0 12px rgba(201,207,255,.6); }
+.pr-item-slot.cloak .pr-item-key { background: #cfd3ff; color: #1f2150; }
+@keyframes pr-item-pulse-cloak { 50% { box-shadow: 0 0 20px rgba(169,164,255,.9); } }
+/* 빈 칸 (아직 못 먹음): 두 칸은 늘 같은 자리에 있고, 먹으면 그 칸이 밝아진다 */
+.pr-item-slot.empty { color: #6d5a76; background: rgba(14,8,22,.6); }
+.pr-item-slot.empty .pr-item-img { opacity: .22; filter: grayscale(1); }
+.pr-item-slot.empty .pr-item-fallback { opacity: .3; filter: grayscale(1); }
+.pr-item-slot.empty .pr-item-key { background: #3d2b47; color: #8a748f; }
 
 /* ---- 중앙 하단 의심 게이지 (0이면 숨김) ---- */
 .pr-gauge { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(14px); display: flex; align-items: center; gap: 10px;

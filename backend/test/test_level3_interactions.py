@@ -273,13 +273,13 @@ def test_mock_item_freezes_countdown_not_duration_and_clear_does_not_resume_boo(
         # 먹어도 정지하지 않고 가지고만 있는다
         assert 'frozen' not in json.loads(game.state_msg())
         assert game.interactions['freeze_remaining_s'] == 0
-        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True, 'held': True}]
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'kind': 'hourglass', 'collected': True, 'held': True}]
         assert await game.use_item() is True
         assert await game.use_item() is False  # 효과 중이거나 가진 게 없으면 무시한다
         assert json.loads(game.state_msg())['dur'] == game.level['time_limit_s']
         assert json.loads(game.state_msg())['frozen'] is True
         assert json.loads(game.state_msg())['el'] == 1
-        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True, 'held': False}]
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'kind': 'hourglass', 'collected': True, 'held': False}]
         await game._check_interactions(tuple(item['position'].values()), 2)
         assert game.duration == game.level['time_limit_s']
         assert json.loads(game.state_msg())['el'] == 1
@@ -342,7 +342,7 @@ def test_pickup_only_holds_the_item_until_it_is_used():
     assert state['held_items'] == [item['id']] and state['freeze_remaining_s'] == 0
     assert interaction_rules.timer_elapsed(state) == 4
     assert interaction_rules.snapshot(layout, state)['items'] == [
-        {'id': item['id'], 'collected': True, 'held': True}]
+        {'id': item['id'], 'kind': 'hourglass', 'collected': True, 'held': True}]
     assert interaction_rules.use_item(layout, state, 4.02) == item['id']
     assert interaction_rules.timer_elapsed(state, 4.02) == pytest.approx(4.02)  # 사용 순간부터 멈춘다 (소급 없음)
     interaction_rules.advance(layout, state, 5.02, None)
@@ -397,7 +397,7 @@ def test_mock_use_item_is_ignored_unless_running_and_unused_item_vanishes_at_the
         game.state = 'run'
         await game._set_state('over', 'timeout')  # 쓰지 않고 끝나면 사라진다
         assert game.interactions['held_items'] == []
-        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'collected': True, 'held': False}]
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item['id'], 'kind': 'hourglass', 'collected': True, 'held': False}]
     asyncio.run(run())
 
 
@@ -405,7 +405,7 @@ def test_remote_use_item_asks_game_manager_only_when_it_could_be_accepted():
     cfg = configured()
     calls = []
 
-    async def request_use_item(round_id):
+    async def request_use_item(round_id, kind='hourglass'):
         calls.append(round_id)
         return True, ''
 
@@ -448,11 +448,11 @@ def test_ros_game_state_held_items_reach_the_screen_message():
     }
     async def run():
         await game._sync(packet)
-        assert json.loads(game.interactions_msg())['items'] == [{'id': item_id, 'collected': True, 'held': True}]
+        assert json.loads(game.interactions_msg())['items'] == [{'id': item_id, 'kind': 'hourglass', 'collected': True, 'held': True}]
         packet.update(held_items=[], boo_frozen=True, freeze_remaining_s=10.0)
         await game._sync(packet)
         message = json.loads(game.interactions_msg())
-        assert message['items'] == [{'id': item_id, 'collected': True, 'held': False}]
+        assert message['items'] == [{'id': item_id, 'kind': 'hourglass', 'collected': True, 'held': False}]
         assert message['effects'] == {'freeze_remaining_s': 10.0, 'boo_frozen': True,
                                       'pumpkin_cloaked': False, 'cloak_remaining_s': 0.0,
                                       'cloak_blocks_webcams': False}

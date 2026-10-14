@@ -252,7 +252,7 @@ test('Pumpkin animation queues distinct candy, collected item and hit events acr
   receive({ t: 'hit', hp: 2 });
   assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [
     { id: 1, type: 'CANDY_COLLECTED' }, { id: 2, type: 'ITEM_COLLECTED' }, { id: 3, type: 'HIT' },
-  ], 'instant-use cloak is a pickup although held never became true');
+  ], 'a cloak collected between two snapshots is a pickup even if the held flag was never observed');
   items([{ id: 'old-item', collected: true, held: true }, { id: 'cloak', collected: true, held: false }]);
   assert.equal(engine.snapshot().pumpkinAnimation.events.length, 3, 'held toggles and repeated snapshots do not replay pickups');
   receive({ t: 'hud', hp: 1, max: 3, bs: 'patrol' });
@@ -564,6 +564,7 @@ test('key 1 asks the server to use a held hourglass only while running, playing 
   press('Digit1'); assert.equal(uses(), 0, 'nothing held yet');
   snapshot(true);
   press('Digit1'); assert.equal(uses(), 1);
+  assert.deepEqual(sent.find(m => m.t === 'use'), { t: 'use', item: 'hourglass' });
   press('Numpad1'); assert.equal(uses(), 2, 'numpad 1 works as well');
   assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [], 'requests alone do not animate a use that the server may reject');
   press('Digit1', { repeat: true }); assert.equal(uses(), 2, 'holding the key does not repeat');
@@ -583,6 +584,89 @@ test('key 1 asks the server to use a held hourglass only while running, playing 
   receive({ t: 'st', s: 'run', round: 'r2', dur: 240, t0: 190 });
   press('Digit1'); assert.equal(uses(), 3, 'works again when a held item is reported');
   assert.equal(engine.mask, 0, 'the item key never moves the robot');
+});
+
+test('key 2 asks the server to use a held cloak, and each key reacts only to its own item kind', t => {
+  const sockets = browserFixture(t);
+  globalThis.HTMLInputElement ??= class {};
+  globalThis.HTMLTextAreaElement ??= class {};
+  const { engine, receive } = fixture();
+  engine.connectGame();
+  const sent = [];
+  sockets[0].readyState = 1;
+  sockets[0].send = raw => sent.push(JSON.parse(raw));
+  const press = (code, extra = {}) => engine.onKeyDown({ code, repeat: false, target: {}, preventDefault() {}, ...extra });
+  const uses = () => sent.filter(m => m.t === 'use').map(m => m.item);
+  const snapshot = (items, effects = {}) => receive({ t: 'interactions', status: 'authoritative', round: 'r',
+    items: items.map(([id, kind, held]) => ({ id, kind, collected: true, held })),
+    effects: { boo_frozen: false, freeze_remaining_s: 0, pumpkin_cloaked: false, cloak_remaining_s: 0, ...effects } });
+
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240, t0: 90 });
+  press('Digit2'); assert.deepEqual(uses(), [], 'nothing held yet');
+  snapshot([['h', 'hourglass', true], ['c', 'cloak', false]]);
+  press('Digit2'); assert.deepEqual(uses(), [], 'a held hourglass is not a cloak');
+  press('Digit1'); assert.deepEqual(uses(), ['hourglass']);
+  snapshot([['h', 'hourglass', false], ['c', 'cloak', true]]);
+  press('Digit1'); assert.deepEqual(uses(), ['hourglass'], 'a held cloak is not an hourglass');
+  press('Digit2'); assert.deepEqual(uses(), ['hourglass', 'cloak']);
+  assert.deepEqual(sent.filter(m => m.t === 'use').at(-1), { t: 'use', item: 'cloak' });
+  press('Numpad2'); assert.equal(uses().length, 3, 'numpad 2 works as well');
+  press('Digit2', { repeat: true }); assert.equal(uses().length, 3, 'holding the key does not repeat');
+  press('Digit2', { ctrlKey: true }); assert.equal(uses().length, 3, 'browser shortcuts are left alone');
+  snapshot([['h', 'hourglass', false], ['c', 'cloak', true]], { pumpkin_cloaked: true, cloak_remaining_s: 4 });
+  press('Digit2'); assert.equal(uses().length, 3, 'ignored while the cloak itself is running');
+  snapshot([['h', 'hourglass', false], ['c', 'cloak', true]], { boo_frozen: true, freeze_remaining_s: 7 });
+  press('Digit2'); assert.equal(uses().length, 4, 'a running hourglass does not block the independent cloak');
+  receive({ t: 'st', s: 'paused', round: 'r', dur: 240, t0: 90, el: 5 });
+  press('Digit2'); assert.equal(uses().length, 4, 'ignored while paused');
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240, t0: 90 });
+  engine.spectator = true;
+  press('Digit2'); assert.equal(uses().length, 4, 'spectators cannot use items');
+  engine.spectator = false;
+  receive({ t: 'st', s: 'over', round: 'r', dur: 240, t0: 90, el: 50 });
+  press('Digit2'); assert.equal(uses().length, 4, 'ignored after the round ends');
+  assert.equal(engine.mask, 0, 'the item keys never move the robot');
+});
+
+test('confirmed cloak use animates once, and only for the item whose own effect started', () => {
+  const { engine, receive } = fixture();
+  const items = (cloakHeld, cloaked = false, hourglassHeld = false, frozen = false) => receive({
+    t: 'interactions', status: 'authoritative', round: 'r',
+    items: [{ id: 'c', kind: 'cloak', collected: true, held: cloakHeld },
+      { id: 'h', kind: 'hourglass', collected: true, held: hourglassHeld }],
+    effects: { boo_frozen: frozen, pumpkin_cloaked: cloaked, cloak_remaining_s: cloaked ? 5 : 0 } });
+  receive({ t: 'st', s: 'run', round: 'r', dur: 240 });
+  receive({ t: 'interactions', status: 'authoritative', round: 'r', items: [
+    { id: 'c', kind: 'cloak', collected: false, held: false }, { id: 'h', kind: 'hourglass', collected: false, held: false }] });
+  items(true, false, true);
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [
+    { id: 1, type: 'ITEM_COLLECTED' }, { id: 2, type: 'ITEM_COLLECTED' }], 'both pickups animate');
+  items(false, true, true);
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 3, 'using the cloak creates its own one-shot');
+  items(false, true, true);
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 3, 'repeated effect snapshots never replay the use');
+  items(false, true, false, true);
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 4, 'the hourglass use is a separate one-shot');
+  items(false, false, false, false);
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 4, 'expiry is not a use');
+});
+
+test('picking up a cloak announces key 2 once, even while another item is already held', () => {
+  const { engine, receive } = fixture();
+  const snapshot = list => receive({ t: 'interactions', status: 'authoritative', round: 'r',
+    items: list.map(([id, kind, held]) => ({ id, kind, collected: held, held })), effects: {} });
+  snapshot([['c', 'cloak', true], ['h', 'hourglass', false]]);  // first snapshot after (re)connecting
+  assert.equal(engine.toast, null);
+  snapshot([['c', 'cloak', false], ['h', 'hourglass', false]]);
+  snapshot([['c', 'cloak', true], ['h', 'hourglass', false]]);
+  assert.match(engine.toast.text, /투명망토/);
+  assert.match(engine.toast.text, /2번/);
+  const n = engine.toast.n;
+  snapshot([['c', 'cloak', true], ['h', 'hourglass', false]]);
+  assert.equal(engine.toast.n, n, 'the same held state is not announced again');
+  snapshot([['c', 'cloak', true], ['h', 'hourglass', true]]);
+  assert.match(engine.toast.text, /모래시계/);
+  assert.match(engine.toast.text, /1번/);
 });
 
 test('confirmed hourglass use animates once in either backend packet order, independently of pickup', () => {

@@ -130,6 +130,45 @@ def test_use_item_command_needs_a_running_round_and_an_unused_item():
     assert not command(node, use, round_id=round_id).accepted  # 한 번 쓴 아이템은 없다
 
 
+def test_use_cloak_command_needs_a_running_round_and_a_held_cloak_of_its_own_kind():
+    node = manager_fixture()
+    timeline = {'now': 1_000_000_000}
+    node._ros_ns = lambda: timeline['now']
+    use_cloak, use_item = GameCommand.Request.USE_CLOAK, GameCommand.Request.USE_ITEM
+    assert not command(node, use_cloak).accepted  # READY
+    assert command(node, GameCommand.Request.START, 3).accepted
+    round_id = node.round_id
+    freeze = node.level['layout']['items'][0]
+    cloak = deepcopy(freeze)
+    cloak.update(id='test-cloak', kind='cloak', position={'x': 99., 'y': 99.},
+                 effect={'kind': 'cloak', 'duration_s': 5., 'blocks_webcams': True})
+    node.level['layout']['items'].append(cloak)
+    node._observation = lambda *_: None
+    assert not command(node, use_cloak, round_id='other-round').accepted
+    nothing = command(node, use_cloak, round_id=round_id)
+    assert not nothing.accepted and '아이템' in nothing.message
+    node._pose = lambda *_: tuple(freeze['position'].values())
+    node._tick()
+    assert node.round.interactions['held_items'] == [freeze['id']]
+    wrong_kind = command(node, use_cloak, round_id=round_id)  # 모래시계만 가졌다
+    assert not wrong_kind.accepted and '아이템' in wrong_kind.message
+    assert node.round.interactions['held_items'] == [freeze['id']]
+    node._pose = lambda *_: (99., 99.)
+    node._tick()
+    assert node.round.interactions['held_items'] == [freeze['id'], 'test-cloak']
+    assert node.round.interactions['cloak_remaining_s'] == 0
+    assert command(node, GameCommand.Request.PAUSE, round_id=round_id).accepted
+    assert not command(node, use_cloak, round_id=round_id).accepted  # 일시정지 중에는 못 쓴다
+    assert command(node, GameCommand.Request.RESUME, round_id=round_id).accepted
+    assert command(node, use_cloak, round_id=round_id).accepted
+    assert node.round.interactions['cloak_remaining_s'] == 5
+    assert node.round.interactions['held_items'] == [freeze['id']]
+    again = command(node, use_cloak, round_id=round_id)
+    assert not again.accepted and node.round.interactions['cloak_remaining_s'] == 5
+    assert command(node, use_item, round_id=round_id).accepted  # 망토 효과 중에도 모래시계는 쓴다
+    assert node.round.interactions['freeze_remaining_s'] == 10 and node.round.interactions['held_items'] == []
+
+
 def test_ros_treat_elapsed_and_completed_ids_use_the_same_clock():
     node = manager_fixture()
     timeline = {'now': 1_000_000_000}
@@ -282,7 +321,12 @@ def test_cloak_and_freeze_share_pause_clock_but_not_countdown_or_each_other():
     node._observation = lambda *_: None
     node._tick()
     node._publish_state()
+    assert not node.states[-1].pumpkin_cloaked and not node.states[-1].boo_frozen  # 먹기만 해서는 시작하지 않는다
+    assert node.states[-1].held_item_ids == [freeze['id'], 'test-cloak']
+    assert command(node, GameCommand.Request.USE_CLOAK, round_id=node.round_id).accepted
     assert node.states[-1].pumpkin_cloaked and not node.states[-1].boo_frozen
+    assert node.states[-1].held_item_ids == [freeze['id']]
+    assert not command(node, GameCommand.Request.USE_CLOAK, round_id=node.round_id).accepted  # 가진 망토가 없다
     assert command(node, GameCommand.Request.USE_ITEM, round_id=node.round_id).accepted
     assert node.states[-1].pumpkin_cloaked and node.states[-1].boo_frozen
     for _ in range(4):
@@ -325,6 +369,10 @@ def test_between_tick_use_item_expires_cloak_without_replaying_buffered_observat
     node._pose = lambda *_: tuple(freeze['position'].values())
     node._observation = lambda *_: None
     node._tick()
+    node._samples['observation'] = object()  # 망토를 쓰는 순간 그 전에 받은 관측은 쓸 수 없다.
+    assert command(node, GameCommand.Request.USE_CLOAK, round_id=node.round_id).accepted
+    assert 'observation' not in node._samples
+    assert node._observation_after_ns == timeline['now']
     for _ in range(10):
         timeline['now'] += 490_000_000
         node._tick()
