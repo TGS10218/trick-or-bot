@@ -69,7 +69,9 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
           // Measured art offsets from the existing left webcam, in world X/Z.
           // Keep the original cut fixed even when the visual house moves away;
           // occupancy is unchanged and this is not a new walkable exit.
-          wallMount: { webcamId: 'webcam-2-1',
+          // 웹캠 id는 레벨 YAML art_zones.webcam의 id이며 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14).
+          // 옛 id: webcam-2-1(왼쪽) → webcam2, webcam-3-2(오른쪽) → webcam1. 세션의 id와 다르면 집 위치를 못 찾아 오류가 난다.
+          wallMount: { webcamId: 'webcam2',
             // Lv5: map +Y 4cm is world -Z 4cm. Keep the fence cut in place.
             offset: [-.325, theme.id === 5 ? .06 : .10],
             opening: { offset: [.025, theme.id === 5 ? .04 : 0], size: [.45, .15] } },
@@ -79,7 +81,8 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
       // The garden/fortress left cats sit on their houses. The webcam root and fan
       // continue to use the session anchor, heading and dimensions unchanged.
       watcherById: [4, 5].includes(theme.id) ? {
-        'webcam-2-1': { pedestal: false,
+        // 왼쪽 웹캠 = webcam2(옛 webcam-2-1). 키는 세션 art_zones.webcam의 id와 같아야 적용된다.
+        'webcam2': { pedestal: false,
           figureStyle: theme.id === 4 ? 'cottage-cat' : 'blanket-cat',
           roofMount: { treatId: 'treat-4-2' } },
       } : {},

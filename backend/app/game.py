@@ -84,6 +84,10 @@ class Game:
         self._webcam_invalid_level = False
         self._unknown_webcam_zones = set()
         self._reset_webcam_observations()
+        # 웹캠 id(zone id) = 레벨 YAML layout.art_zones.webcam의 id. 2026-10-14부터 ROS 웹캠 관측의 출처
+        # (TargetObservation.source = camera_mapping.yaml의 camera_id)와 같은 webcam1/webcam2를 쓴다.
+        # 옛 id: webcam-2-1(왼쪽) → webcam2, webcam-3-2(오른쪽) → webcam1. Lv2는 webcam2 하나, Lv3~5는 둘.
+        # 출처와 존의 연결은 config/robot.yaml의 webcam_ui.cameras[].zone_id가 정한다.
         self.webcams = {zone['id']: {'id': zone['id'], 'detected': False, 'target': None,
                         'source': 'unlinked' if self.bridge.remote_game else 'mock'}
                         for zone in self.level.get('art_zones', {}).get('webcam', [])}

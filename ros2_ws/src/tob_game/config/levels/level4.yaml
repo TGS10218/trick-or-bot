@@ -31,14 +31,14 @@ layout:
         radius_m: *level4_pad_radius
     webcam:
       # 레벨 3의 확정된 왼쪽 앵커·방향·거리·전체 FOV를 그대로 유지한다.
-      - id: webcam-2-1
+      - id: webcam2
         position: {x: -4.140, y: 1.311}
         yaw_rad: -0.7853981633974483
         range_m: 1.8
         fov_rad: 0.4363323129985824
       # 레벨 3 최신 이동 위치: 집 아래 낮은 울타리 바깥, PGM row119,col92.
       # 실제 카메라 보정/펌킨 관측 좌표가 아닌, 파수꾼과 부채꼴의 공통 아트 앵커.
-      - id: webcam-3-2
+      - id: webcam1
         position: {x: -0.390, y: -2.289}
         yaw_rad: 2.356194490192345
         range_m: 2.0

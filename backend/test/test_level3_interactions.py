@@ -8,6 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
+# 웹캠 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+# 옛 id: webcam2(왼쪽, (-4.140, 1.311)) → webcam2, webcam1(오른쪽, (-0.390, -2.289)) → webcam1.
+
 from backend.app.game import Game
 from backend.app.levels import interaction_rules, load_levels, public_session, validate_common_level, LevelConfigError
 from ros2_ws.src.tob_game.tob_game.rules import evaluate, RoundState, Observation, exit_enabled
@@ -38,7 +41,7 @@ def test_level3_preserves_actual_gameplay_and_level2_confirmed_coordinates():
     cameras = three['layout']['art_zones']['webcam']
     assert len(cameras) == len({c['id'] for c in cameras}) == 2
     assert cameras[0] == two['layout']['art_zones']['webcam'][0]
-    assert all(math.isclose(c['fov_rad'], math.radians(45 if c['id'] == 'webcam-3-2' else 25)) for c in cameras)
+    assert all(math.isclose(c['fov_rad'], math.radians(45 if c['id'] == 'webcam1' else 25)) for c in cameras)
     assert cameras[1]['range_m'] == 2.0
     assert len(three['layout']['items']) == 1
     session = public_session(levels[3])
@@ -78,7 +81,7 @@ def test_mock_pause_does_not_advance_or_collect_and_reset_clears_all_state():
         game.state = 'run'
         await game._check_interactions(p, 2.666)  # Authoritative active time excludes pause.
         assert json.loads(game.interactions_msg())['treat'][0]['stage'] == 2
-        await game.mock_webcam('webcam-2-1', True, {'x': -3.34, 'y': .711})
+        await game.mock_webcam('webcam2', True, {'x': -3.34, 'y': .711})
         await game.reset()
         snapshot = json.loads(game.interactions_msg())
         assert snapshot['round'] == ''
@@ -95,21 +98,21 @@ def test_mock_cameras_are_independent_aggregate_transitions_deduplicate():
     game.broadcast = capture
     async def run():
         with pytest.raises(ValueError, match='지도 좌표'):
-            await game.mock_webcam('webcam-2-1', True)
+            await game.mock_webcam('webcam2', True)
         with pytest.raises(ValueError, match='없는 웹캠'):
             await game.mock_webcam('other', False)
         target = {'x': -3.34, 'y': .711}
-        await game.mock_webcam('webcam-2-1', True, target)
-        await game.mock_webcam('webcam-3-2', True, target)
-        await game.mock_webcam('webcam-2-1', False)
+        await game.mock_webcam('webcam2', True, target)
+        await game.mock_webcam('webcam1', True, target)
+        await game.mock_webcam('webcam2', False)
         assert game.hud['cc'] == 1
-        assert game.webcams['webcam-3-2']['target'] == target
-        assert game.webcams['webcam-2-1']['target'] is None
+        assert game.webcams['webcam1']['target'] == target
+        assert game.webcams['webcam2']['target'] is None
         assert [m['cc'] for m in messages if m['t'] == 'hud'] == [1]
         snapshot = json.loads(game.interactions_msg())
         assert snapshot['tracking'] == 'unlinked'
         assert snapshot['round'] == json.loads(game.state_msg())['round']
-        await game.mock_webcam('webcam-3-2', False)
+        await game.mock_webcam('webcam1', False)
         assert [m['cc'] for m in messages if m['t'] == 'hud'] == [1, 0]
     asyncio.run(run())
 

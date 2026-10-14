@@ -1,4 +1,6 @@
 """Raw webcam -> existing game/WS UI path, without a ROS node or robot."""
+# 웹캠 존 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+# 옛 id: webcam-3-2(오른쪽 아래) → webcam1, webcam-2-1(왼쪽 중간) → webcam2.
 import asyncio
 from copy import deepcopy
 import json
@@ -20,8 +22,8 @@ class Remote:
         self.now, self.mono = 100., 10.
         self.packet = None
         self.cache = WebcamObservationCache({'cameras': [
-            {'source': 'webcam1', 'topic': '/right', 'expected_frame': 'right_frame', 'zone_id': 'webcam-3-2'},
-            {'source': 'webcam2', 'topic': '/left', 'expected_frame': 'left_frame', 'zone_id': 'webcam-2-1'},
+            {'source': 'webcam1', 'topic': '/right', 'expected_frame': 'right_frame', 'zone_id': 'webcam1'},
+            {'source': 'webcam2', 'topic': '/left', 'expected_frame': 'left_frame', 'zone_id': 'webcam2'},
         ]}, lambda: round(self.now * 1e9), monotonic=lambda: self.mono)
 
     def tick(self, seconds=.1):
@@ -78,9 +80,9 @@ def test_true_without_map_and_false_map_only_the_confirmed_zone_and_deduplicate(
         bridge.tick()
         assert bridge.observe()
         await game._sync_webcams()
-        assert game.webcams['webcam-3-2'] == {
-            'id': 'webcam-3-2', 'source': 'webcam1', 'detected': True, 'target': None}
-        assert not game.webcams['webcam-2-1']['detected']
+        assert game.webcams['webcam1'] == {
+            'id': 'webcam1', 'source': 'webcam1', 'detected': True, 'target': None}
+        assert not game.webcams['webcam2']['detected']
         assert game.hud['cc'] == 1
         for _ in range(3):
             bridge.tick(.02)
@@ -90,10 +92,10 @@ def test_true_without_map_and_false_map_only_the_confirmed_zone_and_deduplicate(
         bridge.tick()
         assert bridge.observe(detected=False)
         await game._sync_webcams()
-        assert game.hud['cc'] == 0 and not game.webcams['webcam-3-2']['detected']
+        assert game.hud['cc'] == 0 and not game.webcams['webcam1']['detected']
         assert json.loads(game.interactions_msg())['tracking'] == 'unlinked'
         with pytest.raises(ValueError, match='mock'):
-            await game.mock_webcam('webcam-3-2', True, {'x': 0, 'y': 0})
+            await game.mock_webcam('webcam1', True, {'x': 0, 'y': 0})
     asyncio.run(run())
 
 
@@ -109,8 +111,8 @@ def test_timeout_is_per_camera_and_hud_remains_on_until_last_camera_expires():
         assert all(c['detected'] for c in game.webcams.values())
         bridge.tick(.21)
         await game._sync_webcams()
-        assert not game.webcams['webcam-3-2']['detected']
-        assert game.webcams['webcam-2-1']['detected'] and game.hud['cc'] == 1
+        assert not game.webcams['webcam1']['detected']
+        assert game.webcams['webcam2']['detected'] and game.hud['cc'] == 1
         bridge.tick(.3)
         await game._sync_webcams()
         assert game.hud['cc'] == 0
@@ -176,10 +178,10 @@ def test_mapping_absent_from_current_level_is_ignored_without_index_fallback():
         bridge.tick()
         bridge.observe()
         await game._sync_webcams()
-        assert set(game.webcams) == {'webcam-2-1'} and game.hud['cc'] == 0
+        assert set(game.webcams) == {'webcam2'} and game.hud['cc'] == 0
         bridge.observe('webcam2')
         await game._sync_webcams()
-        assert game.webcams['webcam-2-1']['detected']
+        assert game.webcams['webcam2']['detected']
     asyncio.run(run())
 
 
@@ -234,7 +236,7 @@ def test_mock_pause_resume_clears_only_cameras_without_replaying_raw_preview():
         bridge = NS(remote_game=False, reset_pumpkin=lambda: None)
         game = Game(load_levels()[4], bridge)
         game.state, game.round_id, game.t0 = 'run', 'mock', 1.
-        await game.mock_webcam('webcam-2-1', True, {'x': 123, 'y': 456})
+        await game.mock_webcam('webcam2', True, {'x': 123, 'y': 456})
         game.interactions['treat_ms']['t1'] = 1333
         before = deepcopy(game.interactions)
         await game.pause()
@@ -242,6 +244,6 @@ def test_mock_pause_resume_clears_only_cameras_without_replaying_raw_preview():
         await game.resume()
         assert not any(c['detected'] for c in game.webcams.values())
         assert game.interactions == before
-        await game.mock_webcam('webcam-2-1', True, {'x': 123, 'y': 456})
+        await game.mock_webcam('webcam2', True, {'x': 123, 'y': 456})
         assert game.hud['cc'] == 1
     asyncio.run(run())

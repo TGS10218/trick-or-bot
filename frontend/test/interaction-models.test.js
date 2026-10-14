@@ -338,7 +338,8 @@ test('reference cottage and crouched cat keep plush features local to the select
   const house = createTreatHouseModel({ themeLevel: 4, padRadius: .30,
     appearance: { ...settings.treat, ...settings.treatById['treat-4-2'] } });
   const watcher = createWatcherModel({ themeLevel: 4, fanRadius: 1.8, fanAngleRad: Math.PI * 25 / 180,
-    appearance: { ...settings.watcher, ...settings.watcherById['webcam-2-1'] } });
+    // 왼쪽 웹캠 = webcam2(옛 webcam-2-1, 2026-10-14 id 변경). ROS 웹캠 출처와 같은 id다.
+    appearance: { ...settings.watcher, ...settings.watcherById['webcam2'] } });
   try {
     for (const name of ['reference-cottage-broad-cream-stem', 'reference-scalloped-raspberry-mushroom-cap',
       'reference-roof-moss-cat-bedding', 'reference-hanging-candy-sign', 'reference-roof-lantern-branch',

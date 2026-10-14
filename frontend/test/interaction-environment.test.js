@@ -7,6 +7,9 @@ import { createExteriorEnvironment } from '../src/game/createExteriorEnvironment
 import { getLevelTheme } from '../src/game/levelThemes.js';
 import { disposeScene } from '../src/game/sceneResources.js';
 
+// 웹캠 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+// 옛 id: webcam2(왼쪽) → webcam2, webcam1(오른쪽) → webcam1. 레벨 YAML의 목록 순서는 [webcam2, webcam1].
+// session.json은 git에서 제외되는 생성물이다. 레벨 YAML을 바꾼 뒤에는 npm run art:prepare로 다시 만들어야 한다.
 const catalog = JSON.parse(readFileSync(new URL('../.art-preview/session.json', import.meta.url)));
 const session = catalog.levels.find(item => item.session.lv === 2).session;
 const close = (actual, expected) => assert.ok(Math.abs(actual - expected) < 1e-6, `${actual} != ${expected}`);
@@ -78,8 +81,8 @@ for (const level of [4, 5]) test(`level ${level} left cat perches on its house w
   const art = createInteractionEnvironment(source, theme, { labels: false });
   try {
     art.group.updateMatrixWorld(true);
-    const house = art.treats.get('treat-4-2'), watcher = art.webcams.get('webcam-2-1');
-    const zone = source.artZones.webcam.find(item => item.id === 'webcam-2-1');
+    const house = art.treats.get('treat-4-2'), watcher = art.webcams.get('webcam2');
+    const zone = source.artZones.webcam.find(item => item.id === 'webcam2');
     const rule = source.treatZones.find(item => item.id === 't2');
     assert.deepEqual([rule.x, rule.y, rule.r, rule.hold], [-3.640, .811, .30, 4]);
     assert.deepEqual(zone.position, { x: -4.140, y: 1.311 });
@@ -128,7 +131,7 @@ for (const level of [4, 5]) test(`level ${level} left cat perches on its house w
     close(Math.hypot(first.x, first.z), zone.range_m);
     close(Math.hypot(last.x, last.z), zone.range_m);
     close(Math.atan2(last.x, last.z) - Math.atan2(first.x, first.z), zone.fov_rad);
-    close(zone.fov_rad, (zone.id === 'webcam-3-2' ? 45 : 25) * Math.PI / 180);
+    close(zone.fov_rad, (zone.id === 'webcam1' ? 45 : 25) * Math.PI / 180);
     const origin = new THREE.Vector3().fromBufferAttribute(vertices, 0).applyMatrix4(watcher.fan.matrixWorld);
     close(origin.x, zone.position.x); close(origin.z, -zone.position.y);
 
@@ -140,7 +143,7 @@ for (const level of [4, 5]) test(`level ${level} left cat perches on its house w
     assert.ok(watcher.figure.position.y > 0, 'the perched cat still consumes its existing detection state');
     assert.deepEqual(watcher.body.matrixWorld.toArray(), bodyBefore);
     assert.deepEqual(watcher.fan.matrixWorld.toArray(), fanBefore);
-    assert.equal(art.webcams.get('webcam-3-2').group.userData.detected, false);
+    assert.equal(art.webcams.get('webcam1').group.userData.detected, false);
     art.setPreviewState({ round: 'restarted', status: 'authoritative' });
     assert.equal(watcher.figure.position.y, 0);
     assert.equal(watcher.group.userData.detected, false);
@@ -182,7 +185,7 @@ for (const level of [4, 5]) test(`only the level ${level} left house uses window
     assert.notEqual(right.lamps[0], right.window, 'right house keeps its existing three roof lamps');
     assert.equal(right.lamps.length, 3);
     assert.equal(right.window.material.emissiveIntensity, 0);
-    const rightWatcher = art.webcams.get('webcam-3-2');
+    const rightWatcher = art.webcams.get('webcam1');
     assert.equal(rightWatcher.body.parent, rightWatcher.group, 'right watcher remains separate from its house');
     assert.equal(rightWatcher.figure.name, level === 4 ? 'binocular-fluffy-cat' : 'binocular-sleepy-cat');
   } finally { disposeScene(art.group); }
@@ -211,7 +214,7 @@ test('level 3 has independent 25° left and 45° right fans, one anchored treat 
     const leftZone = level3.artZones.webcam[0];
     for (const key of ['position', 'yaw_rad', 'range_m']) assert.deepEqual(leftZone[key], session.artZones.webcam[0][key]);
     for (const zone of level3.artZones.webcam) {
-      close(zone.fov_rad, (zone.id === 'webcam-3-2' ? 45 : 25) * Math.PI / 180);
+      close(zone.fov_rad, (zone.id === 'webcam1' ? 45 : 25) * Math.PI / 180);
       const marker = art.markers.getObjectByName(`coordinate-${zone.id}`);
       const rays = marker.children.filter(node => node.name === 'fan-boundary');
       assert.equal(rays.length, 2);
@@ -287,7 +290,7 @@ test('level 5 blanket house keeps the fence opening and all functional transform
     const state = { round: 'five', status: 'authoritative', treat: [{ id: 't2', stage: 0 }, { id: 't1', stage: 0 }] };
     b.setPreviewState(state);
     b.setPreviewState({ ...state, treat: [{ id: 't2', stage: 3, completed: true }, { id: 't1', stage: 1 }],
-      webcams: [{ id: 'webcam-2-1', detected: false }, { id: 'webcam-3-2', detected: true }],
+      webcams: [{ id: 'webcam2', detected: false }, { id: 'webcam1', detected: true }],
       items: five.items.map(item => ({ id: item.id, collected: item.kind === 'cloak' })) });
     const left = b.treats.get('treat-4-2'), right = b.treats.get('treat-2-1');
     assert.equal(left.lamps.filter(lamp => lamp.material.emissiveIntensity > 0).length, 3);
@@ -295,8 +298,8 @@ test('level 5 blanket house keeps the fence opening and all functional transform
     assert.equal(right.lamps.filter(lamp => lamp.material.emissiveIntensity > 0).length, 1);
     assert.equal(right.window.material.emissiveIntensity, 0);
     assert.equal(left.celebration.visible, false);
-    assert.equal(b.webcams.get('webcam-2-1').group.userData.detected, false);
-    assert.equal(b.webcams.get('webcam-3-2').group.userData.detected, true);
+    assert.equal(b.webcams.get('webcam2').group.userData.detected, false);
+    assert.equal(b.webcams.get('webcam1').group.userData.detected, true);
     for (const item of five.items) assert.equal(b.items.get(item.id).group.visible, item.kind !== 'cloak');
     assert.ok([...a.treats.values()].every(model => model.group.userData.visualStage === 0));
     b.setPreviewState({ ...state, round: 'restarted' });
@@ -319,9 +322,9 @@ test('level 5 house visual offset translates the complete roof-cat assembly with
     original.group.traverse(node => originalNodes.push(node));
     shifted.group.traverse(node => shiftedNodes.push(node));
     original.treats.get('treat-4-2').house.traverse(node => movingNodes.add(node));
-    assert.ok(movingNodes.has(original.webcams.get('webcam-2-1').body), 'cat belongs to the moving assembly');
+    assert.ok(movingNodes.has(original.webcams.get('webcam2').body), 'cat belongs to the moving assembly');
     assert.ok(!movingNodes.has(original.treats.get('treat-4-2').pad), 'pad is outside the moving assembly');
-    assert.ok(!movingNodes.has(original.webcams.get('webcam-2-1').fan), 'fan is outside the moving assembly');
+    assert.ok(!movingNodes.has(original.webcams.get('webcam2').fan), 'fan is outside the moving assembly');
     assert.equal(shiftedNodes.length, originalNodes.length, 'visual nudge creates no duplicate objects');
     originalNodes.forEach((node, index) => {
       const final = shiftedNodes[index];
@@ -350,7 +353,7 @@ for (const level of [4, 5]) test(`disposing the level ${level} combined cottage 
     }
   });
   collect(art.group, resources);
-  collect(art.webcams.get('webcam-2-1').body, catResources);
+  collect(art.webcams.get('webcam2').body, catResources);
   assert.ok(catResources.size > 0);
   assert.ok([...catResources].every(resource => resources.has(resource)));
   for (const resource of resources) resource.addEventListener('dispose', () => {

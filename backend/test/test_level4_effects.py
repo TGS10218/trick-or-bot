@@ -11,6 +11,9 @@ from types import SimpleNamespace
 
 import pytest
 
+# 웹캠 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+# 옛 id: webcam-2-1(왼쪽, (-4.140, 1.311)) → webcam2, webcam-3-2(오른쪽, (-0.390, -2.289)) → webcam1.
+# 레벨 YAML의 webcam 목록 순서는 [webcam2, webcam1]이라 snapshot['webcams'][1]은 webcam1이다.
 from backend.app.game import Game
 from backend.app.levels import interaction_rules, load_levels, public_session, validate_common_level, LevelConfigError
 from ros2_ws.src.tob_game.tob_game.rules import evaluate, RoundState, Observation, exit_enabled
@@ -153,16 +156,16 @@ def test_mock_manual_use_expires_cloak_and_requires_new_webcam_reports(monkeypat
         assert not game._cloak_active() and not cloaked[-1]  # Picking the cloak up does not start it.
         assert await game.use_item('cloak') and game._cloak_active() and cloaked[-1]
         await game._check_interactions(None, 4.9)
-        await game.mock_webcam('webcam-2-1', True, {'x': 2., 'y': 0.})
-        assert not game.webcams['webcam-2-1']['detected']
+        await game.mock_webcam('webcam2', True, {'x': 2., 'y': 0.})
+        assert not game.webcams['webcam2']['detected']
         timeline['now'] = 105.05
         assert await game.use_item()
         assert not cloaked[-1] and not game._cloak_active()
         assert game._freeze_active() and game.interactions['freeze_remaining_s'] == 10
-        assert not game.webcams['webcam-2-1']['detected'] and game.hud['cc'] == 0
-        assert game._raw_webcams['webcam-2-1']['detected']
-        await game.mock_webcam('webcam-2-1', True, {'x': 2., 'y': 0.})
-        assert game.webcams['webcam-2-1']['detected'] and game.hud['cc'] == 1
+        assert not game.webcams['webcam2']['detected'] and game.hud['cc'] == 0
+        assert game._raw_webcams['webcam2']['detected']
+        await game.mock_webcam('webcam2', True, {'x': 2., 'y': 0.})
+        assert game.webcams['webcam2']['detected'] and game.hud['cc'] == 1
     asyncio.run(run())
 
 
@@ -230,8 +233,8 @@ def test_mock_cloak_blocks_direct_hit_and_configured_camera_scope_until_fresh_re
     game.state, game.round_id, game.t0 = 'run', 'test-round', 0
     async def run():
         target = {'x': 2., 'y': 0.}
-        await game.mock_webcam('webcam-2-1', True, target)
-        await game.mock_webcam('webcam-3-2', True, target)
+        await game.mock_webcam('webcam2', True, target)
+        await game.mock_webcam('webcam1', True, target)
         await game._check_interactions((2, 0), 0)
         assert calls[-1] is False and game.hud['cc'] == 1  # Held, not worn: still seen, and a hit still lands.
         assert not json.loads(game.interactions_msg())['effects']['pumpkin_cloaked']
@@ -240,9 +243,9 @@ def test_mock_cloak_blocks_direct_hit_and_configured_camera_scope_until_fresh_re
         assert game.hud['cc'] == (0 if blocks_webcams else 1)
         await game.hit()
         assert game.hud['hp'] == game.max_hearts
-        await game.mock_webcam('webcam-2-1', False)
-        await game.mock_webcam('webcam-3-2', True, target)
-        assert game._raw_webcams['webcam-3-2']['detected']  # Raw input is preserved.
+        await game.mock_webcam('webcam2', False)
+        await game.mock_webcam('webcam1', True, target)
+        assert game._raw_webcams['webcam1']['detected']  # Raw input is preserved.
         snapshot = json.loads(game.interactions_msg())
         assert snapshot['effects']['pumpkin_cloaked']
         assert snapshot['tracking'] == 'unlinked'
@@ -259,11 +262,11 @@ def test_mock_cloak_blocks_direct_hit_and_configured_camera_scope_until_fresh_re
         assert json.loads(game.interactions_msg())['effects']['cloak_remaining_s'] == 0
         assert all(not camera['detected'] for camera in game.webcams.values()) if blocks_webcams else True
         with pytest.raises(ValueError, match='회차'):
-            await game.mock_webcam('webcam-2-1', True, target, round_id='old-round')
-        await game.mock_webcam('webcam-3-2', True, target, round_id='test-round')
+            await game.mock_webcam('webcam2', True, target, round_id='old-round')
+        await game.mock_webcam('webcam1', True, target, round_id='test-round')
         assert game.hud['cc'] == 1
-        assert not game.webcams['webcam-2-1']['detected']
-        await game.mock_webcam('webcam-2-1', True, target, round_id='test-round')
+        assert not game.webcams['webcam2']['detected']
+        await game.mock_webcam('webcam2', True, target, round_id='test-round')
         assert all(camera['detected'] for camera in game.webcams.values())
         await game.reset()
         assert game.interactions['collected_items'] == []
@@ -351,7 +354,7 @@ def test_relocated_left_pad_uses_shared_center_in_fan_without_inferring_detectio
     assert art['position'] == center == {'x': public['x'], 'y': public['y']}
     assert rule['radius_m'] == art['radius_m'] == public['r'] == .3
     assert rule['hold_s'] == public['hold'] == 4
-    camera = next(zone for zone in session['artZones']['webcam'] if zone['id'] == 'webcam-2-1')
+    camera = next(zone for zone in session['artZones']['webcam'] if zone['id'] == 'webcam2')
     dx, dy = (center[axis] - camera['position'][axis] for axis in ('x', 'y'))
     offset = math.atan2(dy, dx) - camera['yaw_rad']
     offset = math.atan2(math.sin(offset), math.cos(offset))

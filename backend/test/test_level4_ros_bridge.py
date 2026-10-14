@@ -54,7 +54,8 @@ def test_ros_hud_filters_direct_cloak_and_requires_fresh_stamp_not_receipt_only(
     assert bridge.boo_detection() is None
     detection(bridge, 15.4)
     assert bridge.boo_detection() is not None
-    detection(bridge, 15.45, source='webcam-2-1', detected=False)
+    # 웹캠 출처 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14, 옛 webcam-2-1 → webcam2).
+    detection(bridge, 15.45, source='webcam2', detected=False)
     assert bridge.boo_detection() is not None  # Another source cannot erase direct input.
     state_packet(bridge, 16, round_id='next-round')
     detection(bridge, 16.1, original=15.9)
