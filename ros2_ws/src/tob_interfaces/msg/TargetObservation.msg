@@ -112,12 +112,14 @@ float32 bbox_center_y
 float32 bbox_width
 float32 bbox_height
 
-# 감지와 두 로봇 위치가 모두 유효할 때만 참으로 설정한다.
-# 거짓이면 아래 위치와 거리를 사용하지 않는다.
+# 지도 좌표가 유효할 때 참이다. 거짓이면 아래 위치를 사용하지 않는다.
+# /tob/target/observation은 기존 두 로봇 위치·거리 결합 성공도 요구한다.
+# /tob/target/webcam_observation은 호모그래피 위치만 제공한다.
 bool map_valid
 
 # 지도 기준 펌킨 위치. 사용한 위치 샘플의 시각을 유지한다.
 geometry_msgs/PointStamped target_position
 
-# 두 로봇 위치 기준점 사이의 평면 거리. 단위는 미터.
+# /tob/target/observation: 두 로봇 위치 기준점 사이 평면 거리(m).
+# /tob/target/webcam_observation: 항상 0, 미제공이며 거리 판단에 사용 금지.
 float32 distance_m
