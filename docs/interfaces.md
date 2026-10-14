@@ -1113,7 +1113,7 @@ controller/FSM 및 game manager의 수신 연동은 각 파트 담당자가 구�
 
 입출력 QoS는 RELIABLE / VOLATILE / KEEP_LAST / depth=1이다.
 보정 독립 검증·실물 bbox 대표점 오차·PC 시계 동기화·네트워크 지연은 운영 투입 전에 확인한다.
-자세한 설정과 검증은 [웹캠 위치 계산 설계](../ros2_ws/src/tob_localization/WEBCAM_LOCALIZATION_DESIGN.md)를 따른다.
+실행 설정과 개발 테스트는 [tob_localization README](../ros2_ws/src/tob_localization/README.md)를 따른다.
 
 ## 16. 최종 설계 원칙
 
