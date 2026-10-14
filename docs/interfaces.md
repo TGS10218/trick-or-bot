@@ -140,6 +140,12 @@ ROS 2 메시지 타입은 `패키지/msg/메시지명`, 서비스 타입은 `패
 | `/tob/pumpkin/cmd_manual` | `geometry_msgs/msg/TwistStamped` | `pumpkin_controller_node.py` | Pumpkin 이동 명령 게이트 |
 | `/tob/pumpkin/cmd_auto` | `geometry_msgs/msg/TwistStamped` | Pumpkin Nav2 (예정) | Pumpkin 이동 명령 게이트 |
 | `/tob/pumpkin/control_mode` | `std_msgs/msg/String` (`manual`·`auto`·`stop`, TRANSIENT_LOCAL) | 미정 (Nav2 연동 시 결정) | Pumpkin 이동 명령 게이트 |
+| `/robot1/start_ready`, `/robot2/start_ready` | `std_msgs/msg/Bool` (TRANSIENT_LOCAL) | 각 로봇의 `return_home_node` | Boo 컨트롤러, 웹 백엔드(시작 버튼 허용 판단) |
+| `/robot1/return_home/status`, `/robot2/return_home/status` | `std_msgs/msg/String` (TRANSIENT_LOCAL) | 각 로봇의 `return_home_node` | 웹 백엔드(준비 중 사유 표시), 운영자 확인 |
+| `/robot1/return_home`, `/robot2/return_home` | `std_srvs/srv/Trigger` | 각 로봇의 `return_home_node` | 운영자(복귀 요청) |
+| `/robot1/start_override`, `/robot2/start_override` | `std_srvs/srv/Trigger` | 각 로봇의 `return_home_node` | 운영자(준비 실패 뒤 재확인) |
+
+`start_ready`, `return_home/status`, `return_home`, `start_override`는 로봇 네임스페이스 아래의 토픽·서비스이며, 게임 종료 뒤 복귀와 다음 시작 준비(§9.8)에만 쓴다. 게임 규칙 판정에는 쓰지 않는다.
 
 Pumpkin 이동 명령 경로: `웹 → /tob/pumpkin/cmd_request → pumpkin_controller(게임 RUNNING 확인) → /tob/pumpkin/cmd_manual → velocity_gate(모드·만료·안전·속도 상한) → 로봇 cmd_vel`. pumpkin_controller는 `game_manager`의 `/tob/game/state`가 RUNNING이고 만료되지 않았을 때만 요청을 넘긴다. 로봇 cmd_vel 토픽과 메시지 형식은 현재 `tob_safety/config/safety.yaml`의 `output_*` 파라미터에서 정한다.
 
@@ -730,6 +736,33 @@ Nav2 목표 취소와 속도 명령 차단은 별도 제어 계층에서 처리�
 
 게임 명령으로 안전 차단이나 비상정지를 임의로 해제하지 않는다.
 
+### 9.8 게임 종료 뒤 복귀와 다음 시작 준비 (2026-10-14 추가)
+
+게임이 끝나면(CLEARED 또는 FAILED, 하트 소진·골 도착·시간 초과 모두) 두 로봇은 각자 `return_home_node`로 도크에 돌아가고, 다음 게임을 시작하기 전에 자동으로 언도킹한다. 이 구간에서 웹의 게임 시작 버튼은 준비가 끝날 때까지 막는다.
+
+**로봇이 하는 일 (각 로봇 `return_home_node`)**
+
+1. 게임 종료를 확인한 같은 주기에 `<ns>/start_ready`를 `false`로 발행한다.
+2. Pumpkin이 탈출존 안(탈출존 반경 + 0.5 m)에서 끝났다면 +y 방향으로 0.5 m를 `/cmd_vel`로 직접 빠져나온 뒤 Nav2로 이동한다. Boo는 이 동작이 없다.
+3. 각자 도크 앞 좌표까지 Nav2로 이동하고, Create 3 Dock 액션을 호출한다. `is_docked`가 참일 때만 도킹 성공으로 본다. 이동은 최대 3번, 도킹은 최대 2번 시도한다.
+4. Boo와 Pumpkin이 모두 도킹 상태로 3초 이어지는지 확인한다(90초 안에 확인되지 않으면 언도킹하지 않는다).
+5. 언도킹한다. Boo는 도크 자리를 `initialpose`로 알린 뒤 언도킹하고, Pumpkin은 도크 자리를 아직 재지 않아 먼저 언도킹한 뒤 시작 위치를 알린다. 언도킹 뒤 AMCL 위치가 시작 위치와 0.3 m·30° 안이면 통과한다.
+6. 통과하면 `<ns>/start_ready`를 `true`로 발행한다. 언도킹 뒤에는 Boo는 FSM으로, Pumpkin은 웹 조작으로 움직인다.
+
+**웹 백엔드가 지킬 것 (시작 버튼 허용 조건)**
+
+- 두 로봇의 `/robot1/start_ready`와 `/robot2/start_ready`가 **모두 `true`일 때만** 시작 버튼을 허용한다. 하나라도 `false`이면 "스테이지를 준비 중입니다" 같은 안내를 띄우고 `GameCommand`의 START를 보내지 않는다.
+- 준비 여부를 `GameState.phase == READY`로 판단하지 않는다. 게임이 끝난 뒤의 phase는 CLEARED나 FAILED로 남고, START는 READY·CLEARED·FAILED에서 모두 수락된다(§9.2). 로봇이 도크에 돌아오는 동안에도 phase가 READY일 수 있다.
+- `start_ready`는 **TRANSIENT_LOCAL**(Reliability `RELIABLE`, Durability `TRANSIENT_LOCAL`, Depth 1)로 발행한다. 구독하는 쪽도 같은 Durability여야 늦게 시작해도 마지막 값을 받는다(§10.1의 `VOLATILE` 권장은 이 토픽에 적용하지 않는다).
+- 토픽이 아직 한 번도 오지 않은 로봇은 준비되지 않은 것으로 본다. 복귀 노드가 없는 시뮬레이션이나 목업에서는 이 확인을 설정으로 끌 수 있게 한다.
+- 준비 사유는 `<ns>/return_home/status`의 문자열 접두어로 알 수 있다: `NAV`·`DOCK`(복귀 중), `DONE`(도킹 완료), `PAIR_DOCK_WAIT`(상대 도킹 대기), `PAIR_DOCKED`(도킹 확인 통과), `START_UNDOCK`·`START_SETTLE`·`START_SET_START_POSE`(언도킹과 위치 검증), `START_READY`(준비 완료), `PAIR_DOCK_FAILED`·`START_FAILED`·`FAILED`(실패).
+- 실패하면 `start_ready`가 `false`로 남아 버튼도 막힌 채 남는다. 운영자가 로봇을 확인한 뒤 `/robotN/start_override`(Trigger)를 부르면 준비 확인을 다시 시작한다. 이 서비스는 도크에 있는 채로 준비 완료로 만들지 않는다.
+
+**참고 값**
+
+- 지난 Lv1 통합 시험에서 Boo의 복귀는 51초였다. 도킹 확인과 언도킹, 위치 검증이 더해지므로 버튼이 막히는 시간은 1분 안팎에서 2분 가까이 될 수 있다.
+- 현재 `game_manager`의 START는 도킹이나 `start_ready`를 확인하지 않는다. 프런트엔드를 거치지 않는 START(CLI 등)는 막지 못하므로, 서버 쪽에서도 막을지는 게임 관리 담당과 정한다.
+
 ---
 
 ## 10. 통신 및 QoS 정책
@@ -832,6 +865,7 @@ Depth 10은 메시지 이력을 영구 저장한다는 뜻이 아니라 통신 �
 
 - ROS 토픽 구독
 - ROS 서비스 호출
+- 두 로봇의 `start_ready`로 시작 버튼 허용 여부 판단(§9.8)
 - 기존 웹 데이터 형식으로 변환
 - 웹 클라이언트에 상태 전달
 - 게임 결과 저장
@@ -841,6 +875,7 @@ Depth 10은 메시지 이력을 영구 저장한다는 뜻이 아니라 통신 �
 - 두 로봇 위치 표시
 - 맵 및 게임 상태 시각화
 - 키보드 조작 UI와 입력 전달
+- 로봇이 복귀·준비 중일 때 시작 버튼을 막고 안내 문구 표시(§9.8)
 - 사탕 및 하트 표시
 - 타이머 표시
 - Boo 행동 효과
@@ -857,6 +892,7 @@ Depth 10은 메시지 이력을 영구 저장한다는 뜻이 아니라 통신 �
 - 두 로봇의 지도 위치
 - Boo 행동 상태
 - 주요 게임 이벤트
+- 두 로봇의 시작 준비 여부(`start_ready`)와 준비 사유(`return_home/status`)
 - 최종 게임 결과
 
 ### 11.3 데이터 변환
@@ -1113,7 +1149,7 @@ controller/FSM 및 game manager의 수신 연동은 각 파트 담당자가 구�
 
 입출력 QoS는 RELIABLE / VOLATILE / KEEP_LAST / depth=1이다.
 보정 독립 검증·실물 bbox 대표점 오차·PC 시계 동기화·네트워크 지연은 운영 투입 전에 확인한다.
-자세한 설정과 검증은 [웹캠 위치 계산 설계](../ros2_ws/src/tob_localization/WEBCAM_LOCALIZATION_DESIGN.md)를 따른다.
+실행 설정과 개발 테스트는 [tob_localization README](../ros2_ws/src/tob_localization/README.md)를 따른다.
 
 ## 16. 최종 설계 원칙
 

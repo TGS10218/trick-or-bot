@@ -46,6 +46,7 @@ from tob_interfaces.msg import TargetObservation
 import yaml
 
 
+# 카메라 보정 파일의 규격·영상 조건·변환 행렬·유효 영역을 검증하고 보정값을 반환한다.
 def _load_calibration(path, camera):
     """Read the existing calibration schema and reject incompatible geometry."""
     data = yaml.safe_load(path.read_text())
@@ -117,9 +118,11 @@ def _load_calibration(path, camera):
     return entry['source'], entry['camera_frame_id'], width, height, matrix, contour
 
 
+# 웹캠 탐지 박스의 하단 중앙을 보정된 지도 좌표로 변환해 관측을 발행한다.
 class WebcamLocalizerNode(Node):
     """Own one calibration, one detection subscription and one map publisher."""
 
+    # 고정 설정과 카메라 보정값을 로딩하고 탐지 구독 및 지도 관측 발행기를 준비한다.
     def __init__(self, **node_options):
         """Load fixed configuration before creating any ROS data connections."""
         super().__init__('webcam_localizer_node', **node_options)
@@ -173,12 +176,14 @@ class WebcamLocalizerNode(Node):
             self.destroy_node()
             raise
 
+    # 실행 중 시뮬레이션 시각을 활성화하는 파라미터 변경을 거부한다.
     @staticmethod
     def _validate_clock_parameter(parameters):
         return SetParametersResult(
             successful=not any(p.name == 'use_sim_time' and p.value for p in parameters),
             reason='Webcam localization requires use_sim_time=false')
 
+    # 현재 ROS 시각과 역행 여부를 반환하고 역행 시 마지막 탐지 시각을 초기화한다.
     def _observe_clock(self):
         now = self.get_clock().now().nanoseconds
         rewound = self._last_clock_ns is not None and now < self._last_clock_ns
@@ -187,6 +192,7 @@ class WebcamLocalizerNode(Node):
             self._last_detection_ns = None
         return now, rewound
 
+    # 탐지 박스를 검증하고 유효 영역 안의 하단 중앙 픽셀을 호모그래피로 지도 좌표에 변환한다.
     def _bbox_to_map(self, message):
         cx, cy, bw, bh = (
             message.bbox_center_x, message.bbox_center_y,
@@ -212,6 +218,7 @@ class WebcamLocalizerNode(Node):
         point = projected[:2] / projected[2]
         return point if np.isfinite(point).all() else None
 
+    # 출처·시각이 유효한 새 탐지를 지도 좌표로 변환하고 위치 유효 여부를 포함해 발행한다.
     def _detection_callback(self, message):
         """Publish fresh coordinates or a fresh invalid map result, never a distance."""
         now, rewound = self._observe_clock()
@@ -260,6 +267,7 @@ class WebcamLocalizerNode(Node):
             self.get_logger().error(f'Webcam {message.source} stamp={stamp}: {exc}')
 
 
+# ROS 웹캠 위치 변환 노드를 구동하고 시작 오류를 실패로 처리하며 종료 자원을 정리한다.
 def main(args=None):
     """Run the coordinate-only localizer and return a failing exit code on startup errors."""
     rclpy.init(args=args)

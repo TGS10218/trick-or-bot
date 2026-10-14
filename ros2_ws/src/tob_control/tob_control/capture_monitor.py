@@ -67,6 +67,7 @@ class CaptureMonitor:
     """게임 관리 노드의 apply_capture와 같은 규칙으로 누적 시간을 센다(판정은 하지 않는다)."""
 
     def __init__(self, rule: CaptureRule) -> None:
+        """포획 규칙을 받아 누적 상태를 지우고 시작한다."""
         self.rule = rule
         self.reset()
 
