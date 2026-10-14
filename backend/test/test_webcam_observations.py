@@ -1,4 +1,6 @@
 """Fixed-camera display input: no ROS process, camera or robot is started."""
+# 웹캠 존 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+# 옛 id: webcam-3-2(오른쪽 아래) → webcam1, webcam-2-1(왼쪽 중간) → webcam2.
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from types import SimpleNamespace
@@ -12,9 +14,9 @@ CONFIG = {
     'timeout_s': .5, 'future_tolerance_s': .05,
     'cameras': [
         {'source': 'webcam1', 'topic': '/tob/webcam1/perception/pumpkin_detection',
-         'expected_frame': 'webcam1_camera_frame', 'zone_id': 'webcam-3-2'},
+         'expected_frame': 'webcam1_camera_frame', 'zone_id': 'webcam1'},
         {'source': 'webcam2', 'topic': '/tob/webcam2/perception/pumpkin_detection',
-         'expected_frame': 'webcam2_camera_frame', 'zone_id': 'webcam-2-1'},
+         'expected_frame': 'webcam2_camera_frame', 'zone_id': 'webcam2'},
     ],
 }
 
@@ -45,14 +47,14 @@ def test_explicit_camera_mapping_and_map_invalid_still_detects(cache_clock):
     clock.ros = 10.1
     assert cache.receive('webcam1', observation('webcam1', clock.ros))
     state = cache.snapshot()
-    assert state['webcam-3-2'] == {'id': 'webcam-3-2', 'source': 'webcam1',
+    assert state['webcam1'] == {'id': 'webcam1', 'source': 'webcam1',
                                   'detected': True, 'target': None}
-    assert not state['webcam-2-1']['detected']
+    assert not state['webcam2']['detected']
     assert cache.receive('webcam2', observation('webcam2', clock.ros))
     clock.ros = 10.2
     assert cache.receive('webcam1', observation('webcam1', clock.ros, detected=False))
-    assert not cache.snapshot()['webcam-3-2']['detected']
-    assert cache.snapshot()['webcam-2-1']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
+    assert cache.snapshot()['webcam2']['detected']
 
 
 def test_each_camera_timeout_independent_and_requires_both_clocks(cache_clock):
@@ -62,17 +64,17 @@ def test_each_camera_timeout_independent_and_requires_both_clocks(cache_clock):
     clock.ros, clock.mono = 10.4, 100.4
     cache.receive('webcam2', observation('webcam2', clock.ros))
     clock.ros, clock.mono = 10.65, 100.65
-    assert not cache.snapshot()['webcam-3-2']['detected']
-    assert cache.snapshot()['webcam-2-1']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
+    assert cache.snapshot()['webcam2']['detected']
     # ROS time stalls, but monotonic still expires the surviving camera.
     clock.mono = 101.0
     assert not any(value['detected'] for value in cache.snapshot().values())
     clock.ros, clock.mono = 11., 101.1
     cache.receive('webcam1', observation('webcam1', 10.6))
-    assert cache.snapshot()['webcam-3-2']['detected']
+    assert cache.snapshot()['webcam1']['detected']
     # Receipt is recent, but an already old original capture expires first.
     clock.ros, clock.mono = 11.11, 101.2
-    assert not cache.snapshot()['webcam-3-2']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
 
 
 @pytest.mark.parametrize('kind', ['source', 'frame', 'zero', 'negative', 'nanosec', 'future', 'old', 'detected'])
@@ -98,8 +100,8 @@ def test_invalid_input_never_lights_or_erases_other_camera(cache_clock, kind):
     else:
         msg.detected = 'true'
     assert not cache.receive('webcam1', msg)
-    assert not cache.snapshot()['webcam-3-2']['detected']
-    assert cache.snapshot()['webcam-2-1']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
+    assert cache.snapshot()['webcam2']['detected']
 
 
 def test_duplicates_and_reverse_order_do_not_refresh_or_replace(cache_clock):
@@ -110,13 +112,13 @@ def test_duplicates_and_reverse_order_do_not_refresh_or_replace(cache_clock):
     clock.ros, clock.mono = 10.3, 100.5
     assert not cache.receive('webcam1', observation('webcam1', 10.1, detected=False))
     assert not cache.receive('webcam1', observation('webcam1', 10.05, detected=False))
-    assert cache.snapshot()['webcam-3-2']['detected']
+    assert cache.snapshot()['webcam1']['detected']
     assert not cache.receive('webcam1', positive)
     clock.mono = 100.61
-    assert not cache.snapshot()['webcam-3-2']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
     assert cache.receive('webcam1', observation('webcam1', 10.3, detected=False))
     assert not cache.receive('webcam1', positive)
-    assert not cache.snapshot()['webcam-3-2']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
 
 
 def test_reset_requires_new_capture_not_just_new_receipt(cache_clock):
@@ -125,7 +127,7 @@ def test_reset_requires_new_capture_not_just_new_receipt(cache_clock):
     cache.receive('webcam1', observation('webcam1', 10.1))
     clock.ros = 10.2
     cache.reset()
-    assert not cache.snapshot()['webcam-3-2']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
     clock.ros = 10.3
     assert not cache.receive('webcam1', observation('webcam1', 10.2))
     assert not cache.receive('webcam1', observation('webcam1', 10.15))
@@ -136,7 +138,7 @@ def test_reset_requires_new_capture_not_just_new_receipt(cache_clock):
     assert cache.receive('webcam1', packet)
     cache.reset()
     assert not cache.receive('webcam1', packet)
-    assert not cache.snapshot()['webcam-3-2']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
 
 
 def test_sim_time_rollback_clears_and_recovers_from_new_epoch(cache_clock):
@@ -144,11 +146,11 @@ def test_sim_time_rollback_clears_and_recovers_from_new_epoch(cache_clock):
     clock.ros = 10.1
     cache.receive('webcam1', observation('webcam1', 10.1))
     clock.ros = 1.
-    assert not cache.snapshot()['webcam-3-2']['detected']
+    assert not cache.snapshot()['webcam1']['detected']
     assert not cache.receive('webcam1', observation('webcam1', 10.1))
     clock.ros = 1.1
     assert cache.receive('webcam1', observation('webcam1', 1.1))
-    assert cache.snapshot()['webcam-3-2']['detected']
+    assert cache.snapshot()['webcam1']['detected']
 
 
 def test_map_target_is_optional_validated_and_snapshot_is_isolated(cache_clock):
@@ -157,16 +159,16 @@ def test_map_target_is_optional_validated_and_snapshot_is_isolated(cache_clock):
     msg = observation('webcam1', clock.ros, map_valid=True)
     cache.receive('webcam1', msg)
     state = cache.snapshot()
-    assert state['webcam-3-2']['target'] == {'x': 1., 'y': 2.}
-    state['webcam-3-2']['target']['x'] = 999
+    assert state['webcam1']['target'] == {'x': 1., 'y': 2.}
+    state['webcam1']['target']['x'] = 999
     msg.target_position.point.x = 888
-    assert cache.snapshot()['webcam-3-2']['target']['x'] == 1.
+    assert cache.snapshot()['webcam1']['target']['x'] == 1.
     clock.ros = 10.2
     msg = observation('webcam1', clock.ros, map_valid=True)
     msg.target_position.point.x = float('nan')
     cache.receive('webcam1', msg)
-    assert cache.snapshot()['webcam-3-2']['detected']
-    assert cache.snapshot()['webcam-3-2']['target'] is None
+    assert cache.snapshot()['webcam1']['detected']
+    assert cache.snapshot()['webcam1']['target'] is None
 
 
 def test_threaded_reads_and_receipts_produce_consistent_snapshots(cache_clock):
@@ -176,7 +178,7 @@ def test_threaded_reads_and_receipts_produce_consistent_snapshots(cache_clock):
         for _ in range(100):
             cache.receive(source, observation(source, 10.1))
             state = cache.snapshot()
-            assert set(state) == {'webcam-3-2', 'webcam-2-1'}
+            assert set(state) == {'webcam1', 'webcam2'}
             assert all(entry['target'] is None for entry in state.values())
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(publish, ['webcam1', 'webcam2']))
@@ -200,7 +202,7 @@ def test_bad_mapping_and_timing_configuration_is_rejected(change):
     elif change == 'duplicate-source':
         config['cameras'][1]['source'] = 'webcam1'
     elif change == 'duplicate-zone':
-        config['cameras'][1]['zone_id'] = 'webcam-3-2'
+        config['cameras'][1]['zone_id'] = 'webcam1'
     else:
         del config['cameras'][0]['expected_frame']
     with pytest.raises(ValueError):

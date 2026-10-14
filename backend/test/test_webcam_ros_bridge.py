@@ -1,4 +1,6 @@
 """Exercise the real bridge callbacks/subscription wiring using a node stub."""
+# 웹캠 존 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+# 옛 id: webcam-3-2(오른쪽 아래) → webcam1, webcam-2-1(왼쪽 중간) → webcam2.
 from copy import deepcopy
 from types import SimpleNamespace
 
@@ -66,12 +68,12 @@ def test_only_explicit_raw_detection_topics_subscribed_with_compatible_qos(bridg
                and sub.qos.depth == 1 for sub in subscriptions)
     state(bridge, 10.1)
     receive(bridge, 10.2, index=0)
-    assert bridge.webcam_observations()['webcam-3-2']['detected']
-    assert not bridge.webcam_observations()['webcam-2-1']['detected']
+    assert bridge.webcam_observations()['webcam1']['detected']
+    assert not bridge.webcam_observations()['webcam2']['detected']
     receive(bridge, 10.21, index=1)
     receive(bridge, 10.22, index=0, detected=False)
-    assert not bridge.webcam_observations()['webcam-3-2']['detected']
-    assert bridge.webcam_observations()['webcam-2-1']['detected']
+    assert not bridge.webcam_observations()['webcam1']['detected']
+    assert bridge.webcam_observations()['webcam2']['detected']
     assert bridge._boo_det is None  # fixed-camera callbacks never write Boo's cache
 
 
@@ -79,40 +81,40 @@ def test_only_explicit_raw_detection_topics_subscribed_with_compatible_qos(bridg
 def test_callback_boundary_requires_fresh_capture_even_between_game_ticks(bridge, boundary):
     state(bridge, 10.1)
     receive(bridge, 10.2)
-    assert bridge.webcam_observations()['webcam-3-2']['detected']
+    assert bridge.webcam_observations()['webcam1']['detected']
     if boundary == 'pause':
         state(bridge, 10.3, phase=GameState.PAUSED)
         receive(bridge, 10.31)
-        assert not bridge.webcam_observations()['webcam-3-2']['detected']
+        assert not bridge.webcam_observations()['webcam1']['detected']
         state(bridge, 10.4)
     elif boundary == 'cloak':
         state(bridge, 10.3, cloaked=True)
         receive(bridge, 10.31)
-        assert bridge._webcam_cache.snapshot()['webcam-3-2']['detected']  # raw remains independent
-        assert not bridge.webcam_observations()['webcam-3-2']['detected']
+        assert bridge._webcam_cache.snapshot()['webcam1']['detected']  # raw remains independent
+        assert not bridge.webcam_observations()['webcam1']['detected']
         state(bridge, 10.4)
     elif boundary == 'round':
         state(bridge, 10.4, round_id='round-b')
     else:
         state(bridge, 10.4, level=4)
     receive(bridge, 10.41, original=10.39)
-    assert not bridge.webcam_observations()['webcam-3-2']['detected']
+    assert not bridge.webcam_observations()['webcam1']['detected']
     receive(bridge, 10.42)
-    assert bridge.webcam_observations()['webcam-3-2']['detected']
+    assert bridge.webcam_observations()['webcam1']['detected']
 
 
 def test_cloak_only_suppresses_when_authoritative_policy_blocks_webcams(bridge):
     state(bridge, 10.1, cloaked=True, blocks=False)
     receive(bridge, 10.2)
-    assert bridge.webcam_observations()['webcam-3-2']['detected']
+    assert bridge.webcam_observations()['webcam1']['detected']
     # Effective suppression transition alone, without cloak bit changing.
     state(bridge, 10.3, cloaked=True, blocks=True)
     receive(bridge, 10.31)
-    assert not bridge.webcam_observations()['webcam-3-2']['detected']
+    assert not bridge.webcam_observations()['webcam1']['detected']
     state(bridge, 10.4, cloaked=True, blocks=False)
-    assert not bridge.webcam_observations()['webcam-3-2']['detected']
+    assert not bridge.webcam_observations()['webcam1']['detected']
     receive(bridge, 10.5)
-    assert bridge.webcam_observations()['webcam-3-2']['detected']
+    assert bridge.webcam_observations()['webcam1']['detected']
 
 
 def test_absent_config_adds_no_subscriptions(bridge, monkeypatch):

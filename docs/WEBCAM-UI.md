@@ -14,16 +14,18 @@ webcam_ui:
     - source: webcam1
       topic: /tob/webcam1/perception/pumpkin_detection
       expected_frame: webcam1_camera_frame
-      zone_id: webcam-3-2
+      zone_id: webcam1
     - source: webcam2
       topic: /tob/webcam2/perception/pumpkin_detection
       expected_frame: webcam2_camera_frame
-      zone_id: webcam-2-1
+      zone_id: webcam2
 ```
 
 이번 대응은 사용자가 확인한 **webcam1 = 오른쪽 아래, webcam2 = 왼쪽 중간**에 따른다. 카메라 번호나 배열 순서에서 추정한 대응이 아니다. 다른 설치 환경에서는 실제 카메라의 위치와 화면 존 ID를 확인한 뒤 `zone_id`를 지정한다. 확인하지 못한 카메라는 `zone_id: null`로 둔다. 설정 자체가 없거나 `cameras: []`이면 연결하지 않는다. `robot_sim.yaml`은 `cameras: []`로 두어 기존 Gazebo 환경에서 실물 웹캠을 임의 연결하지 않는다.
 
-현재 레벨에 없는 `zone_id`는 표시 대상에서 제외한다. 예를 들어 레벨 2에는 왼쪽 `webcam-2-1`만 있으므로 오른쪽 카메라의 관측으로 새 존을 만들지 않는다. 레벨 3~5에서는 두 ID를 사용한다. 감지 연결은 배치 YAML의 위치·방향·거리를 변경하지 않는다. 이후 사용자 조정으로 레벨 3~5 오른쪽 webcam-3-2는 range_m=2.0, fov_rad=0.7853981633974483(전체 45°)이며 왼쪽은 기존 전체 25°를 유지한다.
+2026-10-14: 웹캠 존 id를 ROS 출처와 같은 `webcam1`/`webcam2`로 바꿨다(옛 `webcam-3-2` → `webcam1`, `webcam-2-1` → `webcam2`).
+
+현재 레벨에 없는 `zone_id`는 표시 대상에서 제외한다. 예를 들어 레벨 2에는 왼쪽 `webcam2`만 있으므로 오른쪽 카메라의 관측으로 새 존을 만들지 않는다. 레벨 3~5에서는 두 ID를 사용한다. 감지 연결은 배치 YAML의 위치·방향·거리를 변경하지 않는다. 이후 사용자 조정으로 레벨 3~5 오른쪽 webcam1는 range_m=2.0, fov_rad=0.7853981633974483(전체 45°)이며 왼쪽은 기존 전체 25°를 유지한다.
 
 위 토픽과 frame은 `ros2_ws/src/tob_perception/config/detectors.yaml`의 네임스페이스, 상대 `detection_topic`, `source`, `camera_frame_id`와 일치한다. 실행 시 remapping 또는 detector 설정을 바꾸면 이 설정도 실제 출력에 맞춰야 한다. `/tob/target/webcam_observation`, 영상, 디버그 JPEG는 이 표시를 위해 추가 구독하지 않는다.
 

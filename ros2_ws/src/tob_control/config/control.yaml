@@ -10,7 +10,9 @@
       obs_timeout_s: 0.5           # 관측 유효 시간 [s]. 이 시간 안에 새 관측이 없으면 "보이지 않는다"로 본다
                                    # (탐지 노드가 보통 10 Hz로 발행하므로 몇 번 빠져도 견디는 값. 늘리면 오래된 위치로 추격할 위험이 커진다)
       game_timeout_s: 2.0          # GameState 유효 시간 [s]. 이 시간 안에 게임 상태를 못 받으면 이동하지 않는다
-      accepted_sources: ["boo_camera"]   # 추격에 쓰는 관측 출처. 웹캠(cctv) 같은 다른 출처는 무시한다
+      accepted_sources: ["boo_camera"]   # /tob/target/observation(Boo 카메라 직접 관측)에서 추격에 쓰는 출처.
+                                   # 웹캠(cctv)은 여기에 넣지 않는다: 웹캠은 별도 토픽(/tob/target/webcam_observation)으로 오고,
+                                   # 어느 웹캠을 받을지는 아래 levelN.webcam_sources가 레벨마다 정한다
       frame_id: "map"              # 목표·관측 좌표의 기준 프레임. 지도(map) 좌표만 쓴다
       nav2_action: "navigate_to_pose"    # Nav2 이동 액션 이름. 노드 네임스페이스(/robot1)가 앞에 붙는다
 
@@ -67,9 +69,13 @@
 
       # --- 레벨 2 전용 값 (안 적은 항목은 위의 Lv1 값을 그대로 씀) ---
       # 컨트롤러가 GameState.level이 2로 바뀌면 이 순찰 경로를 적용한다(2026-10-13 구현: 이전에는 이 블록을 아무도 읽지 않았다).
-      # levelN: 블록(N = 2~5)에는 patrol_points_xy만 읽는다. 다른 값(의심 시간 등)은 레벨 YAML이 확정되면 같은 방식으로 늘린다.
+      # levelN: 블록(N = 2~5)에는 patrol_points_xy와 webcam_sources만 읽는다. 다른 값(의심 시간 등)은 레벨 YAML이 확정되면 같은 방식으로 늘린다.
+      # webcam_sources: 그 레벨에서 받을 웹캠 출처(TargetObservation.source = camera_mapping.yaml의 camera_id = 레벨 YAML art_zones.webcam의 id).
+      #   여기에 없는 웹캠 출처는 무시한다. 블록이나 항목이 없으면(Lv1, 레벨을 아직 모를 때 포함) 웹캠을 쓰지 않는다.
+      #   Lv2는 webcam2 한 대, Lv3~5는 webcam1·webcam2 두 대(2026-10-14 팀 결정). 위 accepted_sources(Boo 카메라)와는 별개다.
       # 순찰 지점 [x1, y1, x2, y2, ...] (map 좌표 [m]). MOCK(backend/config/level2.yaml boo_patrol)과 같은 순서
       level2:
+        webcam_sources: ["webcam2"]
         patrol_points_xy: [-3.11, 0.895,    # 중간 사탕 있는 곳
                            -2.83, 2.80,     # 직진해서 위
                            -1.20, 2.80,     # 우회전 (펌킨 스폰 근처)
@@ -79,7 +85,14 @@
                            -1.15, 0.10,     # 벽 너머 (MOCK -1.2, 0 에서 벽 여유 때문에 조정, 아래 참고)
                            -1.25, -1.44,    # 아래, 트릿존 근처 (MOCK -1.2, -1.54 에서 조정)
                            -3.30, -1.66]    # 부우 스폰 근처
-      
+      # Lv3~5는 전용 순찰 경로가 아직 없어 patrol_points_xy를 두지 않는다(기본 경로를 쓴다). 웹캠 두 대만 지정한다.
+      level3:
+        webcam_sources: ["webcam1", "webcam2"]
+      level4:
+        webcam_sources: ["webcam1", "webcam2"]
+      level5:
+        webcam_sources: ["webcam1", "webcam2"]
+
       # --- 시작 준비 (2026-10-13 재설계, TurtleBot4 표준 순서) ---
       # 이 노드는 초기 위치(initialpose)를 알리지 않는다. return_home_node가 시작할 때 "도크 확인 → 도크 위에서 도크 자리를 초기 위치로 알림 →
       # 언도킹 → AMCL 위치 검증" 순서로 위치를 잡고 <ns>/start_ready(Bool)를 참으로 내면 Boo가 움직인다. 초기 위치 값은 아래 return_home 블록에 있다.
