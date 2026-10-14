@@ -1,3 +1,5 @@
+// 점유 격자(PGM)에서 벽을 뽑아 3D 벽과 바닥을 만든다. 속이 빈 장애물도 그대로 보존한다.
+
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { unpackOcc } from './geometry.js';

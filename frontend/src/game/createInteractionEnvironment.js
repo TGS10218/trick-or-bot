@@ -1,3 +1,6 @@
+// 트릿 집·웹캠 파수꾼·아이템 모델을 서버 상태(획득·진행 단계)에 맞춰 보여 준다.
+// 화면 표시만 하며 충돌·감지·보상 판정은 하지 않는다.
+
 import * as THREE from 'three';
 import { createTreatHouseModel, createWatcherModel, createHourglassModel, createCloakModel } from './interactionModels.js';
 import { createTreatEventTracker } from './treatZone.js';

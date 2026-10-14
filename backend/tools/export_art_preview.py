@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# 실제 로더로 아트 미리보기용 세션 스냅샷(frontend/.art-preview/session.json)을 내보내는 도구.
+# 브리지를 시작하지 않으며, 결과물은 폐기해도 되는 생성 파일이다.
+
 """Export disposable art preview data from the real loader. Never starts a bridge.
 
 Run from any directory. This snapshot is generated output, not a second editable

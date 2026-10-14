@@ -1,3 +1,5 @@
+# 시뮬레이션 launch 구성(스폰·AMCL 초기 자세, game_manager 외부 파라미터)이 공통 설정과 맞는지 검사.
+
 """ROS launch 객체만 구성한다. Gazebo·로봇·AMCL 프로세스는 실행하지 않는다."""
 
 import importlib.util

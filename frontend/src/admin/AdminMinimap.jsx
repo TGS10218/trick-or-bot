@@ -1,3 +1,5 @@
+// 관리자용 탑뷰 미니맵. 지도 위에 사탕·탈출문·두 로봇의 위치와 방향을 그린다.
+
 import React, { useEffect, useRef, useState } from 'react';
 import { unpackOcc } from '../game/geometry.js';
 

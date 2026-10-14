@@ -1,3 +1,5 @@
+// 펌킨 GLB 모델 로드와 크기·바닥 높이 맞춤.
+
 import * as THREE from 'three';
 import { disposeScene } from './sceneResources.js';
 import { PumpkinAnimationController } from './PumpkinAnimationController.js';

@@ -1,3 +1,5 @@
+// 5 Hz 로 오는 포즈를 60 FPS 로 부드럽게 보간한다. 정지하면 외삽하지 않는다.
+
 const MAX_SAMPLES = 32;
 const STALE_GAP_MS = 650;
 const TWO_PI = 2 * Math.PI;

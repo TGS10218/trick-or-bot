@@ -1,3 +1,6 @@
+// 플레이어 게임 화면. GameEngine 을 만들어 쿼터뷰·1인칭 영상·HUD·미니맵·소리·
+// 일시정지/결과 오버레이를 한데 묶는다.
+
 import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../game/engine.js';
 import { SPRITE, candySprite } from '../game/sprites.js';

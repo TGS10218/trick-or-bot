@@ -1,3 +1,5 @@
+# 클리어 기록 저장소(SQLite). 서버가 판정한 기록만 저장하고 레벨별 순위를 돌려준다.
+
 import sqlite3
 import threading
 import time

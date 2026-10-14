@@ -1,3 +1,5 @@
+// 트릿 집·파수꾼·아이템 장식이 설정된 좌표와 서버 상태(획득)에 맞게 나타나는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';

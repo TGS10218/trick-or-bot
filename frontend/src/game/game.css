@@ -1,3 +1,5 @@
+/* 플레이 화면 스타일(pr- 접두사): HUD, 상태 바, 아이템 칸, 의심 게이지, 화면 연출. */
+
 /* 도망자 플레이 화면 (pr- 접두사로 다른 화면 스타일과 분리) */
 .pr-screen { position: fixed; inset: 0; z-index: 10; overflow: hidden; background: #0d0b14; color: #eee;
              font-family: 'Noto Sans KR', system-ui, sans-serif; display: grid; place-items: center; }

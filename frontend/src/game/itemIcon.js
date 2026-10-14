@@ -1,3 +1,5 @@
+// HUD 아이템 칸 아이콘. 맵 위의 3D 모래시계·망토 모델을 한 번 찍어 이미지로 만든다.
+
 import * as THREE from 'three';
 import { createCloakModel, createHourglassModel, disposeArtObject } from './interactionModels.js';
 

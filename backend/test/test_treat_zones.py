@@ -1,3 +1,5 @@
+# 레벨 설정의 트릿존이 /api/session 응답까지 전달되는지 검사.
+
 """트릿존이 레벨 설정에서 프론트로 나가는 세션 응답까지 전달되는지 본다."""
 from backend.app import levels
 

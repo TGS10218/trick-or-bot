@@ -1,3 +1,5 @@
+// 망토 효과 중 펌킨을 반투명하게 페이드하는 외형 처리. 재질을 복제해 부우·배경에는 영향이 없다.
+
 // Appearance only: the authoritative effect remains independent of this fade.
 // Private material clones prevent a shared GLB material from affecting Boo or scenery.
 export function createPumpkinCloak(root, appearance = {}) {

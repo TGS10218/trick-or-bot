@@ -1,3 +1,5 @@
+// 트릿존 단계별 소리와 완료 한 번, 재접속·재시작 때 지난 소리가 반복되지 않는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createTreatEventTracker } from '../src/game/treatZone.js';

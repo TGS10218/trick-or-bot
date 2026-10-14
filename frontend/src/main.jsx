@@ -1,3 +1,5 @@
+// 앱 시작점. 개발 모드의 ?artPreview 는 아트 미리보기(ArtPreview), 그 외에는 App 을 #root 에 그린다.
+
 import React, { lazy, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App.jsx';

@@ -1,3 +1,5 @@
+// 펌킨 GLB 클립 7종과 대기·걷기·획득·피격 전환 규칙을 검사.
+
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';

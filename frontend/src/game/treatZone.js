@@ -1,3 +1,5 @@
+// 서버가 알려 준 트릿존 단계 변화를 화면용 이벤트(소리 등)로 바꾸는 추적기. 재접속 때 지난 소리는 다시 내지 않는다.
+
 // Display edges only. The server owns dwell time, stages, completion and rounds.
 // A reconnect snapshot establishes a baseline; historical sounds never replay.
 export function createTreatEventTracker() {

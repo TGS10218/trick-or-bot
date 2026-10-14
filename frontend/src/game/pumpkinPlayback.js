@@ -1,3 +1,5 @@
+// 엔진의 펌킨 이벤트 기록을 한 번씩만 소비해 재생할 클립을 고른다. 게임 상태는 바꾸지 않는다.
+
 import { PUMPKIN_EVENT } from './PumpkinAnimationController.js';
 
 // Consume the engine's bounded event history exactly once. This layer only

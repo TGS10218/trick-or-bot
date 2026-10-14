@@ -116,6 +116,12 @@ class BooFsm:
             self.last_seen = None
             self._failures = 0
 
+    def set_patrol_points(self, points: List[Point]) -> None:
+        """순찰 지점 목록을 바꾸고 처음 지점부터 다시 간다(레벨이 바뀔 때). 목록이 비어 있으면 바꾸지 않는다."""
+        if points:
+            self.patrol_points = list(points)
+            self._patrol_index = 0
+
     def reset(self) -> None:
         """새 라운드를 위해 모든 기억과 타이머를 지우고 IDLE로 돌아간다(순찰 지점 목록과 설정은 그대로).
 

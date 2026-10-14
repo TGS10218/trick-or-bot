@@ -1,3 +1,5 @@
+# 관리자 계정 저장소(SQLite). 비밀번호는 솔트를 넣은 PBKDF2 해시로만 저장하고, 비어 있으면 기본 계정을 넣는다.
+
 import hashlib
 import secrets
 import sqlite3

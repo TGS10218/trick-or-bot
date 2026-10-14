@@ -10,6 +10,168 @@ npm run build     # dist/를 기존 게임 서버가 제공
 
 현재 개발 PC의 Node.js/npm은 `~/.local/bin`에 연결되어 있습니다. 이미 열려 있던 터미널에서 `npm: command not found`가 나오면 `export PATH="$HOME/.local/bin:$PATH"`를 한 번 실행하세요. 새 Bash 터미널에는 자동 적용됩니다. Python 가상환경은 그대로 사용해도 됩니다.
 
+## 디렉터리 구조와 파일별 기능
+
+브라우저에서 보이는 모든 화면을 만드는 **React 18 + Vite 5 + Three.js(3D 쿼터뷰)** 앱입니다.
+**게임 판정은 하지 않습니다.** 서버(`backend/`)가 알려 주는 값(위치·사탕·HUD·아이템·타이머)을 그리고, 키 입력만 서버로 보냅니다. 각 소스 파일 맨 위의 주석에도 그 파일의 기능을 적어 두었습니다.
+
+```
+frontend/
+├─ index.html            React 앱 진입 HTML
+├─ vite.config.js        개발 서버 프록시(/api, /ws → :8000), 아트 미리보기 JSON 제공
+├─ package.json          의존성과 npm 스크립트 (dev, build, test, art:prepare, art:dev)
+├─ package-lock.json     의존성 고정
+├─ assets/source/        디자인 원본(.ai): 로고, 게임물 내용정보, 등급 표시
+├─ public/assets/        그대로 서비스되는 정적 파일: 3D 모델, 로고, 등급 이미지, 소리
+├─ src/                  앱 소스
+└─ test/                 node:test 단위 테스트 (npm test)
+```
+
+### 화면 흐름 (`src/App.jsx`)
+
+`intro`(로고) → `warning`(등급 안내) → `title`(시작 메뉴·관리자 로그인) → `home`(레벨 선택) → `player`(플레이 또는 관전) → `leaderboard`(순위).
+관리자로 로그인하면 상단바로 `home`·`player`·`admin`(로봇 제어)을 오갈 수 있습니다.
+
+### 서버와의 연결
+
+| 대상 | 쓰는 곳 | 용도 |
+| --- | --- | --- |
+| `GET /api/levels` | `HomePage` | 시작 가능한 레벨 목록 |
+| `GET /api/session?lv=` | `engine.js`, `AdminMinimap` | 레벨 설정·지도·카메라 파라미터(시작 시 1회) |
+| `GET /api/game` | `App` | 다른 화면이 플레이 중이면 관전으로 진입 |
+| `POST /api/game/reset` | `engine.js` | 판 초기화 |
+| `POST /api/records`, `GET /api/leaderboard` | `PlayerPage`, `LeaderboardPage` | 클리어 기록 저장·순위 |
+| `POST /api/admin/login`, `/logout` | `GameMenus`, `App` | 관리자 로그인·로그아웃 |
+| `POST /api/debug/*` | `PlayerPage` | mock 전용 HUD·웹캠 미리보기 버튼 |
+| `/ws/game` | `engine.js` | 게임 상태·HUD·아이템·위치 수신, 키·시작·일시정지·아이템 사용(`use`) 송신 |
+| `/ws/video` | `engine.js`, `useVideoFeed.js` | 로봇 카메라 영상(44바이트 헤더 + JPEG) |
+| `/ws/admin` | `AdminPage` | 관리자 로봇 제어 |
+
+### `src/` 루트
+
+| 파일 | 기능 |
+| --- | --- |
+| `main.jsx` | 앱 시작점. 개발 모드의 `?artPreview`는 아트 미리보기, 그 외에는 `App`을 그림 |
+| `App.jsx` | 최상위 화면 전환, 관리자 로그인 상태·상단바, 로비 배경음 |
+| `styles.css` | 전역 기본 스타일과 홈·관리자 공통 레이아웃 |
+| `title.css` | 인트로·등급 안내·타이틀 화면, 관리자 로그인·상단바 스타일 |
+
+### `src/pages/` — 화면 단위
+
+| 파일 | 기능 |
+| --- | --- |
+| `HomePage.jsx` | 레벨 선택. 서버에 설정이 있는 레벨만 시작 가능 |
+| `PlayerPage.jsx` | 플레이어 게임 화면. `GameEngine`을 만들어 쿼터뷰·1인칭 영상·HUD·미니맵·소리·일시정지/결과 오버레이를 조립 |
+| `LeaderboardPage.jsx` | 클리어 기록 순위, 방금 저장한 기록 강조 |
+| `AdminPage.jsx` | 관리자 로봇 제어: 상태 수신, 도킹·언도킹, 한 대씩 강제 회수, 비상 정지, 영상·미니맵 |
+
+### `src/components/`, `src/admin/`, `src/data/`
+
+| 파일 | 기능 |
+| --- | --- |
+| `components/Panel.jsx` | 제목이 있는 공통 패널 |
+| `components/GameMenus.jsx` · `GameMenus.css` | 타이틀 화면 오른쪽 메뉴: 공지, 설정(언어·사운드·그래픽), 관리자 로그인 |
+| `admin/RobotFeed.jsx` | 관리자 화면의 로봇 카메라 패널 |
+| `admin/AdminMinimap.jsx` | 관리자용 탑뷰 미니맵(사탕·탈출문·두 로봇의 위치와 방향) |
+| `data/levels.js` | 레벨 선택용 이름 표. 실제 이름·시간·가용 여부는 `/api/levels`가 정함 |
+
+### `src/game/` — 게임 화면의 핵심
+
+**엔진·통신**
+
+| 파일 | 기능 |
+| --- | --- |
+| `engine.js` | `GameEngine`: WebSocket 연결, 서버 메시지 정리, 키·게임패드 입력 전송(이동 WASD, 아이템 1 모래시계·2 망토), 1인칭 영상 위 AR 표시, 미니맵 |
+| `useVideoFeed.js` | `/ws/video` 프레임을 받아 `ImageBitmap`으로 넘기는 React 훅 |
+| `poseInterpolation.js` | 5 Hz로 오는 포즈를 60 FPS로 보간(정지하면 외삽하지 않음) |
+| `treatZone.js` | 서버의 트릿존 단계 변화를 소리 등 화면 이벤트로 바꾸는 추적기 |
+
+**HUD·UI**
+
+| 파일 | 기능 |
+| --- | --- |
+| `Hud.jsx` | 하트·추적·두근두근·CCTV 상태 바, **모래시계(1)·망토(2) 아이템 칸**, 의심 게이지, 피격·추격 연출 |
+| `itemIcon.js` | 아이템 칸 아이콘. 맵 위 3D 모델을 한 번 찍어 이미지로 만듦 |
+| `game.css` | 플레이 화면 스타일(`pr-` 접두사) |
+| `audio.js` | 효과음·목소리·배경음(mp3)과 합성음을 Web Audio로 재생, 음량·음소거 |
+
+**3D 쿼터뷰 장면**
+
+| 파일 | 기능 |
+| --- | --- |
+| `QuarterView.jsx` | Three.js 렌더러. 지도·사탕·문·캐릭터·트릿 집·아이템을 그리고 서버 상태를 반영 |
+| `quarterProjection.js` | ROS 지도 좌표 ↔ Three.js 좌표 변환 |
+| `levelThemes.js` | 레벨 1~5 시각 테마(이름·색·장식 스타일) |
+| `sceneResources.js` | 장면 정리 시 지오메트리·재질·텍스처를 한 번씩만 해제 |
+| `candyEffects.js` | 사탕 바닥 빛·반짝임 효과 |
+| `exitModel.js` | 탈출문 3D 모델 |
+
+**캐릭터 모델·애니메이션**
+
+| 파일 | 기능 |
+| --- | --- |
+| `characterModels.js` | 펌킨·부우 모델을 장면마다 만들어 묶음 |
+| `pumpkinModel.js` · `booModel.js` | GLB 모델 로드와 크기·바닥 높이 맞춤 |
+| `PumpkinAnimationController.js` | 펌킨 애니메이션 클립(대기·걷기·획득·피격 등) 컨트롤러 |
+| `pumpkinPlayback.js` | 엔진의 펌킨 이벤트를 한 번씩만 소비해 재생할 클립 선택 |
+| `booAnimation.js` | 부우 클립(IDLE·PATROL·SUSPECT·CHASE·SEARCH)을 HUD 상태에 맞춰 재생 |
+| `pumpkinCloak.js` | 망토 효과 중 펌킨을 반투명하게 페이드 |
+
+**환경(지도·바깥·상호작용)**
+
+| 파일 | 기능 |
+| --- | --- |
+| `createMapEnvironment.js` | 점유 격자(PGM)에서 벽을 뽑아 3D 벽·바닥 생성 |
+| `createExteriorEnvironment.js` | 맵 바깥 마을·숲 장식과 바닥 배치 |
+| `exteriorLayout.js` | 바깥 장식 배치 계획(지도 영역과 기능 오브젝트 자리 보호) |
+| `exteriorModels.js` | 바깥 장식 모델(집·나무 등) |
+| `createInteractionEnvironment.js` | 트릿 집·웹캠 파수꾼·아이템을 서버 상태에 맞춰 표시(판정 없음) |
+| `interactionModels.js` | 트릿 집·파수꾼·모래시계·망토의 절차적 3D 모델 |
+
+**1인칭 영상 위 계산·그림**
+
+| 파일 | 기능 |
+| --- | --- |
+| `geometry.js` | 지도 ↔ 카메라 ↔ 화면 좌표 계산과 가림 판정 |
+| `sprites.js` | 영상 위에 그리는 사탕·탈출문 스프라이트 |
+
+**아트 미리보기(개발용, 로봇·서버 연결 없음)**
+
+| 파일 | 기능 |
+| --- | --- |
+| `ArtPreview.jsx` · `artPreview.css` | 레벨별 3D 아트 점검 화면(`?artPreview`) |
+| `ArtPropPreview.jsx` · `artPropPreview.css` | 집·파수꾼·모래시계·망토 개체 샘플 전시 |
+| `QuarterDemo.jsx` | 호환용 진입점(`ArtPreview`를 그대로 내보냄) |
+
+### `public/assets/` — 정적 파일
+
+| 경로 | 내용 |
+| --- | --- |
+| `models/` | `pumpkin_witch.glb`(펌킨), `boo_plush_ghost_animated_v3.glb`(부우, 애니메이션 포함), `plush_candy.glb`(사탕). `boo_plush.glb`는 이전 정적 모델로 `src`에서 참조하지 않음 |
+| `backgrounds/` | `mansion.png`: 저택 배경 |
+| `logo/` | 게임 로고(PNG·SVG) |
+| `rating/` | 등급 안내 이미지(전체이용가·공포·시험용). `violence.png`는 `src`에서 참조하지 않음 |
+| `sounds/bgm/` | 배경음 7곡과 반복 구간 표 `loops.json` |
+| `sounds/sfx/` | 효과음 20개(사탕·아이템·모래시계·트릿·추격·종료 등) |
+| `sounds/voice/` | 부우·펌킨 목소리 32개(묶음별 번호 파일) |
+| `sounds/CREDITS.md` | 음원 출처와 라이선스 |
+
+### `test/` — 단위 테스트 (`npm test`)
+
+브라우저 없이 `node --test`로 실행합니다.
+
+| 파일 | 기능 |
+| --- | --- |
+| `game-engine.test.js` | 서버 메시지 처리: 일시정지, HUD, 펌킨 걸음, 아이템 키 1·2, 토스트 |
+| `audio.test.js` | 소리 재생 시점, 한 번에 한 곡, 음소거 |
+| `pose-interpolation.test.js` | 포즈 보간의 연속성·정지·회전 처리 |
+| `treat-zone.test.js` | 트릿존 단계별 소리와 재접속 시 반복 방지 |
+| `pumpkin-animation.test.js` · `pumpkin-playback.test.js` · `pumpkin-cloak.test.js` | 펌킨 클립 전환, 이벤트 한 번씩 재생, 망토 페이드 |
+| `boo-model.test.js` | 부우 클립 전환과 장면 복제 |
+| `interaction-models.test.js` · `interaction-environment.test.js` | 트릿 집·파수꾼·아이템 모델과 서버 상태 반영 |
+| `map-environment.test.js` | 실제 지도의 벽·통로 보존 |
+| `exterior-layout.test.js` · `exterior-environment.test.js` | 바깥 장식이 지도·시야를 침범하지 않는지 |
+
 ## 다섯 테마와 공통 설정
 
 실제 플레이 화면 `PlayerPage`는 서버의 `session.lv`에 따라 `QuarterView`의 테마를 선택합니다.

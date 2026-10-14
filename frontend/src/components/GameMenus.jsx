@@ -1,3 +1,5 @@
+// 타이틀 화면 오른쪽 메뉴: 공지, 설정(언어·사운드·그래픽) 모달, 관리자 로그인.
+
 import React, { useState } from 'react';
 import './GameMenus.css';
 import { getVolume, isMuted, setMuted, setVolume } from '../game/audio.js';

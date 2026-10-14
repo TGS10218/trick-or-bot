@@ -1,3 +1,5 @@
+// 레벨 선택 화면. 게임 서버에 설정이 있는 레벨(/api/levels)만 시작할 수 있다.
+
 import React, { useEffect, useState } from "react";
 import { levels } from '../data/levels.js';
 import Panel from '../components/Panel.jsx';

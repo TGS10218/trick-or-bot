@@ -1,3 +1,5 @@
+# 브리지 선택: MOCK=1 이면 MockBridge(가짜 로봇), 아니면 RosBridge(실제 ROS 2)를 만든다.
+
 from .base import Bridge
 
 

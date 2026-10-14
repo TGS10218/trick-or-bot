@@ -1,3 +1,6 @@
+# 실제 ROS 2 브리지(rclpy). 카메라·TF·부우 상태·GameState를 구독하고,
+# 이동 요청과 GameCommand(시작·일시정지·재개·초기화·아이템 사용), 도킹 액션을 보낸다.
+
 import asyncio
 import math
 import threading

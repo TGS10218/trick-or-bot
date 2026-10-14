@@ -1,3 +1,5 @@
+# 시뮬레이터(Gazebo)용 로봇 설정. robot.yaml 과 같은 구조이고 preview 카메라 토픽과 시뮬레이션 시간을 쓴다.
+
 # Gazebo(TurtleBot4 시뮬레이터)용 로봇 설정. 실행: ROBOT_CONFIG=robot_sim.yaml
 # 실물과 다른 점: 카메라가 preview 토픽(raw → 런치에서 compressed로 변환), 시뮬레이션 시간
 use_sim_time: true

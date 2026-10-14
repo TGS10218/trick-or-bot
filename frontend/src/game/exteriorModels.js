@@ -1,3 +1,5 @@
+// 맵 바깥 장식 모델(집·나무 등)을 레벨 테마별로 만든다. 조명·충돌·게임 좌표는 없다.
+
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 

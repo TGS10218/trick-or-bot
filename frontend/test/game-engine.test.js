@@ -1,3 +1,5 @@
+// GameEngine 의 서버 메시지 처리(일시정지·HUD·펌킨 걸음·아이템 키 1·2·토스트)를 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

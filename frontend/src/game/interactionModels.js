@@ -1,3 +1,5 @@
+// 트릿 집·웹캠 파수꾼·모래시계·망토의 절차적 3D 모델. 모양만 그리고 위치·판정은 호출하는 쪽이 정한다.
+
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 

@@ -38,6 +38,7 @@ import torch
 from ultralytics import YOLO
 
 
+# 탐지 한 건의 픽셀 좌표 박스, 클래스 ID, 신뢰도를 보관한다.
 @dataclass(frozen=True)
 class Detection:
     """One detection with original-image pixel coordinates (x1, y1, x2, y2)."""
@@ -47,9 +48,11 @@ class Detection:
     confidence: float
 
 
+# 두 탐지 노드가 공유하는 GPU 모델 로딩과 이미지 추론을 담당한다.
 class Detector:
     """Load a local PT model once and reuse it for BGR image inference."""
 
+    # 모델 경로와 설정을 검증하고 지정한 GPU에 YOLO 모델을 로딩한다.
     def __init__(
         self,
         model_path: str,
@@ -98,6 +101,7 @@ class Detector:
         self.device = device
         self.target_class_id = target_class_id
 
+    # BGR 이미지를 검증·추론하고 대상 클래스와 신뢰도 기준을 만족하는 결과를 반환한다.
     def detect(self, image: np.ndarray) -> list[Detection]:
         """Return target detections, or an empty list for a normal absent target."""
         if (

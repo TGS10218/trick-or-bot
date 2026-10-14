@@ -1,3 +1,5 @@
+# ROS game_manager의 명령·판정(시작·일시정지·재개·아이템·망토 사용, 레벨 선택)을 노드 생성 없이 검사.
+
 """GameManager 명령·판정 메서드를 전송 없이 검사한다. ROS 노드를 생성하지 않는다."""
 
 from copy import deepcopy

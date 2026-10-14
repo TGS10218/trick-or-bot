@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 레벨 5 배치를 최신 레벨 4 원본·지도(PGM)·변환된 3D 모델에 대조하는 오프라인 점검 도구.
+
 """Audit Lv5 against the latest Lv4 source, actual PGM and transformed Three models.
 
 No node, camera, localization, bridge instance, or robot movement is started.

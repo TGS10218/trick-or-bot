@@ -1,3 +1,6 @@
+# /ws/game WebSocket. 플레이·관전 화면과 게임 서버 사이의 메시지를 처리한다
+# (키 입력, 시작·일시정지·재개, 아이템 사용 `use`, 하트비트)와 조작권 이전을 관리한다.
+
 import asyncio
 import json
 import logging

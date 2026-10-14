@@ -1,3 +1,6 @@
+# 레벨 설정 로더. 표시 설정(backend/config/levelN.yaml)과 ROS 공통 규칙 YAML을 합쳐 검증하고,
+# 지도(PGM)를 읽어 /api/session 응답(public_session)을 만든다. 규칙 모듈(interactions.py)은 ROS 쪽 파일을 그대로 쓴다.
+
 import base64
 from copy import deepcopy
 import importlib.util

@@ -1,3 +1,5 @@
+// 바깥 장식 배치가 지도 영역과 모델 발자국을 보호하고 결정적으로 만들어지는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';

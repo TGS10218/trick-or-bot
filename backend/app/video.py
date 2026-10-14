@@ -1,3 +1,5 @@
+# /ws/video: 로봇 카메라 JPEG를 목표 fps로 솎아, 클라이언트마다 최신 프레임 1장만 보내는 영상 허브(VideoHub).
+
 import asyncio
 import time
 
