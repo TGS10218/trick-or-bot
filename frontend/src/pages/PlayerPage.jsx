@@ -26,8 +26,10 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const [, setTick] = useState(0);  // 타이머·화면 갱신용
   const [muted, setMutedState] = useState(isMuted());
   const [view, setView] = useState(loadView);  // 'quarter' | 'camera'
-  const viewRef = useRef(view);
-  viewRef.current = view;
+  const showingResult = snap?.game?.s === 'clear' || snap?.game?.s === 'over';
+  const displayedView = showingResult ? 'quarter' : view;
+  const viewRef = useRef(displayedView);
+  viewRef.current = displayedView;
 
   useEffect(() => {
     const engine = new GameEngine({ lv: selectedLevel, video: videoRef.current, minimap: miniRef.current, onChange: setSnap });
@@ -39,9 +41,9 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   }, [selectedLevel]);
 
   useEffect(() => {
-    engineRef.current?.setVideo(view === 'camera');
-    saveView(view);
-  }, [view]);
+    engineRef.current?.setVideo(displayedView === 'camera');
+  }, [displayedView]);
+  useEffect(() => { saveView(view); }, [view]);
 
   // 소리는 사용자 입력 뒤에만 켤 수 있다. M = 소리 끄기/켜기, V = 쿼터뷰 ↔ 카메라
   useEffect(() => {
@@ -91,12 +93,13 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {session && (
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo} booState={s?.booState} booRound={game.round}
-          collected={s?.collected} gate={s?.gate} artZonePreview={s?.interactions} frozen={game.s === 'paused' || view === 'camera'}
+          pumpkinAnimation={s?.pumpkinAnimation} pumpkinGame={game}
+          collected={s?.collected} gate={s?.gate} artZonePreview={s?.interactions} frozen={game.s === 'paused' || displayedView === 'camera'}
         />
       )}
       {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
-      <canvas ref={videoRef} className="pr-video" style={{ display: view === 'camera' ? 'block' : 'none' }} />
-      {view === 'camera' && !s?.hasVideo && <div className="pr-cam-wait">펌킨 카메라 연결 중…</div>}
+      <canvas ref={videoRef} className="pr-video" style={{ display: displayedView === 'camera' ? 'block' : 'none' }} />
+      {displayedView === 'camera' && !s?.hasVideo && <div className="pr-cam-wait">펌킨 카메라 연결 중…</div>}
       <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
 
       {/* 상단 중앙: 남은 시간 + 사탕 */}
@@ -119,7 +122,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
           onClick={(e) => { e.currentTarget.blur(); setView((v) => (v === 'camera' ? 'quarter' : 'camera')); }}
           title="V 키로도 바꿀 수 있어요"
         >
-          {view === 'camera' ? '🎥 카메라' : '🗺 쿼터뷰'} <kbd>V</kbd>
+          {displayedView === 'camera' ? '🎥 카메라' : '🗺 쿼터뷰'} <kbd>V</kbd>
         </button>
       </div>
       {game.s === 'run' && exitEnabled && <GateHint />}
@@ -571,7 +574,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
         <div>
           <h1>🎃 Pumpkin Run</h1>
           <p>Lv.{session?.lv ?? '-'} {session?.name ?? ''} — 달빛 사탕 {total}개{session?.treatZones?.length ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고` : '를 모아'} 부우를 피해 탈출하라!</p>
-          <p className="pr-small">W/S 전진·후진 · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
+          <p className="pr-small">{session?.mock ? 'W 전진 (MOCK: 후진 없음)' : 'W/S 전진·후진'} · A/D 회전 (게임패드: 왼쪽 스틱 · 방향키) · 부우에게 3번 잡히면 끝</p>
           <div className="pr-countdown">
             {!snap?.connected ? '서버 연결 중…' : count > 0 ? count : 'START!'}
           </div>
@@ -603,7 +606,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
 
   if (game.s === 'over') {
     return (
-      <div className="pr-overlay">
+      <div className="pr-overlay pr-result">
         <div>
           <h1>{game.r === 'timeout' ? 'TIME OVER' : game.r === 'caught' ? '잡혔다!' : 'GAME OVER'}</h1>
           {game.r === 'caught' && <p>부우: “축제 시작 전에는 사탕 금지야!”</p>}
@@ -635,7 +638,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
       }
     };
     return (
-      <div className="pr-overlay clear">
+      <div className="pr-overlay pr-result clear">
         <div>
           <h1>🎃 CANDY ESCAPE!</h1>
           <p>달빛 사탕 {total}개를 모두 모았다! 펌킨의 할로윈 대작전 성공!</p>
@@ -684,7 +687,7 @@ function WatchOverlay({ game, total, collected, onLeave }) {
   if (game.s === 'over' || game.s === 'clear') {
     const el = game.el ?? 0;
     return (
-      <div className={`pr-overlay ${game.s === 'clear' ? 'clear' : ''}`}>
+      <div className={`pr-overlay pr-result ${game.s === 'clear' ? 'clear' : ''}`}>
         <div>
           <h1>{game.s === 'clear' ? '🎃 CANDY ESCAPE!' : game.r === 'timeout' ? 'TIME OVER' : game.r === 'caught' ? '잡혔다!' : 'GAME OVER'}</h1>
           <p>달빛 사탕 {collected}/{total}</p>

@@ -87,6 +87,217 @@ test('round reset clears old Boo input before its fresh HUD, then preserves it t
   assert.equal(engine.snapshot().booState, 2);
 });
 
+test('Pumpkin walking follows received displacement with jitter and stop hysteresis, never input bits or yaw', t => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  const pose = (a) => { now += 200; receive({ t: 'p', a }); };
+  const moving = () => engine.snapshot().pumpkinAnimation.moving;
+  engine.mask = 1;
+  pose([0, 0, 0]); assert.equal(moving(), false, 'first pose establishes a baseline even with a held movement key');
+  pose([0.001, 0.002, 1]); assert.equal(moving(), false, 'small position noise and turning do not walk');
+  pose([0.01, 0, 1]); pose([0, 0, 1]); pose([0.01, 0, 1]);
+  assert.equal(moving(), false, '1 cm quantization jitter cannot start WALK');
+  engine.mask = 0;
+  pose([0.03, 0.002, 1]); assert.equal(moving(), true, 'observed movement walks even without local input');
+  pose([0.03, 0.002, 1]); assert.equal(moving(), true, 'one stationary 5 Hz sample does not flicker');
+  pose([0.031, 0.002, 1]); assert.equal(moving(), false, 'normal-speed walking stops after 400 ms without displacement');
+  pose([0.08, 0.002, 1]); assert.equal(moving(), true);
+  receive({ t: 'st', s: 'paused', round: 'r', dur: 20 });
+  assert.equal(moving(), false);
+  pose([0.10, 0.002, 1]); assert.equal(moving(), false, 'paused pose updates cannot walk');
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  pose([0.14, 0.002, 1]); assert.equal(moving(), false, 'resume starts from a fresh pose baseline');
+  pose([0.18, 0.002, 1]); assert.equal(moving(), true);
+  receive({ t: 'st', s: 'clear', round: 'r', dur: 20 });
+  assert.equal(moving(), false);
+});
+
+test('slow Pumpkin movement accumulates from its stationary anchor rather than requiring a large single step', t => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  for (const x of [0, 0.01, 0.01]) {
+    now += 200; receive({ t: 'p', a: [x, 0, 0] });
+    assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  }
+  now += 200; receive({ t: 'p', a: [0.02, 0, 0] });
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, true);
+});
+
+test('rounded 1 cm/s movement stays WALK through stationary 5 Hz samples and stops within its learned interval', t => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  let started = false;
+  let samplesWalking = 0;
+  for (let elapsed = 0; elapsed <= 12000; elapsed += 200) {
+    now = 1000 + elapsed;
+    const x = Math.round(elapsed / 1000 * 0.01 * 100) / 100;
+    const a = [x, 0, elapsed / 1000];
+    receive({ t: 'p', a });
+    const moving = engine.snapshot().pumpkinAnimation.moving;
+    if (started) {
+      assert.equal(moving, true, `quantized low-speed motion must not restart WALK at ${elapsed} ms`);
+      samplesWalking++;
+    }
+    started ||= moving;
+    assert.deepEqual(engine.pose, a, 'animation hysteresis leaves received robot coordinates untouched');
+  }
+  assert.ok(started && samplesWalking >= 50, 'at least ten seconds of continuous WALK after confirmed start');
+  let stopDelay = 0;
+  while (engine.snapshot().pumpkinAnimation.moving && stopDelay < 1400) {
+    now += 200; stopDelay += 200;
+    receive({ t: 'p', a: [0.12, 0, 0] });
+  }
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  assert.ok(stopDelay <= 1200, 'slow movement grace is bounded even while unchanged poses keep arriving');
+  for (let i = 0; i < 30; i++) {
+    now += 200;
+    receive({ t: 'p', a: [0.12 + (i % 2) * 0.01, 0, i] });
+    assert.equal(engine.snapshot().pumpkinAnimation.moving, false, 'one-centimeter jitter and rotation after stopping remain IDLE');
+  }
+});
+
+test('normal movement stops promptly after a long idle and quantization jitter cannot prolong it indefinitely', t => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  const pose = a => { now += 200; receive({ t: 'p', a }); };
+  const moving = () => engine.snapshot().pumpkinAnimation.moving;
+  for (let i = 0; i < 40; i++) pose([0, 0, i]);
+  pose([0.1, 0, 0]); assert.equal(moving(), true);
+  pose([0.1, 0, 0]); assert.equal(moving(), true);
+  pose([0.1, 0, 0]); assert.equal(moving(), false, 'idle duration must not become a long walking stop delay');
+  for (const x of [0.2, 0.3, 0.4]) pose([x, 0, 0]);
+  assert.equal(moving(), true);
+  for (let i = 0; i < 20; i++) pose([0.4 - (i % 2) * 0.01, 0, i]);
+  assert.equal(moving(), false, 'back-and-forth rounded positions are not accumulated as continuous travel');
+  pose([0.36, 0, 0]); assert.equal(moving(), true, 'confirmed movement in the reverse direction still starts walking');
+  receive({ t: 'cds', ids: [] });
+  assert.equal(moving(), false, 'a new generation clears the learned motion interval');
+  pose([9, 0, 0]); assert.equal(moving(), false, 'reset first pose is a baseline');
+  pose([9.1, 0, 0]); assert.equal(moving(), true);
+  pose([9.1, 0, 0]); pose([9.1, 0, 0]); assert.equal(moving(), false);
+});
+
+test('learned slow-walk grace never extends the separate missing-pose deadline', t => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  for (let elapsed = 0; elapsed <= 3000; elapsed += 200) {
+    now = 1000 + elapsed;
+    receive({ t: 'p', a: [Math.round(elapsed / 1000) / 100, 0, 0] });
+  }
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, true);
+  now += 651;
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false, 'pose silence takes precedence over low-speed grace');
+  receive({ t: 'p', a: [3, 0, 0] });
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false, 'a returning feed cannot connect motion across a gap');
+  now += 200; receive({ t: 'p', a: [3.1, 0, 0] });
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, true);
+  now += 200; receive({ t: 'p', a: [3.1, 0, 0] });
+  now += 200; receive({ t: 'p', a: [3.1, 0, 0] });
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false, 'stale feed clears the old slow-speed interval');
+});
+
+test('missing or stale Pumpkin pose idles only the animation and a returning pose starts a new baseline', t => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  const pose = a => { now += 200; receive({ t: 'p', a }); };
+  pose([0, 0, 0]); pose([0.1, 0, 0]);
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, true);
+  receive({ t: 'p', b: [5, 5, 0] });
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  assert.deepEqual(engine.pose, [0.1, 0, 0], 'the original last-valid display pose remains intact');
+  pose([2, 0, 0]); assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  pose([2.1, 0, 0]); assert.equal(engine.snapshot().pumpkinAnimation.moving, true);
+  const before = engine.snapshot().pumpkinAnimation;
+  now = before.movingUntil + 1;
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false, 'a silent pose feed expires for animation only');
+  assert.equal(engine.game.s, 'run'); assert.deepEqual(engine.pose, [2.1, 0, 0]);
+  pose([9, 0, 0]); assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  pose([9.1, 0, 0]); assert.equal(engine.snapshot().pumpkinAnimation.moving, true);
+  receive({ t: 'p', a: null });
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  assert.deepEqual(engine.pose, [9.1, 0, 0]);
+});
+
+test('Pumpkin animation queues distinct candy, collected item and hit events across batched updates', () => {
+  const { engine, receive } = fixture();
+  engine.connected = true;
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  receive({ t: 'cds', ids: ['old-candy'] });
+  const items = (list) => receive({ t: 'interactions', status: 'authoritative', round: 'r', items: list });
+  items([{ id: 'old-item', collected: true, held: true }, { id: 'cloak', collected: false, held: false }]);
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [], 'snapshots restore history without celebrations');
+  receive({ t: 'cd', id: 'old-candy', n: 1, ts: 100 });
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [], 'a replay of a snapshot candy stays silent');
+  receive({ t: 'cd', id: 'new-candy', n: 2, ts: 100 });
+  receive({ t: 'cd', id: 'new-candy', n: 2, ts: 100 });
+  items([{ id: 'old-item', collected: true, held: false }, { id: 'cloak', collected: true, held: false }]);
+  receive({ t: 'hit', hp: 2 });
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [
+    { id: 1, type: 'CANDY_COLLECTED' }, { id: 2, type: 'ITEM_COLLECTED' }, { id: 3, type: 'HIT' },
+  ], 'instant-use cloak is a pickup although held never became true');
+  items([{ id: 'old-item', collected: true, held: true }, { id: 'cloak', collected: true, held: false }]);
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 3, 'held toggles and repeated snapshots do not replay pickups');
+  receive({ t: 'hud', hp: 1, max: 3, bs: 'patrol' });
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 3, 'a reconnect HP snapshot is not a hit event');
+  const oldSnapshot = engine.snapshot().pumpkinAnimation;
+  receive({ t: 'hit', hp: 1 });
+  assert.equal(oldSnapshot.events.length, 3, 'previous emitted snapshots are immutable');
+  assert.equal(engine.snapshot().pumpkinAnimation.events.at(-1).id, 4);
+});
+
+test('Pumpkin reset follows backend cds→interactions→events→st ordering without losing new-round events', () => {
+  const { engine, receive } = fixture();
+  const interactions = (round, collected) => receive({ t: 'interactions', round, status: 'authoritative',
+    items: [{ id: 'item', collected }] });
+  receive({ t: 'st', s: 'run', round: 'old', dur: 20 });
+  receive({ t: 'cds', ids: [] });
+  interactions('old', false); interactions('old', true);
+  receive({ t: 'cd', id: 'candy', n: 1, ts: 100 });
+  receive({ t: 'st', s: 'over', round: 'old', dur: 20 });
+  const old = engine.snapshot().pumpkinAnimation;
+  receive({ t: 'cds', ids: [] });
+  const generation = engine.snapshot().pumpkinAnimation.generation;
+  assert.ok(generation > old.generation);
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, []);
+  interactions('new', false); interactions('new', true);
+  receive({ t: 'cd', id: 'candy', n: 1, ts: 110 });
+  receive({ t: 'hit', hp: 2 });
+  const pendingEvents = engine.snapshot().pumpkinAnimation.events;
+  receive({ t: 'st', s: 'run', round: 'new', dur: 20 });
+  assert.equal(engine.snapshot().pumpkinAnimation.generation, generation);
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, pendingEvents);
+  assert.deepEqual(pendingEvents.map(event => event.type), ['ITEM_COLLECTED', 'CANDY_COLLECTED', 'HIT']);
+  assert.ok(pendingEvents[0].id > old.events.at(-1).id, 'event IDs remain monotonic across round boundaries');
+  interactions('unexpected-round', true);
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, pendingEvents, 'a changed-round item snapshot is a new silent baseline');
+});
+
+test('Pumpkin animation event history is bounded while preserving all distinct recent messages', () => {
+  const { engine, receive } = fixture();
+  for (let i = 0; i < 40; i++) receive({ t: 'cd', id: `c${i}`, n: i + 1, ts: 100 });
+  const { events } = engine.snapshot().pumpkinAnimation;
+  assert.equal(events.length, 32);
+  assert.deepEqual(events.map(event => event.id), Array.from({ length: 32 }, (_, i) => i + 9));
+});
+
 test('candy totals, countdown and gate animation never create a local game result', () => {
   const { engine, time, receive } = fixture();
   engine.session = { candies: [{ id: 'server-candy' }] };
@@ -154,6 +365,37 @@ test('Boo input becomes unknown on disconnect and waits for the new socket HUD a
   assert.equal(engine.snapshot().booState, null, 'a stale socket cannot restore the old animation');
   second.onmessage({ data: JSON.stringify({ t: 'hud', bs: 'suspect' }) });
   assert.equal(engine.snapshot().booState, 2);
+  engine.destroy();
+});
+
+test('Pumpkin reconnect flushes pending events and restores collected snapshots without replaying pickups or damage', t => {
+  const sockets = browserFixture(t), queued = [];
+  t.mock.method(globalThis, 'setTimeout', callback => { queued.push(callback); return queued.length; });
+  t.mock.method(globalThis, 'clearTimeout', () => {});
+  const { engine } = fixture();
+  engine.connectGame();
+  let socket = sockets[0]; socket.readyState = 1; socket.onopen();
+  const receive = message => socket.onmessage({ data: JSON.stringify(message) });
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  receive({ t: 'cds', ids: [] });
+  receive({ t: 'interactions', status: 'authoritative', round: 'r', items: [{ id: 'h', collected: false }] });
+  receive({ t: 'cd', id: 'c', n: 1, ts: 100 });
+  receive({ t: 'hit', hp: 2 });
+  const before = engine.snapshot().pumpkinAnimation;
+  socket.close();
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, []);
+  assert.ok(engine.snapshot().pumpkinAnimation.generation > before.generation);
+  assert.equal(engine.snapshot().pumpkinAnimation.moving, false);
+  queued[0](); socket = sockets[1]; socket.readyState = 1; socket.onopen();
+  // Actual ws_game.py initial order: st, cds, tzs, gt, hud, interactions.
+  receive({ t: 'st', s: 'run', round: 'r', dur: 20 });
+  receive({ t: 'cds', ids: ['c', 'while-offline'] });
+  receive({ t: 'hud', hp: 1, max: 3, bs: 'patrol' });
+  receive({ t: 'interactions', status: 'authoritative', round: 'r', items: [{ id: 'h', collected: true }] });
+  receive({ t: 'cd', id: 'while-offline', n: 2, ts: 101 });
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, []);
+  receive({ t: 'cd', id: 'fresh', n: 3, ts: 102 });
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [{ id: before.events.at(-1).id + 1, type: 'CANDY_COLLECTED' }]);
   engine.destroy();
 });
 
@@ -323,6 +565,7 @@ test('key 1 asks the server to use a held hourglass only while running, playing 
   snapshot(true);
   press('Digit1'); assert.equal(uses(), 1);
   press('Numpad1'); assert.equal(uses(), 2, 'numpad 1 works as well');
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [], 'requests alone do not animate a use that the server may reject');
   press('Digit1', { repeat: true }); assert.equal(uses(), 2, 'holding the key does not repeat');
   press('Digit1', { ctrlKey: true }); assert.equal(uses(), 2, 'browser shortcuts are left alone');
   press('KeyQ'); assert.equal(uses(), 2, 'Q is not the item key');
@@ -340,6 +583,55 @@ test('key 1 asks the server to use a held hourglass only while running, playing 
   receive({ t: 'st', s: 'run', round: 'r2', dur: 240, t0: 190 });
   press('Digit1'); assert.equal(uses(), 3, 'works again when a held item is reported');
   assert.equal(engine.mask, 0, 'the item key never moves the robot');
+});
+
+test('confirmed hourglass use animates once in either backend packet order, independently of pickup', () => {
+  for (const stateFirst of [true, false]) {
+    const { engine, receive } = fixture();
+    const state = frozen => receive({ t: 'st', s: 'run', round: 'r', dur: 240, frozen });
+    const items = (held, frozen = false, remaining = 10) => receive({ t: 'interactions', status: 'authoritative', round: 'r',
+      items: [{ id: 'h', collected: true, held }], effects: { boo_frozen: frozen, freeze_remaining_s: frozen ? remaining : 0 } });
+    state(false);
+    receive({ t: 'interactions', status: 'authoritative', round: 'r', items: [{ id: 'h', collected: false, held: false }] });
+    items(true);
+    assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [{ id: 1, type: 'ITEM_COLLECTED' }], 'pickup still animates');
+    if (stateFirst) state(true); // Mock sends st before interactions; ROS sends it after.
+    items(false, true);
+    if (!stateFirst) state(true);
+    assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [
+      { id: 1, type: 'ITEM_COLLECTED' }, { id: 2, type: 'ITEM_COLLECTED' },
+    ], 'using an already-collected hourglass creates its own one-shot');
+    items(false, true, 9);
+    items(false, true, 8);
+    items(false, false);
+    assert.equal(engine.snapshot().pumpkinAnimation.events.length, 2, 'countdown and expiry never replay the use');
+  }
+});
+
+test('hourglass use ignores snapshot baselines and inventory cleanup, while tracking each consumed item', () => {
+  const { engine, receive } = fixture();
+  const items = (heldIds, frozen, extra = {}) => receive({ t: 'interactions', status: 'authoritative', round: 'r',
+    items: ['h1', 'h2'].map(id => ({ id, collected: true, held: heldIds.includes(id) })),
+    effects: { boo_frozen: frozen }, ...extra });
+  items(['h1', 'h2'], false);
+  items(['h2'], true);
+  items([], true); // Two confirmed uses remain distinct even if no unfrozen packet was observed between them.
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 2);
+  items(['h1'], false, { round: 'new' });
+  items([], false, { round: 'new' });
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 2, 'round-end inventory cleanup is not use');
+  items(['h1'], false, { round: 'new' });
+  items([], true, { round: 'newer' });
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 2, 'new-round active effects are only a baseline');
+  items(['h1'], false);
+  items(['h1'], false, { status: 'unlinked' });
+  items([], true);
+  assert.equal(engine.snapshot().pumpkinAnimation.events.length, 2, 'authoritative recovery does not replay prior use');
+  items(['h1'], false);
+  receive({ t: 'cds', ids: [] }); // Full reconnect snapshots reset the animation baseline.
+  items([], true);
+  items([], true);
+  assert.deepEqual(engine.snapshot().pumpkinAnimation.events, [], 'joining during an active effect stays silent');
 });
 
 test('picking up an hourglass announces it once, but a reconnect snapshot stays silent', () => {

@@ -163,6 +163,9 @@
 .pr-overlay p { margin: .6rem 0 0; color: #ddd; font-size: 1.1rem; }
 .pr-overlay .pr-small { font-size: .9rem; color: #b9a8c9; }
 .pr-overlay.clear h1 { color: #ffe08a; text-shadow: 0 0 28px rgba(255,190,60,.8); }
+.pr-overlay.pr-result { align-items: end; padding: 1.5rem 1rem; box-sizing: border-box; background: linear-gradient(to bottom, rgba(5,2,12,.25), transparent 42%, rgba(5,2,12,.92) 80%); }
+.pr-result > div { width: min(100%, 42rem); }
+.pr-result h1 { font-size: clamp(1.8rem, 5vw, 3rem); }
 .pr-record { font: 700 1.6rem ui-monospace, monospace; color: #fff !important; }
 .pr-button { margin-top: 1.2rem; padding: 12px 26px; border: 0; border-radius: 10px; background: #ff882e; color: #1a0d07;
              font-weight: 800; font-size: 1rem; }
