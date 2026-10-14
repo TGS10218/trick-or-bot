@@ -316,7 +316,7 @@ export default function QuarterView({ session, pose, boo, booState = null, booRo
       models.exit.syncClear(exitClear, now);
       models.exitClear = exitClear; models.visualUpdatedAt = now;
     }
-    models.interactions.setPreviewState(artZonePreview, debugZones);
+    models.interactions.setPreviewState(artZonePreview, debugZones, pose);
     models.ice.visible = artZonePreview?.effects?.boo_frozen === true;
     models.cloak.setActive(artZonePreview?.effects?.pumpkin_cloaked === true, artZonePreview?.initial === true);
     canvasRef.current.dataset.pumpkinCloaked = String(artZonePreview?.effects?.pumpkin_cloaked === true);
@@ -325,6 +325,7 @@ export default function QuarterView({ session, pose, boo, booState = null, booRo
     canvasRef.current.dataset.visibleCloaks = String([...models.interactions.items.values()].filter(item => item.group.visible && item.group.userData.itemKind === 'cloak').length);
     canvasRef.current.dataset.webcamStates = JSON.stringify([...models.interactions.webcams].map(([id, model]) => [id, model.group.userData.detected === true]));
     canvasRef.current.dataset.treatStages = JSON.stringify([...models.interactions.treats].map(([id, model]) => [id, model.group.userData.visualStage]));
+    canvasRef.current.dataset.treatPadStates = JSON.stringify([...models.interactions.treats].map(([id, model]) => [id, model.group.userData.padState]));
     canvasRef.current.dataset.webcamDetected = String((artZonePreview?.webcams ?? artZonePreview?.webcam)?.some(item => item.detected === true) ?? false);
     canvasRef.current.dataset.exitEnabled = String(enabled);
     canvasRef.current.dataset.visibleCandies = String([...models.candies.values()].filter((c) => c.visible).length);

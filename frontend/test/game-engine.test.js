@@ -344,6 +344,54 @@ function browserFixture(t) {
   return instances;
 }
 
+for (const failure of ['close', 'error']) test(`game socket ${failure} clears only webcam warnings until a fresh snapshot`, t => {
+  const sockets = browserFixture(t), queued = [];
+  t.mock.method(globalThis, 'setTimeout', callback => { queued.push(callback); return queued.length; });
+  t.mock.method(globalThis, 'clearTimeout', () => {});
+  const { engine } = fixture();
+  engine.connectGame();
+  const first = sockets[0]; first.readyState = 1; first.onopen();
+  const send = (socket, message) => socket.onmessage({ data: JSON.stringify(message) });
+  const packet = { t: 'interactions', round: 'r', status: 'authoritative',
+    treat: [{ id: 't1', stage: 2, completed: false }],
+    webcams: [{ id: 'left', detected: true, target: { x: 1, y: 2 } }, { id: 'right', detected: true, target: null }],
+    items: [{ id: 'h1', collected: true, held: true }], effects: { boo_frozen: true, freeze_remaining_s: 8 } };
+  send(first, { t: 'st', s: 'run', round: 'r', dur: 240 });
+  send(first, packet);
+  send(first, { t: 'hud', hp: 2, max: 3, bs: 'patrol', sg: 0.2, cc: 1 });
+  const before = engine.snapshot();
+  if (failure === 'error') {
+    first.close = () => { first.readyState = 3; }; // close event may arrive much later
+    first.onerror();
+  } else first.close();
+  const after = engine.snapshot();
+  assert.equal(after.connected, false);
+  assert.deepEqual(after.interactions.webcams, [
+    { id: 'left', detected: false, target: null }, { id: 'right', detected: false, target: null },
+  ]);
+  assert.deepEqual(after.hud, { ...before.hud, cc: 0 });
+  for (const key of ['treat', 'items', 'effects', 'round', 'status']) {
+    assert.deepEqual(after.interactions[key], before.interactions[key], `${key} survives disconnect`);
+  }
+  assert.equal(before.interactions.webcams[0].detected, true, 'emitted snapshots are immutable');
+  send(first, packet);
+  send(first, { t: 'hud', cc: 1 });
+  assert.equal(engine.snapshot().hud.cc, 0, 'old connection cannot restore warning');
+  assert.equal(engine.snapshot().interactions.webcams[0].detected, false);
+  first.onclose();
+  assert.equal(queued.length, 1, 'error and delayed close schedule a single reconnect');
+  queued[0]();
+  const second = sockets[1]; second.readyState = 1; second.onopen();
+  assert.equal(engine.snapshot().interactions.webcams[0].detected, false, 'opening a socket does not reuse detection');
+  assert.equal(engine.snapshot().hud.cc, 0);
+  send(second, { ...packet, webcams: [{ id: 'left', detected: false, target: null }, { id: 'right', detected: true, target: null }] });
+  assert.equal(engine.snapshot().interactions.initial, true);
+  assert.deepEqual(engine.snapshot().interactions.webcams.map(webcam => webcam.detected), [false, true]);
+  send(second, { t: 'hud', hp: 2, max: 3, bs: 'patrol', sg: 0.2, cc: 1 });
+  assert.equal(engine.snapshot().hud.cc, 1);
+  engine.destroy();
+});
+
 test('Boo input becomes unknown on disconnect and waits for the new socket HUD after reconnecting', t => {
   const sockets = browserFixture(t), queued = [];
   t.mock.method(globalThis, 'setTimeout', callback => { queued.push(callback); return queued.length; });

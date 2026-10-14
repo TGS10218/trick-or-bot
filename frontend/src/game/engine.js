@@ -302,6 +302,21 @@ export class GameEngine {
   }
 
   // ---- /ws/game ----
+  clearWebcamWarnings() {
+    // A disconnected game socket cannot keep an old real-camera warning alive.
+    // Preserve treatment progress, inventory and effects until their next snapshot.
+    if (this.interactions) {
+      const cleared = { ...this.interactions };
+      for (const key of ['webcams', 'webcam']) {
+        if (Array.isArray(cleared[key])) {
+          cleared[key] = cleared[key].map(webcam => ({ ...webcam, detected: false, target: null }));
+        }
+      }
+      this.interactions = cleared;
+    }
+    this.hud = { ...this.hud, cc: 0 };
+  }
+
   connectGame() {
     if (this.stopped || (this.ws && this.ws.readyState <= WebSocket.OPEN)) return;
     clearTimeout(this.gameReconnect); this.gameReconnect = null;
@@ -314,17 +329,25 @@ export class GameEngine {
       this.send({ t: 'ping', s: ++this.seq, c: performance.now() });
       this.emit();
     };
-    ws.onclose = () => {
+    const disconnect = () => {
       if (this.ws !== ws) return;
       this.ws = null;
       this.clearSnapshotPending = true;
       this.interactionSnapshotPending = true;
+      this.clearWebcamWarnings();
       this.resetPumpkinAnimation();
       this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false; this.booState = null; this.notReady = undefined;
       this.emit();
       if (!this.stopped) this.gameReconnect = setTimeout(() => {
         this.gameReconnect = null; this.connectGame();
       }, 1000);
+    };
+    ws.onclose = disconnect;
+    ws.onerror = () => {
+      // Clear immediately, even if the browser delays its subsequent close event.
+      // Detaching first also prevents queued messages from this socket relighting a fan.
+      disconnect();
+      ws.close();
     };
     ws.onmessage = (e) => { if (!this.stopped && this.ws === ws) this.onGameMessage(e.data); };
   }

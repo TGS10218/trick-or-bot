@@ -72,6 +72,7 @@ async def ws_game(ws: WebSocket):
     await ws.accept()
     teleop = ws.app.state.teleop
     game = ws.app.state.game
+    await game.refresh_webcams()  # Expire cached detections before reconnect snapshots.
     game.clients.add(ws)
     await ws.send_text(game.state_msg())      # 늦게 들어온 화면도 진행 상태·시작 시각을 안다
     await ws.send_text(game.collected_msg())  # 이미 먹은 사탕은 안 그린다

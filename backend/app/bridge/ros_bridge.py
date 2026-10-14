@@ -25,6 +25,7 @@ from tob_interfaces.srv import GameCommand
 from ..protocol import Pose7
 from ..settings import ROBOT
 from .base import Bridge, VideoSink
+from .webcam_observations import WebcamObservationCache
 
 try:  # TurtleBot4(Create 3) 메시지. 없으면 도킹 기능만 끈다
     from irobot_create_msgs.action import Dock, Undock
@@ -95,6 +96,7 @@ class RosBridge(Bridge):
         self._boo_det: tuple[list[float], float] | None = None  # (상자, 받은 시각 monotonic)
         self._node.create_subscription(TargetObservation, ROBOT["boo"]["detection_topic"],
                                        self._on_boo_detection, STATE_QOS)
+        self._setup_webcam_observations()
         self._node.create_subscription(GameState, "/tob/game/state", self._on_game_state, STATE_QOS)
         self._node.create_subscription(CompressedImage, cfg["image_topic"], self._on_image, IMAGE_QOS)
         # 카메라 내부 파라미터: camera_info가 오면 그 값, 아직 없으면 자리표시 값
@@ -152,6 +154,37 @@ class RosBridge(Bridge):
         if msg_type not in ("Twist", "TwistStamped"):
             raise ValueError(f"{robot} cmd_vel 타입 {msg_type} 는 Twist 또는 TwistStamped여야 합니다 (robot.yaml)")
         return self._node.create_publisher(TwistStamped if msg_type == "TwistStamped" else Twist, topic, 10)
+
+    def _setup_webcam_observations(self) -> None:
+        self._webcam_cache = WebcamObservationCache(
+            ROBOT.get('webcam_ui'), lambda: self._node.get_clock().now().nanoseconds,
+            map_frame=self._map_frame)
+        self._webcam_subscriptions = []
+        for binding in self._webcam_cache.bindings.values():
+            # Raw detector output only. BEST_EFFORT is compatible with the
+            # current RELIABLE/VOLATILE publisher and avoids queued old frames.
+            self._webcam_subscriptions.append(self._node.create_subscription(
+                TargetObservation, binding.topic,
+                lambda msg, source=binding.source: self._on_webcam_detection(source, msg), SENSOR_QOS))
+
+    def _on_webcam_detection(self, source: str, msg: TargetObservation) -> None:
+        self._webcam_cache.receive(source, msg)
+
+    def reset_webcam_observations(self) -> None:
+        cache = getattr(self, '_webcam_cache', None)
+        if cache is not None:
+            cache.reset()
+
+    def webcam_observations(self) -> dict:
+        state = self._game_state
+        snapshot = self._webcam_cache.snapshot()
+        # Cache raw observations separately. UI gating never mutates their
+        # payload and does not enable Boo target tracking.
+        if (state is None or state is not self._game_state or state['phase'] != GameState.RUNNING
+                or (state.get('pumpkin_cloaked', False) and state.get('cloak_blocks_webcams', False))):
+            for observation in snapshot.values():
+                observation.update(detected=False, target=None)
+        return snapshot
 
     def _publish_twist(self, pub, frame: str, lin: float, ang: float) -> None:
         """발행자 타입에 맞춰 Twist 또는 TwistStamped로 속도를 보낸다."""
@@ -321,6 +354,15 @@ class RosBridge(Bridge):
         # executor 스레드에서 dict 하나로 바꿔 끼운다. 게임 루프(asyncio)는 game_state()로 읽기만 한다
         previous = self._game_state
         cloaked = bool(getattr(msg, 'pumpkin_cloaked', False))
+        webcam_blocked = cloaked and bool(getattr(msg, 'cloak_blocks_webcams', False))
+        webcam_boundary = (previous is None or previous['round_id'] != msg.round_id
+                           or previous['level'] != msg.level or previous['phase'] != msg.phase
+                           or (previous.get('pumpkin_cloaked', False)
+                               and previous.get('cloak_blocks_webcams', False)) != webcam_blocked)
+        if webcam_boundary:
+            # Callback-side reset also sees short pause/cloak/round transitions
+            # that may occur entirely between two asyncio game-loop ticks.
+            self.reset_webcam_observations()
         boundary = (previous is None or previous['round_id'] != msg.round_id
                     or previous.get('pumpkin_cloaked', False) != cloaked
                     or previous['phase'] != msg.phase)
