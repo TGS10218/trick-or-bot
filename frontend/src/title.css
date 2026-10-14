@@ -616,21 +616,10 @@ body,
   text-shadow: 0 4px 0 #5a1d06, 0 8px 18px #000;
 }
 
-/* 인트로 · 레벨 선택 화면 로고 (게임 시작 화면과 같은 SVG) */
+/* 인트로 화면 로고 */
 .intro-logo img {
   display: block;
   width: min(1000px, 86vw);
   height: auto;
   filter: drop-shadow(0 0 28px rgba(255, 100, 0, 0.45));
-}
-.home-hero h1.home-logo {
-  margin: 14px 0;
-  text-shadow: none;
-  line-height: 0;
-}
-.home-logo img {
-  display: inline-block;
-  width: min(540px, 57vw);  /* 레벨 선택 화면은 .home.page { zoom: 1.5 } 라서 보이는 크기는 810px · 86vw */
-  height: auto;
-  filter: drop-shadow(0 8px 22px rgba(157, 53, 11, 0.55));
 }

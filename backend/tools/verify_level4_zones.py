@@ -162,7 +162,8 @@ def audit():
     assert {item['kind'] for item in layout['items']} == {'hourglass', 'cloak'}
     treats, cameras, items, goals = [], [], [], {}
     rules = {zone['id']: zone for zone in layout['treat_zones']}
-    left_camera = next(zone for zone in layout['art_zones']['webcam'] if zone['id'] == 'webcam-2-1')
+    # 왼쪽 웹캠 id는 ROS 웹캠 출처와 같은 webcam2다(2026-10-14, 옛 webcam-2-1). 오른쪽은 webcam1(옛 webcam-3-2).
+    left_camera = next(zone for zone in layout['art_zones']['webcam'] if zone['id'] == 'webcam2')
     left_figure = next(model for model in geometry['cameras'] if model['id'] == left_camera['id'])['body']
     for zone, model in zip(layout['art_zones']['treat'], geometry['treats']):
         rule = rules[zone['rule_id']]

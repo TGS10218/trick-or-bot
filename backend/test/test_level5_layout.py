@@ -1,6 +1,8 @@
 # 레벨 5가 레벨 4 고정 구역을 상속하고, 배치·아이템 규칙이 공통 원본을 따르는지 검사.
 
 """Operational Lv5 inheritance, placements and shared rule routing; no robot IO."""
+# 웹캠 존 id는 ROS 웹캠 출처와 같은 webcam1/webcam2다(2026-10-14 레벨 YAML 변경).
+# 옛 id: webcam-3-2(오른쪽 아래) → webcam1, webcam-2-1(왼쪽 중간) → webcam2.
 from copy import deepcopy
 import math
 from pathlib import Path
@@ -28,7 +30,7 @@ def test_latest_level4_fixed_zones_are_inherited_without_duplicate_entities():
     assert layout['art_zones']['treat'][1]['id'] == 'treat-4-2'
     assert layout['art_zones']['treat'][1]['rule_id'] == 't2'
     assert layout['art_zones']['webcam'][1]['position'] == {'x': -.390, 'y': -2.289}
-    assert all(math.isclose(camera['fov_rad'], math.radians(25), abs_tol=1e-12)
+    assert all(math.isclose(camera['fov_rad'], math.radians(45 if camera['id'] == 'webcam1' else 25), abs_tol=1e-12)
                for camera in layout['art_zones']['webcam'])
     assert [item['id'] for item in layout['items']] == ['hourglass-5-1', 'cloak-5-1']
     assert [candy['id'] for candy in layout['candies']] == ['c1', 'c2', 'c3']
@@ -60,7 +62,7 @@ def test_session_centers_share_the_rule_source_and_inheritance_is_an_independent
     assert reloaded['items'][0]['effect']['duration_s'] == 10
 
 
-def test_new_item_and_candy_proposals_use_free_floor_and_preserve_narrow_fans():
+def test_item_and_candy_positions_use_free_floor_with_updated_camera_ranges():
     five = load_level(5)
     layout = five['_common_level']['layout']
     pgm = MapAudit(five)
@@ -73,7 +75,13 @@ def test_new_item_and_candy_proposals_use_free_floor_and_preserve_narrow_fans():
     assert pgm.clearance(c1['position']) > five['pick_radius_m']
     assert fan_position(c1['position'], layout['art_zones']['webcam'][0])['inside']
     assert fan_position(layout['treat_zones'][1]['position'], layout['art_zones']['webcam'][0])['inside']
-    assert fan_position(layout['items'][0]['position'], layout['art_zones']['webcam'][1])['inside']
+    # The user's shorter 2m right fan ends just before the unchanged hourglass.
+    assert layout['items'][0]['position'] == {'x': -1.940, 'y': -.989}
+    right_camera = layout['art_zones']['webcam'][1]
+    hourglass_fan = fan_position(layout['items'][0]['position'], right_camera)
+    assert not hourglass_fan['inside']
+    assert hourglass_fan['distance_m'] > right_camera['range_m']
+    assert abs(hourglass_fan['offset_deg']) < math.degrees(right_camera['fov_rad'] / 2)
     # The unchanged c2 center is a free cell; its .3m disk has the inherited
     # wall fringe. The full audit separately checks a reachable pickup pose.
     assert pgm.free(*pgm.cell(**layout['candies'][1]['position']))

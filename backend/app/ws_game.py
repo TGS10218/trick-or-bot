@@ -72,6 +72,7 @@ async def ws_game(ws: WebSocket):
     await ws.accept()
     teleop = ws.app.state.teleop
     game = ws.app.state.game
+    await game.refresh_webcams()  # Expire cached detections before reconnect snapshots.
     game.clients.add(ws)
     await ws.send_text(game.state_msg())      # 늦게 들어온 화면도 진행 상태·시작 시각을 안다
     await ws.send_text(game.collected_msg())  # 이미 먹은 사탕은 안 그린다
@@ -95,8 +96,8 @@ async def ws_game(ws: WebSocket):
                     teleop.halt("다른 탭이 조작권을 가져감")
                     await _notify(prev, '{"t":"busy"}')
                 await ws.send_text('{"t":"own"}')
-            if t == "k" and game.state in ("clear", "over", "paused"):
-                t = "k-ignored"  # 일시정지 중이거나 회차가 끝나면 로봇을 움직이지 않는다
+            if t == "k" and game.state != "run":
+                t = "k-ignored"  # 시작 카운트다운·일시정지·회차 종료 때는 로봇을 움직이지 않는다
             if ws is teleop.owner:
                 if t == "k":
                     teleop.on_keys(int(msg.get("b", 0)) & 0xF)

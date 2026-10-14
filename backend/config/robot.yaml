@@ -72,3 +72,21 @@ camera_placeholder:
   frame: "[확인 필요]"
 
 admin_video_fps: 10   # [확인 필요] 관리자 화면 부우 영상 최대 fps
+
+# 실제 웹캠 원본 TargetObservation → 웹캠존 바닥 표시 (Boo 추적 좌표 연결과 별개).
+# source/frame/topic은 tob_perception/config/detectors.yaml 기준. 실행 remapping이 있으면 수정한다.
+# 카메라-존 대응은 사용자 확인: webcam1=오른쪽 아래, webcam2=왼쪽 중간.
+# zone_id를 null로 비우면 해당 카메라 구독/표시를 끈다. 없는 레벨의 zone_id는 점등하지 않는다.
+# 2026-10-14: 레벨 YAML의 웹캠 존 id를 ROS 출처와 같은 webcam1/webcam2로 바꿨다(옛 webcam-3-2 → webcam1, webcam-2-1 → webcam2).
+webcam_ui:
+  timeout_s: 0.5                # 관측 유효기간 기본값(30Hz 약 15프레임), 실측값 아님. 원본 stamp와 수신 경과 모두 검사.
+  future_tolerance_s: 0.05      # 작은 시계 오차 허용 제안값, 실측값 아님. 머신 간 ROS 시계 동기화 필요.
+  cameras:
+    - source: webcam1
+      topic: /tob/webcam1/perception/pumpkin_detection
+      expected_frame: webcam1_camera_frame
+      zone_id: webcam1       # 사용자 확인: 오른쪽 아래
+    - source: webcam2
+      topic: /tob/webcam2/perception/pumpkin_detection
+      expected_frame: webcam2_camera_frame
+      zone_id: webcam2       # 사용자 확인: 왼쪽 중간

@@ -85,6 +85,14 @@ class Game:
         self._remote_frozen = False
         self._remote_cloaked = False
         self._raw_webcams = {}
+        self._webcam_context = None
+        self._webcam_invalid_level = False
+        self._unknown_webcam_zones = set()
+        self._reset_webcam_observations()
+        # 웹캠 id(zone id) = 레벨 YAML layout.art_zones.webcam의 id. 2026-10-14부터 ROS 웹캠 관측의 출처
+        # (TargetObservation.source = camera_mapping.yaml의 camera_id)와 같은 webcam1/webcam2를 쓴다.
+        # 옛 id: webcam-2-1(왼쪽) → webcam2, webcam-3-2(오른쪽) → webcam1. Lv2는 webcam2 하나, Lv3~5는 둘.
+        # 출처와 존의 연결은 config/robot.yaml의 webcam_ui.cameras[].zone_id가 정한다.
         self.webcams = {zone['id']: {'id': zone['id'], 'detected': False, 'target': None,
                         'source': 'unlinked' if self.bridge.remote_game else 'mock'}
                         for zone in self.level.get('art_zones', {}).get('webcam', [])}
@@ -189,7 +197,114 @@ class Game:
         return self.state in ('run', 'paused') and (self._remote_cloaked if self.bridge.remote_game
                                                    else self.interactions['cloak_remaining_s'] > 0)
 
-    # ---- 아이템·HUD ----
+    def _sync_mock_freeze(self):
+        if not self.bridge.remote_game and hasattr(self.bridge, 'set_boo_frozen'):
+            self.bridge.set_boo_frozen(self.state != 'run' or self._freeze_active())
+        if not self.bridge.remote_game and hasattr(self.bridge, 'set_pumpkin_cloaked'):
+            self.bridge.set_pumpkin_cloaked(self._cloak_active())
+
+    def _reset_webcam_observations(self):
+        # Older/mock bridges have no external camera cache. Never replay samples
+        # from before a round, phase or effective cloak boundary.
+        reset = getattr(self.bridge, 'reset_webcam_observations', None)
+        if reset is not None:
+            reset()
+
+    async def _sync_webcams(self, *, publish=True):
+        """Read camera snapshots on the asyncio loop; no pose/fan inference."""
+        blocked = self._cloak_active() and self.interactions['cloak_blocks_webcams']
+        context = (self.lv, self.round_id, self.state, blocked, self._webcam_invalid_level)
+        before = deepcopy(self.webcams)
+        if context != self._webcam_context:
+            self._webcam_context = context
+            self._reset_webcam_observations()
+            # Mock raw reports remain diagnostic only; they are never replayed
+            # into effective state, including on resume or cloak expiry.
+            for webcam in self.webcams.values():
+                webcam.update(detected=False, target=None)
+
+        active = self.state == 'run' and not blocked and not self._webcam_invalid_level
+        if self.bridge.remote_game:
+            read = getattr(self.bridge, 'webcam_observations', None)
+            observations = read() if read is not None else {}
+            for zone_id in observations.keys() - self.webcams.keys():
+                if zone_id not in self._unknown_webcam_zones:
+                    log.warning('웹캠 UI 매핑 %s: 현재 레벨 %s에 없는 존이므로 표시하지 않습니다', zone_id, self.lv)
+                    self._unknown_webcam_zones.add(zone_id)
+            for zone_id in self.webcams:
+                observed = observations.get(zone_id)
+                detected = active and observed is not None and observed.get('detected') is True
+                self.webcams[zone_id] = {
+                    'id': zone_id, 'detected': bool(detected),
+                    'target': deepcopy(observed.get('target')) if detected else None,
+                    'source': observed['source'] if observed is not None else 'unlinked',
+                }
+        elif not active:
+            for webcam in self.webcams.values():
+                webcam.update(detected=False, target=None)
+        await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
+        changed = before != self.webcams
+        if changed and publish:
+            await self.broadcast(self.interactions_msg())
+        return changed
+
+    async def refresh_webcams(self):
+        """Refresh expiry and authoritative gates before a WS initial snapshot."""
+        if self.bridge.remote_game and (gs := self.bridge.game_state()) is not None:
+            await self._sync(gs)
+        await self._sync_webcams()
+
+    async def mock_webcam(self, camera_id, detected, target=None, *, round_id=None):
+        """Explicit mock observations only; never infer detection from fan overlap."""
+        if self.bridge.remote_game:
+            raise ValueError('실물 웹캠 인식 경로에는 mock 입력을 사용할 수 없습니다')
+        if self.state != 'run':
+            raise ValueError('진행 중인 mock 회차가 필요합니다')
+        if round_id is not None and round_id != self.round_id:
+            raise ValueError('현재 회차와 다른 웹캠 이벤트입니다')
+        if camera_id not in self.webcams:
+            raise ValueError('현재 레벨에 없는 웹캠 ID입니다')
+        if detected and (not isinstance(target, dict) or any(
+                type(target.get(axis)) not in (int, float) or not math.isfinite(target[axis])
+                for axis in ('x', 'y'))):
+            raise ValueError('감지한 펌킨의 유효한 지도 좌표 x/y가 필요합니다')
+        await self._sync_webcams(publish=False)
+        before = deepcopy(self.webcams)
+        self._raw_webcams[camera_id] = {'detected': bool(detected), 'target': deepcopy(target)}
+        blocked = self._cloak_active() and self.interactions['cloak_blocks_webcams']
+        detected = bool(detected) and not blocked
+        self.webcams[camera_id] = {'id': camera_id, 'detected': bool(detected),
+                                   'target': {axis: target[axis] for axis in ('x', 'y')} if detected else None,
+                                   'source': 'mock'}
+        await self.set_hud(cc=int(any(value['detected'] for value in self.webcams.values())))
+        if before != self.webcams:
+            await self.broadcast(self.interactions_msg())
+
+    async def _check_interactions(self, position, elapsed_s):
+        if self.state != 'run' or self.bridge.remote_game:
+            return
+        before = self.interactions_msg()
+        was_frozen = self._freeze_active()
+        was_cloaked = self._cloak_active()
+        interaction_rules.advance(self.level['_common_level']['layout'], self.interactions,
+                                  elapsed_s, position, time_limit_s=self.duration)
+        now = time.time()
+        for zid in interaction_rules.completed_treat_ids(self.level['_common_level']['layout'], self.interactions):
+            if zid not in self.treated:
+                self.treated[zid] = now
+                await self.broadcast(json.dumps({'t': 'tz', 'id': zid, 'n': len(self.treated), 'ts': round(now, 4)}))
+        self._sync_mock_freeze()
+        await self._sync_cloak_change(was_cloaked)
+        if was_frozen != self._freeze_active():
+            await self.broadcast(self.state_msg())
+        if self.interactions_msg() != before:
+            await self.broadcast(self.interactions_msg())
+
+    async def _sync_cloak_change(self, was_cloaked):
+        if was_cloaked != self._cloak_active():
+            await self._sync_webcams(publish=False)
+            await self._sync_boo()
+
     async def use_item(self, kind: str = 'hourglass') -> bool:
         """먹어 둔 아이템(kind = hourglass | cloak)을 쓴다. 진행 중이 아니거나 가진 게 없거나 같은 효과가 이미 진행 중이면 조용히 무시한다.
 
@@ -231,6 +346,7 @@ class Game:
     async def _set_state(self, state: str, reason: str | None = None) -> None:
         """상태를 바꾸고 방송한다. 종료(clear·over)면 기록을 남기고 로봇을 멈춘다."""
         self.state, self.reason = state, reason
+        await self._sync_webcams(publish=False)
         self._sync_mock_freeze()
         self._start_wait = 0.0
         if state in ("clear", "over"):
@@ -321,7 +437,27 @@ class Game:
             if self.bridge.remote_game:
                 if (gs := self.bridge.game_state()) is not None:
                     await self._sync(gs)
+                # Expiry must run even without another ROS message, before the
+                # remote branch's continue. HUD cc uses these same effective bits.
+                await self._sync_webcams()
                 await self._sync_boo()
+                continue
+            await self._sync_webcams()
+            await self._sync_boo()
+            if self.state != "run":
+                continue
+            now = time.time()
+            pose = self.bridge.pumpkin_pose()
+            await self._check_interactions(pose, now - self.t0)
+            if self._timer_elapsed() >= self.duration:
+                await self._set_state("over", "timeout")
+                continue
+            if pose is None:
+                continue
+            x, y, _ = pose
+            await self._check_candies(x, y, now)
+            if self.exit_ready():
+                await self._check_gate(x, y, now)
             else:
                 await self._mock_tick()
 
@@ -330,14 +466,18 @@ class Game:
         """game_manager의 GameState를 기존 화면 메시지(st·cds·cd·gt·hud·hit)로 옮긴다. 바뀐 것만 보낸다."""
         now = time.time()
         reported_lv = gs.get('level', self.lv)
-        if reported_lv and reported_lv != self.lv:
+        level_changed = bool(reported_lv and reported_lv != self.lv)
+        if level_changed:
             if reported_lv not in self.level_configs:
                 log.error('알 수 없는 ROS 레벨 %s: 웹 설정을 변경하지 않습니다', reported_lv)
+                self._webcam_invalid_level = True
+                await self._sync_webcams()
                 return
             # ROS의 수락 결과가 도착했을 때만 정적 스냅샷을 바꾼다.
             # request_start 대기 중의 이전 회차 메시지는 이전 레벨로 유지된다.
             self._configure(self.level_configs[reported_lv])
-        if gs["round_id"] != self.round_id:
+        self._webcam_invalid_level = False
+        if gs["round_id"] != self.round_id or level_changed:
             # 새 회차 또는 초기화: 이전 회차의 사탕·하트·문 표시를 지운다
             self.round_id = gs["round_id"]
             self._reset_round()
@@ -355,12 +495,10 @@ class Game:
             self.interactions['held_items'] = list(gs.get('held_items', []))
             self.interactions['freeze_remaining_s'] = float(gs.get('freeze_remaining_s', 0))
             self.interactions['cloak_remaining_s'] = float(gs.get('cloak_remaining_s', 0))
-            self.interactions['cloak_blocks_webcams'] = bool(gs.get('cloak_blocks_webcams', False))
+        self.interactions['cloak_blocks_webcams'] = bool(gs.get('cloak_blocks_webcams', False))
         self._remote_timer_elapsed = gs['elapsed_s']
         self._remote_frozen = bool(gs.get('boo_frozen', False))
         self._remote_cloaked = bool(gs.get('pumpkin_cloaked', False))
-        if self.interactions_msg() != previous_interactions:
-            await self.broadcast(self.interactions_msg())
         for cid in gs["collected"]:
             if cid not in self.collected:
                 self.collected[cid] = now
@@ -396,11 +534,15 @@ class Game:
         if state != self.state:
             self.t0 = t0
             await self._set_state(state, REASON_TO_WEB.get(gs["reason"], gs["reason"]) or None)
+            previous_interactions = self.interactions_msg()  # _set_state already sent this snapshot.
         elif state == "run" and (t0_moved or previous_duration != self.duration or was_frozen != self._freeze_active()):
             self.t0 = t0
             await self.broadcast(self.state_msg())
         elif state == "paused" and pause_changed:
             await self.broadcast(self.state_msg())
+        await self._sync_webcams(publish=False)
+        if self.interactions_msg() != previous_interactions:
+            await self.broadcast(self.interactions_msg())
 
     # =========================================================================
     # MOCK 모드 전용 (MOCK=1)

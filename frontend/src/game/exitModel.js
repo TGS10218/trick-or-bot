@@ -3,11 +3,13 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { toWorld, yawToRotY } from './quarterProjection.js';
+import { createExitCelebration } from './exitCelebration.js';
 
 // Exact server center/radius; yaw rotates door artwork only, never the ring.
 // 문 폭은 탈출존 반경에서 정한다. 원이 통로에 맞으면 문도 벽에 걸치지 않는다.
 const POST = 0.045;                         // 기둥 굵기 (m)
-export function createExitModel(gate, theme) {
+export const EXIT_CLEAR_DEFAULTS = Object.freeze({ fadeDuration: 1.5, opacity: 0.2 });
+export function createExitModel(gate, theme, { clearSettings = {}, celebrationSettings = {} } = {}) {
   const group = new THREE.Group(), frame = new THREE.Group();
   frame.position.copy(toWorld(gate.x, gate.y));
   frame.rotation.y = yawToRotY(gate.yaw ?? 0);
@@ -40,9 +42,74 @@ export function createExitModel(gate, theme) {
   const texture = new THREE.CanvasTexture(canvas); texture.colorSpace = THREE.SRGBColorSpace;
   const label = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, color: 0xff5368, depthWrite: false }));
   label.position.copy(toWorld(gate.x, gate.y, 0.52)); label.scale.set(0.34, 0.128, 1); group.add(label);
+  // These materials belong exclusively to this exit. The EXIT lettering is
+  // part of the sprite texture, so its entire surface fades with the sign.
+  const fadeMaterials = [material, door.material, label.material];
+  const originals = fadeMaterials.map(value => ({ opacity: value.opacity,
+    transparent: value.transparent, depthWrite: value.depthWrite }));
+  const fadeObjects = [...frame.children.filter(value => value.isMesh), door, label];
+  const objectOriginals = fadeObjects.map(value => ({ renderOrder: value.renderOrder, castShadow: value.castShadow }));
+  const settings = { ...EXIT_CLEAR_DEFAULTS, ...clearSettings };
+  settings.fadeDuration = Number.isFinite(settings.fadeDuration) && settings.fadeDuration > 0
+    ? settings.fadeDuration : EXIT_CLEAR_DEFAULTS.fadeDuration;
+  settings.opacity = Number.isFinite(settings.opacity)
+    ? THREE.MathUtils.clamp(settings.opacity, 0, 1) : EXIT_CLEAR_DEFAULTS.opacity;
+  const celebration = createExitCelebration({ halfWidth: half + POST / 2, settings: celebrationSettings });
+  frame.add(celebration.group);
+  let clearInitialized = false, clearRound, clearStamp, fading = false, fadeTime = 0, fadeFrom = [];
+  function makeTransparent() {
+    for (const value of fadeMaterials) {
+      value.transparent = true; value.depthWrite = false; value.needsUpdate = true;
+    }
+    // Draw the faded art before transparent characters and the celebration;
+    // depth testing still respects opaque Pumpkin and the environment.
+    for (const object of fadeObjects) { object.renderOrder = -1; object.castShadow = false; }
+  }
+  function applyFade() {
+    const t = Math.min(1, fadeTime / settings.fadeDuration), eased = t * t * (3 - 2 * t);
+    fadeMaterials.forEach((value, index) => { value.opacity = THREE.MathUtils.lerp(fadeFrom[index], settings.opacity, eased); });
+    fading = t < 1;
+    group.userData.clearPhase = fading ? 'fading' : 'complete';
+  }
+  function restore() {
+    fading = false; fadeTime = 0; clearStamp = undefined; celebration.reset();
+    fadeMaterials.forEach((value, index) => { Object.assign(value, originals[index]); value.needsUpdate = true; });
+    fadeObjects.forEach((value, index) => Object.assign(value, objectOriginals[index]));
+    group.userData.clearPhase = 'idle';
+  }
+  restore();
   let doorOpen = 0, doorTarget = 0;
   return {
-    group,
+    group, frame, pivot, door, label, fadeMaterials, celebration, clearSettings: settings,
+    get visuallyActive() { return fading || celebration.active; },
+    get clearComplete() { return clearInitialized && clearStamp !== undefined && !fading && !celebration.active; },
+    get clearRound() { return clearRound; },
+    syncClear(presentation, now = performance.now()) {
+      if (!presentation) return;
+      const first = !clearInitialized, changed = clearRound !== presentation.round;
+      if (first || changed) { restore(); clearRound = presentation.round; }
+      clearInitialized = true;
+      if (!presentation.cleared) return;
+      const stamp = presentation.startedAt;
+      if (!first && !changed && clearStamp === stamp) return;
+      clearStamp = stamp;
+      makeTransparent();
+      fadeFrom = fadeMaterials.map(value => value.opacity);
+      if (first || stamp == null) {
+        // Mount/recovery of an ended round only restores its persistent art.
+        fadeTime = settings.fadeDuration; celebration.reset();
+      } else {
+        fadeTime = Math.max(0, (now - stamp) / 1000);
+        celebration.start(fadeTime);
+      }
+      applyFade();
+    },
+    updateVisuals(dt) {
+      const delta = Number.isFinite(dt) ? Math.max(0, dt) : 0;
+      if (fading) { fadeTime += delta; applyFade(); }
+      celebration.update(delta);
+    },
+    dispose() { restore(); celebration.dispose(); clearInitialized = false; },
     setEnabled(enabled) {
       const color = enabled ? 0x6fffad : 0xff5368;
       ringMaterial.color.setHex(color); fillMaterial.color.setHex(color); label.material.color.setHex(color);

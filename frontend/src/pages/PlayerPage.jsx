@@ -3,8 +3,8 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { GameEngine } from '../game/engine.js';
-import { SPRITE, candySprite } from '../game/sprites.js';
-import { HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
+import TopHud from '../game/TopHud.jsx';
+import { CctvAlert, CctvEdge, HudDefs, ScreenEffects, StatusBar, SuspicionGauge } from '../game/Hud.jsx';
 import {
   isMuted, playBgm, playDing, playHeartbeat, playSfx, playVoice, setBgmPaused, setMuted, stopBgm, stopGameSounds,
   unlockAudio,
@@ -29,6 +29,8 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const [, setTick] = useState(0);  // 타이머·화면 갱신용
   const [muted, setMutedState] = useState(isMuted());
   const [view, setView] = useState(loadView);  // 'quarter' | 'camera'
+  const [pumpkinClip, setPumpkinClip] = useState('IDLE');  // 3D 펌킨이 지금 하는 애니메이션 (초상 표정)
+  const [completedClearRound, setCompletedClearRound] = useState(null);
   const showingResult = snap?.game?.s === 'clear' || snap?.game?.s === 'over';
   const displayedView = showingResult ? 'quarter' : view;
   const viewRef = useRef(displayedView);
@@ -68,7 +70,6 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const game = s?.game ?? { s: 'ready' };
   const collected = new Set(s?.collected ?? []);
   const total = session?.candies.length ?? 3;
-  const allCollected = !!session && collected.size === total;
   const watching = !!s?.spectator;
   const exitEnabled = s?.gate?.op != null;
   // 먹고 아직 안 쓴 아이템 개수 (서버 상태). 종류가 없던 예전 메시지의 아이템은 모래시계다
@@ -81,6 +82,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const dist = s?.pose && s?.boo ? Math.hypot(s.pose[0] - s.boo[0], s.pose[1] - s.boo[1]) : Infinity;
   const heartbeat = game.s === 'run' && dist < beatR ? 1 - dist / beatR : 0;
   const chase = game.s === 'run' && hud.bs === 'chase';
+  const beatEffect = chase ? 0 : heartbeat;  // 추적 중에는 추적 효과만 보이게 두근두근 화면 효과는 끈다
   useHeartbeatSound(heartbeat);
   const shake = useHitShake(s?.hit);
 
@@ -88,7 +90,6 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   useGameSounds(s, remaining);
   useTreatZones(s);
   const treats = new Set(s?.treats ?? []);   // 이번 판에 완료한 트릿존 id (서버 판정)
-  const treatTotal = session?.treatZones?.length ?? 0;
   const timerText = remaining == null ? '--:--' : `${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, '0')}`;
 
   return (
@@ -99,38 +100,31 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo} booState={s?.booState} booRound={game.round}
           pumpkinAnimation={s?.pumpkinAnimation} pumpkinGame={game}
+          exitClear={s?.exitClear}
           collected={s?.collected} gate={s?.gate} artZonePreview={s?.interactions} frozen={game.s === 'paused' || displayedView === 'camera'}
+          onPumpkinClip={setPumpkinClip}
+          onExitClearComplete={setCompletedClearRound}
         />
       )}
       {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
       <canvas ref={videoRef} className="pr-video" style={{ display: displayedView === 'camera' ? 'block' : 'none' }} />
       {displayedView === 'camera' && !s?.hasVideo && <div className="pr-cam-wait">펌킨 카메라 연결 중…</div>}
-      <ScreenEffects heartbeat={heartbeat} chase={chase} hit={s?.hit} />
+      <ScreenEffects heartbeat={beatEffect} chase={chase} hit={s?.hit} />
+      <CctvEdge on={game.s === 'run' && !!hud.cc} />
 
-      {/* 상단 중앙: 남은 시간 + 사탕 */}
-      <div className="pr-top">
-        <div className={`pr-timer ${game.s === 'run' && remaining != null && remaining <= 30 ? 'warn' : ''}`}>{timerText}</div>
+      {/* 상단 HUD: 기존 서버 상태를 그대로 표시한다. */}
+      <TopHud
+        timerText={timerText} warn={game.s === 'run' && remaining != null && remaining <= 30}
+        candies={session?.candies ?? []} collected={collected}
+        treatZones={session?.treatZones ?? []} treats={treats} view={displayedView}
+        minimapHeight={session ? Math.round(260 * session.map.h / session.map.w) : 260}
+        onViewChange={(e) => { e.currentTarget.blur(); setView((v) => (v === 'camera' ? 'quarter' : 'camera')); }}
+      >
         {s?.interactions?.effects?.boo_frozen && <span className="pr-freeze">❄ 부우 · 타이머 정지 {Math.ceil(s.interactions.effects.freeze_remaining_s)}초</span>}
         {s?.interactions?.effects?.pumpkin_cloaked && <span className="pr-cloak" role="status">✧ 투명망토 {Math.ceil(s.interactions.effects.cloak_remaining_s)}초</span>}
-        <div className="pr-candies">
-          {(session?.candies ?? []).map((c) => <CandyIcon key={c.id} on={collected.has(c.id)} />)}
-          <span className="pr-candy-n">{collected.size}/{total}</span>
-        </div>
-        {treatTotal > 0 && (
-          <div className="pr-treats" title="다녀온 트릿존">
-            {session.treatZones.map((z) => <HouseIcon key={z.id} on={treats.has(z.id)} />)}
-            <span className="pr-candy-n">{treats.size}/{treatTotal}</span>
-          </div>
-        )}
-        <button
-          type="button" className="pr-view"
-          onClick={(e) => { e.currentTarget.blur(); setView((v) => (v === 'camera' ? 'quarter' : 'camera')); }}
-          title="V 키로도 바꿀 수 있어요"
-        >
-          {displayedView === 'camera' ? '🎥 카메라' : '🗺 쿼터뷰'} <kbd>V</kbd>
-        </button>
-      </div>
-      {game.s === 'run' && exitEnabled && <GateHint />}
+        {game.s === 'run' && exitEnabled && <GateHint />}
+        <CctvAlert on={game.s === 'run' && !!hud.cc} />
+      </TopHud>
 
       {/* 우측 상단: 미니맵 */}
       <canvas ref={miniRef} className="pr-minimap" />
@@ -138,7 +132,11 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       {/* 왼쪽 하단 상태 바, 중앙 하단 의심 게이지 */}
       {session && (
         <StatusBar
-          hud={hud} heartbeat={heartbeat} showCctv={(session.hud?.cctv ?? 0) > 0 || !!hud.cc}
+          hud={hud} heartbeat={beatEffect}
+          // 카메라 보기에서는 3D 펌킨이 멈춰 표정이 안 바뀌므로 평소 얼굴을 보여 준다
+          pumpkinClip={displayedView === 'camera' ? 'IDLE' : pumpkinClip}
+          // 이 레벨에 놓인 아이템 종류만 칸을 보여 준다 (종류가 없던 예전 메시지의 아이템은 모래시계)
+          itemKinds={(session.items ?? []).map((item) => item.kind ?? 'hourglass')}
           items={{
             // 관전 화면은 쓸 수 없으니 보유 표시를 하지 않는다
             hourglass: {
@@ -182,6 +180,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       <Overlay
         snap={s} engine={engine} total={total} collected={collected.size} watching={watching}
         onRestart={onRestart} onLeaderboard={onLeaderboard}
+        clearComplete={completedClearRound === game.round}
       />
     </div>
   );
@@ -413,27 +412,6 @@ function HudPreview({ session, pose, interactions }) {
   );
 }
 
-function CandyIcon({ on }) {
-  const ref = useRef(null);
-  useEffect(() => {
-    const g = ref.current.getContext('2d');
-    g.clearRect(0, 0, 68, 68);
-    g.drawImage(candySprite, 0, 0, SPRITE, SPRITE, 0, 0, 68, 68);  // 후광이 잘리지 않게 스프라이트 전체를 넣는다
-  }, []);
-  return <canvas ref={ref} width={68} height={68} className={on ? 'on' : ''} />;
-}
-
-// 트릿존(집) 아이콘: 다녀오면 불이 켜진 노란 집, 아직이면 회색
-function HouseIcon({ on }) {
-  return (
-    <svg viewBox="0 0 24 24" className={on ? 'on' : ''} aria-hidden="true">
-      <path d="M3 11.5 12 4l9 7.5" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M5.5 10v9.5h13V10" fill="currentColor" />
-      <rect x="10" y="13.5" width="4" height="6" rx="1" fill="#2a1a10" />
-    </svg>
-  );
-}
-
 // 사탕을 다 모으면 대기 없이 탈출존으로 이동한다.
 function GateHint() {
   const text = '🚪 탈출할 준비가 됐다! 탈출존으로 이동하자';
@@ -515,12 +493,30 @@ function Toast({ toast }) {
   return shown ? <div key={shown.n} className="pr-toast">{shown.text}</div> : null;
 }
 
-function Overlay({ snap, engine, total, collected, watching, onRestart, onLeaderboard }) {
+function Overlay({ snap, engine, total, collected, watching, onRestart, onLeaderboard, clearComplete }) {
   const [nickname, setNickname] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [savedRecord, setSavedRecord] = useState(null);
   const game = snap?.game ?? { s: 'ready' };
   const session = snap?.session;
+  const resultContextRef = useRef(null), resultAliveRef = useRef(true);
+  resultContextRef.current = { engine, round: game.round, state: game.s };
+  useEffect(() => {
+    resultAliveRef.current = true;
+    return () => { resultAliveRef.current = false; };
+  }, []);
+  useEffect(() => {
+    setSavedRecord(null); setSaving(false); setSaveError(null);
+  }, [engine, game.round]);
+  useEffect(() => {
+    if (!savedRecord || savedRecord.engine !== engine || savedRecord.round !== game.round || game.s !== 'clear') return;
+    if (!clearComplete && snap?.exitClear?.startedAt != null) return;
+    // The record was already saved. Only navigation waits for the final visual
+    // frame; recovered results have no transient celebration to wait for.
+    setSavedRecord(null);
+    onLeaderboard({ lv: savedRecord.lv, id: savedRecord.id });
+  }, [savedRecord, engine, game.round, game.s, clearComplete, snap?.exitClear?.startedAt, onLeaderboard]);
     // 연결되면 3 → 2 → 1 → 시작
   const [count, setCount] = useState(null);
   // 펌킨·부우가 모두 시작 준비(start_ready)를 마쳤다고 서버가 알려 줘야(notReady === null) 카운트다운을 시작한다
@@ -640,6 +636,9 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
       e.preventDefault();
       const name = nickname.trim();
       if (!name) return;
+      const submission = { engine, round: game.round };
+      const current = () => resultAliveRef.current && resultContextRef.current?.engine === submission.engine
+        && resultContextRef.current.round === submission.round && resultContextRef.current.state === 'clear';
       setSaving(true); setSaveError(null);
       try {
         const r = await fetch('/api/records', {
@@ -647,8 +646,9 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
         });
         const body = await r.json();
         if (!r.ok) throw new Error(body.detail ?? `저장 실패 (${r.status})`);
-        onLeaderboard({ lv: body.lv, id: body.id });
+        if (current()) setSavedRecord({ ...submission, lv: body.lv, id: body.id });
       } catch (err) {
+        if (!current()) return;
         setSaveError(err.message);
         setSaving(false);
       }
@@ -667,6 +667,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
             <button type="submit" className="pr-button" disabled={saving || !nickname.trim()}>기록 저장</button>
           </form>
           {saveError && <p className="pr-error">{saveError}</p>}
+          {savedRecord && <p className="pr-small">기록 저장 완료 · 축하 연출을 마무리하고 있어요</p>}
         </div>
       </div>
     );

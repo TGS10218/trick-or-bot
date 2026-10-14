@@ -93,6 +93,18 @@ class Bridge(ABC):
         """부우 카메라에서 펌킨을 감지한 상자 [cx, cy, w, h] (원본 영상 기준 0~1). 감지 없으면 None."""
         return None
 
+    def webcam_observations(self) -> dict:
+        """Fixed-camera UI snapshot keyed by explicitly mapped art zone ID.
+
+        Values are {id, source, detected, target}; expired inputs are false/null.
+        No position inference or Boo target tracking is performed. Mock input
+        stays in its existing game path, so the default bridge returns no input.
+        """
+        return {}
+
+    def reset_webcam_observations(self) -> None:
+        """Require new captures after a round/level/phase/cloak boundary."""
+
     def boo_state(self, active: bool) -> dict | None:
         """부우 상태와 의심 게이지: {"bs": patrol|suspect|chase|search, "sg": 0~1, "round": 회차 ID 또는 None}.
 
