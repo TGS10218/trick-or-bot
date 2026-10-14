@@ -102,6 +102,7 @@ const VOICE_VERSIONS = {
   boo_no_candy: ['+5'], boo_hmm: ['+5'], boo_gate: ['+5'], boo_ending: ['+3'],
   pumpkin_phew: ['+2', '+4'], pumpkin_tot: ['+2', '+4'],
   boo_chase: ['+5 메아리'],  // 추적 시작 "먹지말라고" (돌진 대사에서 옮김, 빠라바라바라밤 없이)
+  boo_dash: ['유령', '유령', '유령', '유령', '유령'],  // 돌진: 빠라바라바라밤 + 대사 (님거기서셈 · 유령달려어 · 녹음 1 · 2 · 4)
 };
 
 const buffers = {};     // 파일 경로 → 디코딩한 소리 (한 번만 불러온다)

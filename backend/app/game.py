@@ -104,7 +104,7 @@ class Game:
         self.paused_at: float | None = None    # mock 일시정지 시각. 재개하면 그만큼 t0을 미룬다
         self.opened_at: float | None = None    # 문이 열린 시각
         # HUD: 하트·부우 상태·의심 게이지·CCTV 감지. 부우 상태·게이지는 run()이 bridge.boo_state()로 채운다
-        self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0}
+        self.hud = {"hp": self.max_hearts, "bs": "patrol", "sg": 0.0, "cc": 0, "dash": False}
 
     @property
     def in_progress(self) -> bool:
@@ -323,7 +323,8 @@ class Game:
         return await self._mock_use_item(layout, kind)
 
     async def set_hud(self, **changes) -> None:
-        """바뀐 값이 있을 때만 보낸다. bs = patrol|suspect|chase|search|return, sg = 의심 0~1, cc = CCTV 감지 0/1"""
+        """바뀐 값이 있을 때만 보낸다. bs = patrol|suspect|chase|search|return, sg = 의심 0~1, cc = CCTV 감지 0/1,
+        dash = 부우가 돌진 중 (Lv5, 수색 상태로 온다)"""
         if "sg" in changes:
             changes["sg"] = round(min(1.0, max(0.0, float(changes["sg"]))), 2)
         changed = {k: v for k, v in changes.items() if k in self.hud and self.hud[k] != v}
@@ -338,9 +339,9 @@ class Game:
         if time.monotonic() < self._boo_hud_hold and not self._cloak_active():
             return
         if not running or st is None or (self.bridge.remote_game and st["round"] != self.round_id):
-            await self.set_hud(bs="patrol", sg=0.0)
+            await self.set_hud(bs="patrol", sg=0.0, dash=False)
         else:
-            await self.set_hud(bs=st["bs"], sg=st["sg"])
+            await self.set_hud(bs=st["bs"], sg=st["sg"], dash=st.get("dash", False))  # mock에는 돌진이 없다
 
     # ---- 상태 변경 ----
     async def _set_state(self, state: str, reason: str | None = None) -> None:

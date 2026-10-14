@@ -276,6 +276,7 @@ function useGameSounds(s, remaining) {
   const game = s?.game?.s ?? 'ready';
   const reason = s?.game?.r;
   const bs = s?.hud?.bs ?? 'patrol';
+  const dash = s?.hud?.dash === true;  // 부우 돌진 중 (Lv5, 서버가 알려 준다. 부우 상태는 수색으로 온다)
   const candies = s?.collected?.length ?? 0;
   const gateOpen = s?.gate?.op != null;
   const cctv = s?.hud?.cc ?? 0;
@@ -302,7 +303,7 @@ function useGameSounds(s, remaining) {
   // 의존성 배열 없음: 화면이 갱신될 때마다 이전 값(prev)과 비교해서, 바뀐 순간에만 소리를 낸다
   useEffect(() => {
     const p = prev.current;
-    prev.current = { game, bs, candies, gateOpen, cctv, wall, remaining, frozen, cloaked, held };
+    prev.current = { game, bs, dash, candies, gateOpen, cctv, wall, remaining, frozen, cloaked, held };
     if (p.game == null) {
       // 화면에 처음 들어왔을 때는 이미 지난 일에 소리를 내지 않는다. 진행 중인 판이면 배경음만 맞춘다
       if (game === 'run') {
@@ -361,13 +362,15 @@ function useGameSounds(s, remaining) {
           later(300, () => playVoice(Math.random() < 0.5 ? 'boo_angry' : 'boo_chase'));
           playBgm(chaseBgm(lv));  // 의심 게이지가 차서 쫓아오는 동안
         }
-        if (bs === 'search') playVoice('boo_hmm');
+        if (bs === 'search' && !dash) playVoice('boo_hmm');  // 돌진으로 시작한 수색은 아래 돌진 소리만
         // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
         if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
           playVoice('pumpkin_phew');
           playBgm('patrol_sneaky', patrolSpeed(lv));
         }
       }
+      // 돌진이 시작된 순간: "빠라바라바라밤" + 대사 (녹음 5개 중 하나)
+      if (dash && !p.dash) playVoice('boo_dash');
       // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)
       if (cctv && !p.cctv) playSfx('cctv_alert');
       // 벽에 막힌 순간 "꽁! 뵤옹" (계속 밀고 있는 동안은 다시 울리지 않음)

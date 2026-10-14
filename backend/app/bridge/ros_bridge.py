@@ -409,7 +409,9 @@ class RosBridge(Bridge):
                 and BEHAVIOR_TO_WEB.get(msg.behavior) in ('chase', 'suspect')):
             return
         state = {"bs": BEHAVIOR_TO_WEB.get(msg.behavior, "patrol"),
-                 "sg": round(min(1.0, max(0.0, float(msg.suspicion))), 3), "round": msg.round_id}
+                 "sg": round(min(1.0, max(0.0, float(msg.suspicion))), 3), "round": msg.round_id,
+                 # 돌진(Lv5): 부우 제어 노드는 수색(SEARCH) 상태로 두고 reason을 "돌진: ..."으로 보낸다
+                 "dash": msg.behavior == BooState.SEARCH and msg.reason.startswith('돌진')}
         self._boo_state = (state, time.monotonic())
 
     def _on_boo_detection(self, msg: TargetObservation) -> None:

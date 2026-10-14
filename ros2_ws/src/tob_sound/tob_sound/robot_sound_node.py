@@ -18,7 +18,7 @@ from nav2_msgs.msg import CollisionMonitorState
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
-from tob_interfaces.msg import BooState, GameEvent, GameState
+from tob_interfaces.msg import BooState, GameEvent, GameState, TargetObservation
 
 
 # 높이가 미끄러지듯 바뀌는 소리: start Hz → end Hz 를 짧은 음 여러 개로 나눠 이어 붙인다
@@ -61,6 +61,10 @@ BOO_HUH = [(1000, 0.12), (REST, 0.06)] + glide(1100, 1500, 0.18, 5)             
 BOO_CHASE = [(1200, 0.04), (1500, 0.04), (1300, 0.04), (1600, 0.04),               # 추적 "삐리리리링↗" 호루라기처럼 떨면서 올라감
              (1400, 0.04), (1700, 0.04), (1500, 0.04), (1800, 0.10)]               # (의심 "부 우↗?"와 확실히 다르게)
 BOO_HMM = glide(900, 760, 0.30, 5) + glide(760, 1120, 0.35, 6)                    # 수색 "흐음~?"
+# 돌진(Lv5, 30초마다): 예고 "빠라바라바라밤!" (도레미레도레미, 로봇에서 잘 들리게 한 옥타브 위) → 0.4초 쉬고 "부우우우~!!"
+BOO_DASH = ([(1047, 0.09), (REST, 0.025), (1175, 0.09), (REST, 0.025), (1319, 0.09), (REST, 0.025), (1175, 0.09), (REST, 0.025),
+             (1047, 0.09), (REST, 0.025), (1175, 0.09), (REST, 0.025), (1319, 0.45), (REST, 0.40)]
+            + glide(900, 1300, 0.25, 5) + [(1300, 0.04), (1240, 0.04)] * 6 + glide(1300, 1000, 0.30, 5))
 CANDY_GET = [(1047, 0.06), (1319, 0.06), (1568, 0.06), (2093, 0.06), (2637, 0.18)]  # 사탕 획득
 WALL_BUMP = [(700, 0.08), (REST, 0.03)] + glide(900, 1500, 0.10, 4) + glide(1500, 1000, 0.20, 5)  # 벽 "꽁! 뵤옹"
 ITEM_GET = [(1568, 0.06), (2093, 0.06), (1568, 0.06), (2093, 0.15)]               # 아이템 획득
@@ -76,6 +80,7 @@ TREAT_CALL = {1: [(2093, 0.17), (REST, 0.05), (2093, 0.17), (REST, 0.05), (2349,
 CLOAK_ON = [(2637, 0.05), (3136, 0.05)] * 3 + glide(3136, 1800, 0.35)               # 투명망토 "샤라락~ 스윽" (사라짐)
 CLOAK_OFF = glide(1800, 2600, 0.10) + [(REST, 0.03), (2637, 0.10)]                # 투명망토 끝 "뿅!" (다시 보임)
 PUMPKIN_PHEW = glide(900, 500, 0.50)                                               # 따돌림 "휴우~"
+CCTV_ALERT = [(2800, 0.15), (REST, 0.08), (1600, 0.05), (REST, 0.04), (1800, 0.05), (REST, 0.04), (2000, 0.06)]  # CCTV 들킴 "삑! 킥킥"
 
 # 두 로봇이 같이 내는 소리: (부우 음표, 펌킨 음표). 앞의 REST = 상대 차례 기다리기
 DUO_START = ([(784, 0.12), (988, 0.12), (1047, 0.45)],                            # 시작 "띠띠띵~" (한 옥타브 차이)
@@ -105,7 +110,12 @@ DUO_GAME_OVER = (
     [(2349, 0.28), (REST, 0.04), (2217, 0.28), (REST, 0.04), (2093, 0.28), (REST, 0.04)] + [(1976, 0.08), (1900, 0.08)] * 5,
 )
 
+# 레벨마다 쓰는 웹캠 (부우 제어 control.yaml의 levelN.webcam_sources와 같아야 한다. 저기를 바꾸면 여기도 바꾼다)
+#   Lv1은 웹캠을 쓰지 않는다
+CCTV_SOURCES = {2: ['webcam2'], 3: ['webcam1', 'webcam2'], 4: ['webcam1', 'webcam2'], 5: ['webcam1', 'webcam2']}
+CCTV_COOLDOWN_S = 3.0  # 인식이 깜빡이면 들킴·안 들킴을 오가서, 들킴 소리는 3초에 한 번만
 HUH_COOLDOWN_S = 3.0  # 인식이 깜빡이면 순찰·의심을 오가서, 웹과 같이 의심 소리는 3초에 한 번만
+DASH_REASON = '돌진'             # 부우 제어 노드는 돌진할 때 BooState를 수색(SEARCH)으로 두고 reason을 "돌진: ..."으로 보낸다
 TIMEOUT_REASON = '제한시간 초과'  # game_manager가 시간 초과로 끝날 때 보내는 이유 글 (잡혀서 끝나면 '하트 소진')
 
 
@@ -187,6 +197,7 @@ class RobotSoundNode(Node):
         self.create_subscription(PoseStamped, '/tob/pumpkin/pose', self.on_pumpkin_pose, qos)
         self.create_subscription(CollisionMonitorState, '/robot2/collision_monitor_state',
                                  self.on_collision, 10)
+        self.create_subscription(TargetObservation, '/tob/target/webcam_observation', self.on_webcam, qos)
 
         # 바뀐 순간을 알려고 이전 값을 기억한다
         self.phase = None
@@ -195,7 +206,12 @@ class RobotSoundNode(Node):
         self.item_count = 0
         self.treat_stage = {}   # 트릿존 id → 지금까지 찬 단계 (0~3)
         self.cloaked = False
+        self.level = 0
+        self.webcam_blocked = False   # 투명망토가 웹캠도 막는 중
+        self.webcam_seen = {}         # 웹캠 이름 → 지금 펌킨을 보고 있는가
+        self.last_cctv = 0.0
         self.behavior = None
+        self.dashing = False
         self.wall = False
         self.last_huh = 0.0
 
@@ -253,6 +269,10 @@ class RobotSoundNode(Node):
         self.boo_frozen = msg.boo_frozen
         self.item_count = len(msg.collected_item_ids)
         self.cloaked = msg.pumpkin_cloaked
+        self.webcam_blocked = msg.pumpkin_cloaked and msg.cloak_blocks_webcams
+        if msg.level != self.level or msg.phase != GameState.RUNNING:
+            self.webcam_seen = {}     # 레벨이 바뀌거나 진행 중이 아니면 처음부터 다시 본다
+        self.level = msg.level
 
     # 트릿존에 머문 시간으로 단계를 센다 (game_manager의 treat_stage와 같은 계산: 1/3 · 2/3 · 다 참)
     #   단계가 새로 찬 순간에만 외친다. 다 차면(3단계) 외침 바로 뒤에 완료 팡파레를 이어서 낸다
@@ -291,7 +311,16 @@ class RobotSoundNode(Node):
         before = self.behavior  # 바뀌기 전 부우 상태
         after = msg.behavior    # 바뀐 뒤 부우 상태
         self.behavior = after
-        if self.phase != GameState.RUNNING or after == before:
+        # 돌진은 수색 중에도 시작할 수 있어서(수색 → 수색) 상태가 아니라 reason으로 시작한 순간을 찾는다
+        dashing = after == BooState.SEARCH and msg.reason.startswith(DASH_REASON)
+        dash_started = dashing and not self.dashing
+        self.dashing = dashing
+        if self.phase != GameState.RUNNING:
+            return
+        if dash_started:
+            self.play_boo(BOO_DASH)
+            return
+        if after == before:
             return
 
         if after == BooState.SUSPECT and before == BooState.PATROL:
@@ -305,6 +334,19 @@ class RobotSoundNode(Node):
             self.play_boo(BOO_HMM)
         elif after == BooState.PATROL and before in (BooState.CHASE, BooState.SEARCH):
             self.play_pumpkin(PUMPKIN_PHEW)
+
+    # CCTV(웹캠)에 들킨 순간: 이 레벨에서 쓰는 웹캠 중 하나라도 펌킨을 보기 시작하면 펌킨이 "삑! 킥킥"
+    #   투명망토가 웹캠을 막는 동안은 들키지 않는다 (웹 화면의 CCTV 표시와 같은 기준)
+    def on_webcam(self, msg):
+        if self.phase != GameState.RUNNING or msg.source not in CCTV_SOURCES.get(self.level, []):
+            return
+        caught_before = any(self.webcam_seen.values())
+        self.webcam_seen[msg.source] = msg.detected and not self.webcam_blocked
+        caught_now = any(self.webcam_seen.values())
+        now = time.monotonic()
+        if caught_now and not caught_before and now - self.last_cctv > CCTV_COOLDOWN_S:
+            self.play_pumpkin(CCTV_ALERT)
+            self.last_cctv = now
 
     def on_boo_pose(self, msg):
         self.boo_xy = (msg.pose.position.x, msg.pose.position.y)
