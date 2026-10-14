@@ -6,6 +6,7 @@ from ..protocol import Pose7
 
 class VideoSink(Protocol):
     def want_frame(self) -> bool: ...
+    def has_viewers(self) -> bool: ...
     def push(self, stamp: float, pose: Pose7 | None, jpeg: bytes) -> None: ...
 
 
@@ -40,6 +41,18 @@ class Bridge(ABC):
         """게임 관리자에게 회차 초기화를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
         return True, ""
 
+    async def request_pause(self, round_id: str) -> tuple[bool, str]:
+        """게임 관리자에게 일시정지를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
+        return True, ""
+
+    async def request_resume(self, round_id: str) -> tuple[bool, str]:
+        """게임 관리자에게 재개를 요청한다. (수락 여부, 거절 사유). mock은 항상 수락."""
+        return True, ""
+
+    async def request_use_item(self, round_id: str, kind: str = "hourglass") -> tuple[bool, str]:
+        """게임 관리자에게 보유 아이템(kind = hourglass | cloak) 사용을 요청한다. (수락 여부, 거절 사유). mock은 서버가 직접 판정한다."""
+        return False, "mock에서는 게임 서버가 직접 처리합니다"
+
     def game_state(self) -> dict | None:
         """game_manager의 마지막 GameState (remote_game일 때만). 아직 못 받았으면 None."""
         return None
@@ -50,12 +63,22 @@ class Bridge(ABC):
     def configure_level(self, level: dict) -> None:
         """mock의 다음 회차 표시·지도 스냅샷 갱신. 실물에는 위치 명령을 보내지 않는다."""
 
+    def set_boo_frozen(self, frozen: bool) -> None:
+        """Mock movement freeze. Real Boo uses authoritative GameState directly."""
+
+    def set_pumpkin_cloaked(self, cloaked: bool) -> None:
+        """Mock usable-observation gate; real control reads GameState."""
+
     def pumpkin_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 펌킨 위치 (x, y, yaw). 아직 모르면 None."""
         return None
 
     def boo_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 부우 위치 (x, y, yaw). 아직 모르면 None."""
+        return None
+
+    def boo_detection(self) -> list[float] | None:
+        """부우 카메라에서 펌킨을 감지한 상자 [cx, cy, w, h] (원본 영상 기준 0~1). 감지 없으면 None."""
         return None
 
     def boo_state(self, active: bool) -> dict | None:
@@ -93,7 +116,8 @@ class Bridge(ABC):
 
     @abstractmethod
     def robot_status(self, robot: str) -> dict:
-        """{docked: bool|None, battery: 0~1|None, dock_busy: "dock"|"undock"|None}. 모르는 값은 None."""
+        """{docked: bool|None, battery: 0~1|None, dock_busy: "dock"|"undock"|None, start_ready: bool|None}.
+        모르는 값은 None. start_ready는 <ns>/start_ready (초기 위치·언도킹 완료) 값이다."""
 
     @abstractmethod
     async def dock(self, robot: str, undock: bool = False) -> str | None:

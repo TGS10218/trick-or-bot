@@ -26,6 +26,8 @@ pumpkin:
   undock_action: /robot2/undock              # [확인 필요]
   dock_status_topic: /robot2/dock_status     # [확인 필요] irobot_create_msgs/DockStatus
   battery_topic: /robot2/battery_state       # [확인 필요]
+  # 시작 준비: return_home_node가 초기 위치·언도킹을 끝내면 참 (std_msgs/Bool, TRANSIENT_LOCAL). 둘 다 참이어야 게임 시작
+  start_ready_topic: /robot2/start_ready
   # 플레이어 화면 벽 안내: nav2_msgs/CollisionMonitorState (ros2_ws tob_safety/config/collision_monitor.yaml). 비우면 끔
   collision_state_topic: /robot2/collision_monitor_state   # [확인 필요]
 
@@ -37,6 +39,8 @@ boo:
   mock_speed: 0.2
   # 화면 의심 게이지·부우 상태: boo_controller가 탐지 결과로 계산해 10 Hz로 보낸다 (tob_interfaces/BooState)
   state_topic: /tob/boo/state
+  # 플레이어 화면 "부우의 눈" 감지 상자: boo_detector_node 출력 (tob_interfaces/TargetObservation, bbox 0~1)
+  detection_topic: /tob/perception/pumpkin_detection   # [확인 필요] perception.yaml detection_topic과 같게
   # mock 부우의 손전등(화면 QuarterView FLASH_ANGLE과 맞춘다): 이 부채꼴 안에 펌킨이 있고 벽에 가리지 않으면 "보인다"
   mock_light_half_angle_deg: 30      # 손전등 중심각 60°의 절반
   mock_light_range_m: 3.0            # 손전등이 펌킨을 알아보는 거리 (화면 빛은 멀수록 흐려진다) [체감 보고 조정]
@@ -54,6 +58,7 @@ boo:
   undock_action: /robot1/undock              # [확인 필요]
   dock_status_topic: /robot1/dock_status     # [확인 필요]
   battery_topic: /robot1/battery_state       # [확인 필요]
+  start_ready_topic: /robot1/start_ready     # 펌킨 블록 설명과 같다
 
 # camera_info가 오기 전까지만 쓰는 값
 camera_placeholder:

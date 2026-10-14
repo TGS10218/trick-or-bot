@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from .accounts import Admins
 from .admin import AdminControl
 from .admin import router as admin_router
 from .bridge import create_bridge
@@ -42,7 +43,9 @@ async def lifespan(app: FastAPI):
     app.state.bridge, app.state.teleop, app.state.video, app.state.game = bridge, teleop, video, game
     app.state.video_boo, app.state.admin = video_boo, admin
     app.state.records = Records()
+    app.state.admins = Admins()
     yield
+    app.state.admins.close()
     app.state.records.close()
     game_task.cancel()
     admin.shutdown()
@@ -73,6 +76,14 @@ def get_session(lv: int = 1):
     # 파일을 다시 읽지 않는다. 진행 중 게임과 웹이 같은 시작 스냅샷을 사용한다.
     cfg = app.state.game.level if lv == app.state.game.lv else app.state.level_configs[lv]
     return public_session(cfg, cam=app.state.bridge.camera_info(), mock=MOCK)
+
+
+@app.get("/api/game")
+def game_status():
+    """첫 화면이 바로 관전으로 들어갈지 정한다. watch = 다른 화면이 플레이 중인 판이 있음."""
+    game = app.state.game
+    return {"state": game.state, "lv": game.lv,
+            "watch": app.state.teleop.owner is not None and game.in_progress}
 
 
 @app.post("/api/game/start")
@@ -135,6 +146,26 @@ async def debug_hud(body: HudPreview):
 @app.get("/api/leaderboard")
 def leaderboard(lv: int = 1, limit: int = 10):
     return {"lv": lv, "records": app.state.records.top(lv, max(1, min(limit, 100)))}
+
+
+class WebcamPreview(BaseModel):
+    round: str
+    id: str
+    detected: bool
+    target: dict[str, float] | None = None
+
+
+@app.post('/api/debug/webcam')
+async def debug_webcam(body: WebcamPreview):
+    """ID-keyed mock inputs; a target is the observed pumpkin, never the camera."""
+    if not MOCK:
+        raise HTTPException(403, 'mock 모드에서만 쓸 수 있습니다')
+    game = app.state.game
+    try:
+        await game.mock_webcam(body.id, body.detected, body.target, round_id=body.round)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return {'round': game.round_id, 'webcams': list(game.webcams.values()), 'tracking': 'unlinked'}
 
 
 # API 라우트 뒤에 마운트해야 /api가 가려지지 않는다

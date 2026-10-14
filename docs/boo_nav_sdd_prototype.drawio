@@ -1,0 +1,1143 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="pc1" name="2. PC1 Boo 흐름">
+    <mxGraphModel dx="4809" dy="2664" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="3600" pageHeight="5400" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="pc1c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=18;" value="&lt;b&gt;PC1 · Boo (/robot1)&lt;/b&gt; — boo_controller_node, return_home_node 와 연결된 외부 서버(Nav2, 위치추정, Create 3)&lt;br&gt;구역: N1 입출력 · N2 상태기계 · N3 목표 전송과 잡힘 · N4 제자리 동작 · N5 초기 위치와 라운드 · N6 복귀와 도킹" vertex="1">
+          <mxGeometry height="56" width="2400" x="20" y="10" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" value="N1 · boo_controller_node 입출력 — 수신 토픽 → 한 주기(0.1 s) 처리 순서 → 출력 (PC1, /robot1)" vertex="1">
+          <mxGeometry height="34" width="1620" x="20" y="98" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c3" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;game_manager&lt;/b&gt; (PC4, 다른 팀)&lt;br&gt;게임 상태 · 이벤트 발행&lt;br&gt;(상태는 0.1 s 주기)" vertex="1">
+          <mxGeometry height="142" width="230" x="20" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c4" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;탐지 노드&lt;/b&gt; (PC3, 다른 팀)&lt;br&gt;Boo 카메라로 펌킨을 찾아&lt;br&gt;지도 좌표로 바꿔 발행" vertex="1">
+          <mxGeometry height="70" width="230" x="20" y="360" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c5" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;dashed=1;" value="&lt;b&gt;안전 감독&lt;/b&gt; (PC1) — 구현 전&lt;br&gt;시험은 test_safety.launch.py가&lt;br&gt;대신 발행" vertex="1">
+          <mxGeometry height="70" width="230" x="20" y="440" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c6" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;amcl&lt;/b&gt; (PC1 위치추정)&lt;br&gt;지도·LiDAR로 Boo 위치 계산" vertex="1">
+          <mxGeometry height="62" width="230" x="20" y="530" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c7" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="boo_controller_node (PC1 · /robot1 · 제어 타이머 _tick 0.1 s)" vertex="1">
+          <mxGeometry height="1090" width="660" x="560" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c8" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_on_game(GameState): phase · round_id · 받은 시각 저장&lt;br&gt;round_id가 새 값으로 3번 연속 오면 라운드 초기화 (N5)" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c9" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_on_event(GameEvent): event_type == HIT이면 피격 처리&lt;br&gt;(잡힘 확인 로그 N3, 몸 흔들기 N4)" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="270" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c10" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_on_obs(TargetObservation): 메시지와 받은 시각 저장" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="350" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c11" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_on_safety(SafetyState): 메시지와 받은 시각 저장" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="430" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c12" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_on_amcl(PoseWithCovarianceStamped): 위치 저장,&lt;br&gt;초기 위치와 비교해 확인 (N5)" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="510" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c13" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;① 실행 허가&lt;/b&gt; enabled = _game_running() and _motion_allowed() and _pose_ready()&lt;br&gt;게임 phase = RUNNING · 안전 motion_allowed = true · 초기 위치 확인(N5)&lt;br&gt;false이면 Nav2 목표 취소, 제자리 동작 중단, FSM을 IDLE로" vertex="1">
+          <mxGeometry height="84" width="620" x="580" y="630" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c14" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;② 유효 관측 고르기&lt;/b&gt; seen = _seen_point()&lt;br&gt;조건: detected, map_valid, source = boo_camera, frame = map, 0.5 s 이내, 라운드 시작 이후&lt;br&gt;결과: 지도 좌표 (x, y)[m] 또는 None (거리는 조건이 아님)" vertex="1">
+          <mxGeometry height="84" width="620" x="580" y="750" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c15" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;③ 행동 결정&lt;/b&gt; cmd = BooFsm.step(dt, seen)  → N2&lt;br&gt;cmd = Command(kind: NONE/GOTO/STOP/LOOK, target: (x, y), reason: 문자열)" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="870" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c16" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;④ 명령 실행&lt;/b&gt; GOTO → _maybe_send (N3) · STOP → _cancel_goal · LOOK → _start_look (N4)&lt;br&gt;이어서 매 주기: _gesture_tick (N4), _check_standoff, _capture_tick (N3)" vertex="1">
+          <mxGeometry height="70" width="620" x="580" y="970" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c17" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;⑤ 상태 발행&lt;/b&gt; _publish_state(visible)&lt;br&gt;BooState(behavior, target_visible, suspicion 0~1, goal_active, last_seen_target, reason, round_id)" vertex="1">
+          <mxGeometry height="62" width="620" x="580" y="1080" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c18" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;초기 위치 알리기&lt;/b&gt; _pose_tick() — 시작할 때 AMCL이 확인할 때까지 1 s마다 (N5)" vertex="1">
+          <mxGeometry height="48" width="620" x="580" y="1170" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c19" edge="1" parent="1" source="n1c12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n1c13" value="저장된 최신 메시지(멤버 변수)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c20" edge="1" parent="1" source="n1c13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n1c14" value="enabled (bool, 멤버 변수)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c21" edge="1" parent="1" source="n1c14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n1c15" value="seen: (x,y)|None, dt: 초 (함수 인자)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c22" edge="1" parent="1" source="n1c15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n1c16" value="반환값 cmd (Command)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c23" edge="1" parent="1" source="n1c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n1c17" value="FSM 멤버 behavior · suspicion">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c24" edge="1" parent="1" source="n1c3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.2;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c8" value="&lt;b&gt;토픽&lt;/b&gt; /tob/game/state&lt;br&gt;GameState(phase, round_id, reason)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c25" edge="1" parent="1" source="n1c3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.85;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c9" value="&lt;b&gt;토픽&lt;/b&gt; /tob/game/event&lt;br&gt;GameEvent(event_type=HIT, hp, reason)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c26" edge="1" parent="1" source="n1c4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c10" value="&lt;b&gt;토픽&lt;/b&gt; /tob/target/observation  TargetObservation&lt;br&gt;(detected, map_valid, source, target_position(map), distance_m)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c27" edge="1" parent="1" source="n1c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c11" value="&lt;b&gt;토픽&lt;/b&gt; /tob/boo/safety  SafetyState&lt;br&gt;(motion_allowed, valid_for_s)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c28" edge="1" parent="1" source="n1c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c12" value="&lt;b&gt;토픽&lt;/b&gt; /robot1/amcl_pose&lt;br&gt;PoseWithCovarianceStamped(map)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c29" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;bt_navigator&lt;/b&gt; (Nav2)&lt;br&gt;/robot1/navigate_to_pose 액션 서버&lt;br&gt;경로 계획·주행 (팀 Nav2 이동 흐름 탭)" vertex="1">
+          <mxGeometry height="84" width="220" x="1420" y="890" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c30" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;behavior_server&lt;/b&gt; (Nav2)&lt;br&gt;/robot1/spin 액션 서버&lt;br&gt;제자리 회전 (N4)" vertex="1">
+          <mxGeometry height="76" width="220" x="1420" y="995" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c31" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;game_manager · 웹 (PC4)&lt;/b&gt;&lt;br&gt;Boo 상태 · 의심 게이지 표시" vertex="1">
+          <mxGeometry height="52" width="220" x="1420" y="1090" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c32" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;amcl&lt;/b&gt; (PC1 위치추정)&lt;br&gt;초기 위치로 받아 위치 갱신" vertex="1">
+          <mxGeometry height="56" width="220" x="1420" y="1165" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c33" edge="1" parent="1" source="n1c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c29" value="&lt;b&gt;액션&lt;/b&gt; NavigateToPose.Goal(pose: PoseStamped&lt;br&gt;(frame map, x, y, yaw))&lt;br&gt;교체·정지는 cancel_goal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c34" edge="1" parent="1" source="n1c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.8;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c30" value="&lt;b&gt;액션&lt;/b&gt; Spin.Goal(target_yaw[rad], 상대 각도&lt;br&gt;time_allowance 10 s)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c35" edge="1" parent="1" source="n1c17" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c31" value="&lt;b&gt;토픽&lt;/b&gt; /tob/boo/state  BooState">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c36" edge="1" parent="1" source="n1c18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n1c32" value="&lt;b&gt;토픽&lt;/b&gt; /robot1/initialpose&lt;br&gt;PoseWithCovarianceStamped">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c37" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;control.yaml&lt;/b&gt; (tob_control/config)&lt;br&gt;노드를 켤 때 --params-file로 파일 전체를 읽고 declare_parameter로&lt;br&gt;값마다 받는다. 실행 중에는 다시 읽지 않는다." vertex="1">
+          <mxGeometry height="76" width="520" x="20" y="1280" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c38" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;level1.yaml&lt;/b&gt; (tob_game/config/levels, 환경변수 TOB_LEVEL_PATH)&lt;br&gt;파일 전체 중 rules.capture만 읽는다: distance_m 0.70 · hold_s 2.0 · cooldown_s 3.0&lt;br&gt;(load_capture_rule, 시작 1회)" vertex="1">
+          <mxGeometry height="76" width="550" x="560" y="1280" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c39" edge="1" parent="1" source="n1c37" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.25;entryY=1;entryDx=0;entryDy=0;" target="n1c7" value="&lt;b&gt;YAML&lt;/b&gt; 파라미터 전체 (예: obs_timeout_s 0.5, patrol_points_xy)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n1c40" edge="1" parent="1" source="n1c38" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.8;entryY=1;entryDx=0;entryDy=0;" target="n1c7" value="&lt;b&gt;YAML&lt;/b&gt; 잡힘 규칙 3개 값 → CaptureMonitor">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" value="N2 · BooFsm 상태기계 — 입력(seen, dt, 이동 결과, 두리번거림 끝) → 상태 전환 → Command 반환" vertex="1">
+          <mxGeometry height="34" width="1720" x="1820" y="98" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c3" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="BooFsm.step(dt, seen) — N1 ③에서 10 Hz로 호출. 반환 Command는 N1 ④가 실행한다" vertex="1">
+          <mxGeometry height="1210" width="1290" x="1820" y="150" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c4" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="IDLE → set_enabled(True)이면&lt;br&gt;PATROL로 (reason &quot;게임 진행&quot;)" vertex="1">
+          <mxGeometry height="52" width="250" x="1860" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c5" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;PATROL&lt;/b&gt; 순찰&lt;br&gt;Command(GOTO, patrol_points[i])&lt;br&gt;점이 2개면 두 점 왕복. 도착·실패 모두 i = (i+1) mod 점 수 (on_nav_result)" vertex="1">
+          <mxGeometry height="80" width="300" x="1860" y="280" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c6" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="seen이&lt;br&gt;None이 아닌가?" vertex="1">
+          <mxGeometry height="80" width="240" x="1890" y="400" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c7" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;SUSPECT&lt;/b&gt; 의심 (멈추고 본다)&lt;br&gt;Command(STOP) — suspect_hold=true일 때만&lt;br&gt;보이면 suspicion += dt / suspicion_fill_s(3.0)&lt;br&gt;안 보이면 suspicion −= dt / suspicion_decay_s(3.0)" vertex="1">
+          <mxGeometry height="100" width="300" x="1860" y="530" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c8" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="suspicion&lt;br&gt;≥ 1.0 ?" vertex="1">
+          <mxGeometry height="76" width="220" x="1900" y="670" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c9" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="suspicion&lt;br&gt;≤ 0.0 ?" vertex="1">
+          <mxGeometry height="76" width="220" x="2270" y="670" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c10" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="→ PATROL&lt;br&gt;(reason &quot;의심 해소&quot;)" vertex="1">
+          <mxGeometry height="56" width="200" x="2600" y="680" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c11" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;CHASE&lt;/b&gt; 추격&lt;br&gt;Command(GOTO, seen)  매 주기&lt;br&gt;(Nav2에 실제로 보낼지는 N3의 필터가 정한다)&lt;br&gt;seen이 있으면 도착 기록·못 본 시간(unseen)을 0으로" vertex="1">
+          <mxGeometry height="90" width="300" x="1860" y="790" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c12" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="seen 없이&lt;br&gt;unseen ≥ lost_timeout_s&lt;br&gt;(1.0 s) ?" vertex="1">
+          <mxGeometry height="100" width="260" x="1880" y="920" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c13" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;SEARCH&lt;/b&gt; 수색&lt;br&gt;Command(GOTO, last_seen)&lt;br&gt;마지막으로 본 지점으로 이동" vertex="1">
+          <mxGeometry height="76" width="300" x="2360" y="930" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c14" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="seen이&lt;br&gt;None이 아닌가?" vertex="1">
+          <mxGeometry height="76" width="240" x="2370" y="1050" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c15" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="도착했나?&lt;br&gt;(on_nav_result&lt;br&gt;success=True)" vertex="1">
+          <mxGeometry height="100" width="220" x="2700" y="1038" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c16" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="도착 전 상태 머문 시간&lt;br&gt;≥ search_timeout_s&lt;br&gt;(15 s) ?" vertex="1">
+          <mxGeometry height="100" width="250" x="2840" y="920" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c17" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="→ PATROL&lt;br&gt;(못 가는 곳, suspicion = 0)" vertex="1">
+          <mxGeometry height="56" width="240" x="2840" y="790" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c18" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;두리번거림&lt;/b&gt; 도착 후 1회&lt;br&gt;Command(LOOK) → N4가 실행&lt;br&gt;끝나면 on_look_done() 호출&lt;br&gt;(look_timeout_s 10 s 넘으면 끝난 것으로 봄)" vertex="1">
+          <mxGeometry height="90" width="280" x="2680" y="1190" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c19" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="두리번거림 끝 and&lt;br&gt;도착 후 시간&lt;br&gt;≥ search_hold_s(0) ?" vertex="1">
+          <mxGeometry height="100" width="260" x="2360" y="1200" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c20" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="→ PATROL&lt;br&gt;(reason &quot;수색 종료&quot;, suspicion = 0)" vertex="1">
+          <mxGeometry height="60" width="240" x="2080" y="1220" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c21" edge="1" parent="1" source="n2c4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c5" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c22" edge="1" parent="1" source="n2c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c6" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c23" edge="1" parent="1" source="n2c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n2c5" value="아니오">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1850" y="440" />
+              <mxPoint x="1850" y="320" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n2c24" edge="1" parent="1" source="n2c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c7" value="예 (reason &quot;펌킨 발견&quot;)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c25" edge="1" parent="1" source="n2c7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c8" value="매 주기">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c26" edge="1" parent="1" source="n2c8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c11" value="예 (reason &quot;의심 게이지 가득&quot;)&lt;br&gt;Command(GOTO, seen)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c27" edge="1" parent="1" source="n2c8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n2c9" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c28" edge="1" parent="1" source="n2c9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=1;entryY=0.85;entryDx=0;entryDy=0;" target="n2c7" value="아니오 (보이는 동안은 위로, 아니면 계속)">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2380" y="610" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n2c29" edge="1" parent="1" source="n2c9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n2c10" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c30" edge="1" parent="1" source="n2c11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c12" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c31" edge="1" parent="1" source="n2c12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n2c11" value="아니오">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1840" y="970" />
+              <mxPoint x="1840" y="835" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n2c32" edge="1" parent="1" source="n2c12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n2c13" value="예 (놓침)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c33" edge="1" parent="1" source="n2c13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n2c14" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c34" edge="1" parent="1" source="n2c14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.3;entryDx=0;entryDy=0;" target="n2c11" value="예 (재발견) → CHASE">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2185" y="1088" />
+              <mxPoint x="2185" y="817" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n2c35" edge="1" parent="1" source="n2c14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n2c15" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c36" edge="1" parent="1" source="n2c15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n2c18" value="예 (look_around=true)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c37" edge="1" parent="1" source="n2c15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="n2c16" value="아니오">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2965" y="1088" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n2c38" edge="1" parent="1" source="n2c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="n2c17" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c39" edge="1" parent="1" source="n2c18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="n2c19" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c40" edge="1" parent="1" source="n2c19" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="n2c20" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c41" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;입력과 출처&lt;/b&gt;&lt;br&gt;• seen: N1 ②의 지도 좌표 (x, y)[m] 또는 None — 함수 인자&lt;br&gt;• dt: 직전 _tick과의 시간 차[s] — 함수 인자&lt;br&gt;• on_nav_result(success, canceled): N3의 _on_nav_result가&lt;br&gt;  Nav2 결과를 받아 호출&lt;br&gt;• on_look_done(): N4의 GestureClient 끝 통지&lt;br&gt;• set_enabled(bool) · reset(): N1 ①, N5 라운드 초기화" vertex="1">
+          <mxGeometry height="190" width="400" x="3140" y="190" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c42" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;순찰 실패 처리&lt;/b&gt;&lt;br&gt;순찰 목표가 연속 max_goal_failures(3)번 실패하면&lt;br&gt;Command(STOP) 후 failure_hold_s(5 s) 쉬고&lt;br&gt;실패 횟수를 지운 뒤 다시 시도한다. 실패는 도착이 아니다." vertex="1">
+          <mxGeometry height="100" width="400" x="3140" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c43" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;출력&lt;/b&gt;&lt;br&gt;• Behavior (IDLE0 PATROL1 SUSPECT2 CHASE3 SEARCH4)&lt;br&gt;  → BooState.behavior (N1 ⑤)&lt;br&gt;• suspicion 0~1 → BooState.suspicion → 웹의 의심 게이지&lt;br&gt;• last_seen → BooState.last_seen_target&lt;br&gt;• Command → N1 ④" vertex="1">
+          <mxGeometry height="130" width="400" x="3140" y="540" as="geometry" />
+        </mxCell>
+        <mxCell id="n2c44" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;control.yaml&lt;/b&gt; (FsmConfig로 시작 때 1회 읽음)&lt;br&gt;suspicion_fill_s 3.0 · suspicion_decay_s 3.0&lt;br&gt;lost_timeout_s 1.0 · search_hold_s 0.0&lt;br&gt;search_timeout_s 15 · look_around true&lt;br&gt;look_timeout_s 10 · max_goal_failures 3&lt;br&gt;failure_hold_s 5 · suspect_hold true&lt;br&gt;patrol_points_xy [-3.37,-1.61, -3.39,2.97]" vertex="1">
+          <mxGeometry height="170" width="400" x="3140" y="710" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" value="N3 · 목표 전송 필터 · 정지 거리 · 잡힘 감시 — _maybe_send, _check_standoff, _capture_tick" vertex="1">
+          <mxGeometry height="34" width="1520" x="20" y="1528" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c3" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="목표 전송 필터 _maybe_send(target) — 같은 목표를 매 주기 보내지 않는다" vertex="1">
+          <mxGeometry height="1080" width="780" x="20" y="1580" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c4" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;fixedSize=1;size=14;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="Command(GOTO, target=(x, y))&lt;br&gt;N1 ④ → 함수 인자" vertex="1">
+          <mxGeometry height="50" width="300" x="60" y="1620" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c5" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="제자리 동작 중이거나&lt;br&gt;흔들기 대기 중인가?" vertex="1">
+          <mxGeometry height="76" width="300" x="60" y="1700" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c6" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="NavigateToPose 서버가&lt;br&gt;준비됐나?" vertex="1">
+          <mxGeometry height="76" width="300" x="60" y="1810" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c7" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="정지 목표(hold)가 있고&lt;br&gt;target이 hold에서&lt;br&gt;0.2 m 미만인가?" vertex="1">
+          <mxGeometry height="100" width="300" x="60" y="1920" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c8" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="마지막 전송 후 0.5 s 지났고&lt;br&gt;(target이 마지막 목표에서&lt;br&gt;0.2 m 이상 움직였거나 직전 실패)?" vertex="1">
+          <mxGeometry height="112" width="300" x="60" y="2060" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c9" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;send_goal(x, y, yaw)&lt;/b&gt;&lt;br&gt;yaw = atan2(ty−py, tx−px)&lt;br&gt;(p = Nav2 feedback의 현재 위치)&lt;br&gt;목표마다 번호(token) 부여" vertex="1">
+          <mxGeometry height="100" width="300" x="60" y="2210" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c10" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;bt_navigator&lt;/b&gt; (Nav2, 외부)&lt;br&gt;/robot1/navigate_to_pose 서버&lt;br&gt;→ planner·controller → 속도 명령 →&lt;br&gt;velocity_smoother → collision_monitor&lt;br&gt;→ /robot1/cmd_vel (팀 Nav2 이동 흐름 탭)" vertex="1">
+          <mxGeometry height="100" width="270" x="520" y="2210" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c11" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;feedback&lt;/b&gt; distance_remaining [m]&lt;br&gt;= Nav2가 알려 주는 &quot;경로상 남은 거리&quot;&lt;br&gt;→ remaining_m에 저장" vertex="1">
+          <mxGeometry height="70" width="240" x="540" y="2330" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c12" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="CHASE and 주행 중 and&lt;br&gt;remaining_m ≤ standoff_now&lt;br&gt;(0.67 m) ?" vertex="1">
+          <mxGeometry height="104" width="300" x="470" y="2425" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c13" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;정지&lt;/b&gt; hold = 마지막 목표&lt;br&gt;nav.cancel() → 그 자리에서 기다림&lt;br&gt;펌킨이 다시 0.2 m 이상 움직이면 재개" vertex="1">
+          <mxGeometry height="80" width="300" x="470" y="2560" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c14" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_on_nav_result(token, state)&lt;/b&gt;&lt;br&gt;성공 → fsm.on_nav_result(success=True)&lt;br&gt;취소 → on_nav_result(canceled=True) (실패 아님)&lt;br&gt;그 외 → on_nav_result(success=False), 같은 목표 재시도 표시" vertex="1">
+          <mxGeometry height="130" width="320" x="60" y="2350" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c15" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="보내지 않음&lt;br&gt;(실패로도 세지 않는다)" vertex="1">
+          <mxGeometry height="56" width="260" x="440" y="1710" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c16" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="대기&lt;br&gt;SEARCH면 이 자리를 수색 지점으로&lt;br&gt;보고 fsm.on_nav_result(True)" vertex="1">
+          <mxGeometry height="80" width="300" x="440" y="1925" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c17" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="보내지 않음" vertex="1">
+          <mxGeometry height="50" width="220" x="440" y="2085" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c18" edge="1" parent="1" source="n3c4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c5" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c19" edge="1" parent="1" source="n3c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n3c15" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c20" edge="1" parent="1" source="n3c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c6" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c21" edge="1" parent="1" source="n3c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.8;entryDx=0;entryDy=0;" target="n3c15" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c22" edge="1" parent="1" source="n3c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c7" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c23" edge="1" parent="1" source="n3c7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n3c16" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c24" edge="1" parent="1" source="n3c7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c8" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c25" edge="1" parent="1" source="n3c8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n3c17" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c26" edge="1" parent="1" source="n3c8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c9" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c27" edge="1" parent="1" source="n3c9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.4;exitDx=0;exitDy=0;entryX=0;entryY=0.4;entryDx=0;entryDy=0;" target="n3c10" value="&lt;b&gt;액션&lt;/b&gt; NavigateToPose.Goal&lt;br&gt;(map, x, y, yaw)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c28" edge="1" parent="1" source="n3c10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n3c11" value="&lt;b&gt;액션&lt;/b&gt; feedback(주기적)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c29" edge="1" parent="1" source="n3c11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c12" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c30" edge="1" parent="1" source="n3c12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n3c13" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c31" edge="1" parent="1" source="n3c13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="n3c14" value="취소가 끝나면 결과 도착">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="400" y="2600" />
+              <mxPoint x="400" y="2415" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n3c32" edge="1" parent="1" source="n3c10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.9;exitDx=0;exitDy=0;entryX=0.85;entryY=0;entryDx=0;entryDy=0;" target="n3c14" value="&lt;b&gt;액션&lt;/b&gt; 결과 SUCCEEDED/ABORTED/CANCELED">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="430" y="2300" />
+              <mxPoint x="430" y="2330" />
+              <mxPoint x="332" y="2330" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n3c33" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="잡힘 감시 _capture_tick(dt, seen) — 판정은 game_manager가 한다. Boo는 같은 규칙으로 세어 로그만 남긴다" vertex="1">
+          <mxGeometry height="1010" width="700" x="840" y="1580" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c34" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;fixedSize=1;size=14;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="입력 ① seen(함수 인자) · visible 여부&lt;br&gt;② dist = obs.distance_m (0 이하면 AMCL 위치와&lt;br&gt;펌킨 좌표 거리로 대신 계산)" vertex="1">
+          <mxGeometry height="70" width="340" x="880" y="1620" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c35" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;CaptureMonitor.update(dt, visible, dist)&lt;/b&gt;&lt;br&gt;visible and dist ≤ distance_m(0.70) 인 시간이 hold_s(2.0 s) 이상&lt;br&gt;→ satisfied, 이후 cooldown_s(3.0 s) 동안은 다시 안 셈" vertex="1">
+          <mxGeometry height="100" width="340" x="880" y="1720" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c36" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="조건 충족&lt;br&gt;(satisfied)?" vertex="1">
+          <mxGeometry height="76" width="220" x="940" y="1860" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c37" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;HIT 기다림&lt;/b&gt; 로그 &quot;[잡힘 조건 충족]&quot;&lt;br&gt;시각 저장(_cap_hold_wait)" vertex="1">
+          <mxGeometry height="56" width="340" x="880" y="1970" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c38" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="hit_grace_s(1.5 s) 안에&lt;br&gt;GameEvent HIT가 왔나?" vertex="1">
+          <mxGeometry height="90" width="340" x="880" y="2060" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c39" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_on_event&lt;/b&gt; HIT 확인 → confirm_hit()&lt;br&gt;로그 &quot;[피격 HIT 확인] 하트 N개&quot;&lt;br&gt;흔들기는 N4" vertex="1">
+          <mxGeometry height="80" width="250" x="1260" y="2065" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c40" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;경고 로그&lt;/b&gt; &quot;[HIT 없음]&quot;&lt;br&gt;확인할 것: 게임 RUNNING · 관측 map_valid ·&lt;br&gt;두 로봇 좌표계 · game_manager 로그" vertex="1">
+          <mxGeometry height="80" width="340" x="880" y="2185" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c41" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="정지(hold) 중 and 펌킨 보임 and&lt;br&gt;dist &amp;gt; 0.70 m and 1.0 s 지속 and&lt;br&gt;standoff_now &amp;gt; 0.64 ?" vertex="1">
+          <mxGeometry height="120" width="340" x="880" y="2310" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c42" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;접근 보정&lt;/b&gt; standoff_now −= 0.01 m&lt;br&gt;(최소 chase_min_standoff_m 0.64)&lt;br&gt;hold·마지막 목표를 지우면 다음 주기에&lt;br&gt;_maybe_send가 새 정지 거리로 다시 보낸다" vertex="1">
+          <mxGeometry height="100" width="250" x="1260" y="2320" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c43" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;참고&lt;/b&gt; Boo는 하트를 깎지 않는다. HIT 판정은 game_manager가 한다.&lt;br&gt;거리 ≤ 0.70 m인 유효 관측이 2.0 s 이어지면 HIT, 이후 쿨다운 3.0 s.&lt;br&gt;쿨다운 3.0 s는 Boo가 HIT 뒤 몸을 흔드는 시간(약 3 s)과 맞춘 값." vertex="1">
+          <mxGeometry height="80" width="640" x="880" y="2460" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c44" edge="1" parent="1" source="n3c34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c35" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c45" edge="1" parent="1" source="n3c35" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c36" value="satisfied 여부(반환값)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c46" edge="1" parent="1" source="n3c36" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c37" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c47" edge="1" parent="1" source="n3c37" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c38" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c48" edge="1" parent="1" source="n3c38" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n3c39" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c49" edge="1" parent="1" source="n3c38" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c40" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c50" edge="1" parent="1" source="n3c36" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n3c41" value="아니오">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="1898" />
+              <mxPoint x="870" y="1898" />
+              <mxPoint x="870" y="2370" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n3c51" edge="1" parent="1" source="n3c40" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n3c41" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c52" edge="1" parent="1" source="n3c41" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n3c42" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c53" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;control.yaml&lt;/b&gt; goal_update_dist_m 0.2 · goal_min_interval_s 0.5 · chase_standoff_m 0.67&lt;br&gt;capture_creep_after_s 1.0 · capture_creep_step_m 0.01 · chase_min_standoff_m 0.64&lt;br&gt;capture_hit_grace_s 1.5 · capture_report_s 1.0" vertex="1">
+          <mxGeometry height="80" width="780" x="20" y="2690" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c54" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;level1.yaml&lt;/b&gt; rules.capture: distance_m 0.70 · hold_s 2.0 · cooldown_s 3.0&lt;br&gt;(load_capture_rule로 3개 값만 읽음)" vertex="1">
+          <mxGeometry height="60" width="700" x="840" y="2620" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c55" edge="1" parent="1" source="n3c53" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="n3c3" value="&lt;b&gt;YAML&lt;/b&gt; 임계값 (파라미터)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n3c56" edge="1" parent="1" source="n3c54" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.5;exitY=0;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="n3c33" value="&lt;b&gt;YAML&lt;/b&gt; 잡힘 규칙">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" value="N4 · 제자리 동작 — 두리번거림(수색 지점, Lv1부터) · 피격 흔들기, GestureClient → Nav2 spin 액션" vertex="1">
+          <mxGeometry height="34" width="1660" x="1820" y="1528" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c3" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="① 두리번거림 (수색 지점에 도착했을 때)" vertex="1">
+          <mxGeometry height="700" width="560" x="1820" y="1580" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c4" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;fixedSize=1;size=14;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="Command(LOOK)  ← BooFsm._search (N2)&lt;br&gt;도착 후 1회, look_around=true일 때" vertex="1">
+          <mxGeometry height="50" width="500" x="1850" y="1620" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c5" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_start_look()&lt;/b&gt;  N1 ④에서 호출" vertex="1">
+          <mxGeometry height="40" width="500" x="1850" y="1700" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c6" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="주행 목표가 아직 안 끝났나?&lt;br&gt;(nav.busy — 정지 거리에서 멈추려고&lt;br&gt;취소한 목표가 마무리 중)" vertex="1">
+          <mxGeometry height="100" width="420" x="1890" y="1770" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c7" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="_look_pending = True&lt;br&gt;목표가 끝나면 _gesture_tick이 다시 _start_look" vertex="1">
+          <mxGeometry height="60" width="240" x="2120" y="1900" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c8" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="다른 동작이 진행 중이거나&lt;br&gt;start()가 False?&lt;br&gt;(spin 서버 없음 등)" vertex="1">
+          <mxGeometry height="110" width="220" x="1890" y="1900" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c9" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="경고 로그 &quot;두리번거림을 시작하지 못했다&quot;&lt;br&gt;fsm.on_look_done() 호출 → 수색이 멈추지 않는다" vertex="1">
+          <mxGeometry height="70" width="240" x="2120" y="2000" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c10" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;GestureClient.start(&quot;look&quot;, angles_rad)&lt;/b&gt;&lt;br&gt;angles = look_angles_deg [60, −120, 60]를 rad로&lt;br&gt;(+ 왼쪽·반시계, 지금 방향 기준 상대 각도, 합계 0°)" vertex="1">
+          <mxGeometry height="80" width="500" x="1850" y="2100" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c11" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;중단 조건&lt;/b&gt; SEARCH를 벗어남(재발견 등) → gesture.cancel(), 로그 &quot;두리번거림 중단&quot;&lt;br&gt;이동 금지·게임 중단·라운드 변경 → gesture.cancel()&lt;br&gt;look_timeout_s 10 s 안에 끝나지 않으면 FSM이 끝난 것으로 본다" vertex="1">
+          <mxGeometry height="60" width="500" x="1850" y="2210" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c12" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="② 피격 흔들기 (게임 관리 노드가 HIT를 낸 뒤)" vertex="1">
+          <mxGeometry height="460" width="560" x="1820" y="2320" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c13" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;fixedSize=1;size=14;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="GameEvent(event_type=HIT, hp, reason)&lt;br&gt;← game_manager (/tob/game/event)" vertex="1">
+          <mxGeometry height="50" width="500" x="1850" y="2360" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c14" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="shake_on_hit and&lt;br&gt;이동 허용 중?" vertex="1">
+          <mxGeometry height="80" width="300" x="1850" y="2425" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c15" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_on_event&lt;/b&gt; _shake_pending = True&lt;br&gt;주행 중이면: CHASE일 때 hold = 마지막 목표, nav.cancel()" vertex="1">
+          <mxGeometry height="56" width="500" x="1850" y="2525" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c16" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_gesture_tick: 주행 목표가&lt;br&gt;끝났나? (nav.busy 거짓)" vertex="1">
+          <mxGeometry height="70" width="420" x="1890" y="2610" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c17" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="두리번거림 중이면 gesture.cancel() + fsm.on_look_done()&lt;br&gt;→ &lt;b&gt;GestureClient.start(&quot;shake&quot;, angles_rad)&lt;/b&gt;&lt;br&gt;angles = shake_angles_deg [15, −30, 15] (합계 0°)" vertex="1">
+          <mxGeometry height="64" width="500" x="1850" y="2705" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c18" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="흔들지 않음" vertex="1">
+          <mxGeometry height="40" width="150" x="2200" y="2445" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c19" edge="1" parent="1" source="n4c4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c5" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c20" edge="1" parent="1" source="n4c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c6" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c21" edge="1" parent="1" source="n4c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c7" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c22" edge="1" parent="1" source="n4c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c8" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c23" edge="1" parent="1" source="n4c8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n4c9" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c24" edge="1" parent="1" source="n4c8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c10" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c25" edge="1" parent="1" source="n4c13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c14" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c26" edge="1" parent="1" source="n4c14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n4c18" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c27" edge="1" parent="1" source="n4c14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c15" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c28" edge="1" parent="1" source="n4c15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c16" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c29" edge="1" parent="1" source="n4c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c17" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c30" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="GestureClient (nav2_client.py) — 각도 목록을 Spin 액션으로 차례로 실행" vertex="1">
+          <mxGeometry height="1200" width="540" x="2460" y="1580" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c31" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;start(name, angles_rad)&lt;/b&gt;&lt;br&gt;0에 가까운 각도는 제외 · spin 서버가 준비 안 됐거나&lt;br&gt;각도가 없으면 False 반환(on_done 안 부름)&lt;br&gt;이전 동작은 cancel, token += 1, index = 0" vertex="1">
+          <mxGeometry height="90" width="480" x="2490" y="1620" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c32" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_send_next(token)&lt;/b&gt;&lt;br&gt;Spin.Goal(target_yaw = angles[index] [rad],&lt;br&gt;          time_allowance = gesture_step_timeout_s 10 s)" vertex="1">
+          <mxGeometry height="70" width="480" x="2490" y="1755" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c33" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="서버가 목표를&lt;br&gt;수락했나?" vertex="1">
+          <mxGeometry height="76" width="340" x="2560" y="1865" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c34" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="결과가 SUCCEEDED인가?&lt;br&gt;(충돌 위험 등이면 ABORTED)" vertex="1">
+          <mxGeometry height="90" width="340" x="2560" y="1990" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c35" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="index + 1 &amp;lt; 각도 개수?" vertex="1">
+          <mxGeometry height="70" width="340" x="2560" y="2130" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c36" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_finish(ok=True)" vertex="1">
+          <mxGeometry height="44" width="220" x="2680" y="2260" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c37" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="_finish(ok=False)&lt;br&gt;남은 회전은 하지 않는다" vertex="1">
+          <mxGeometry height="56" width="240" x="2490" y="2375" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c38" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;on_done(name, ok)&lt;/b&gt; → boo_controller_node._on_gesture_done&lt;br&gt;로그 &quot;제자리 동작 끝: look/shake (성공/중단됨)&quot;&lt;br&gt;name == &quot;look&quot;이면 fsm.on_look_done() (N2)" vertex="1">
+          <mxGeometry height="76" width="480" x="2490" y="2480" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c39" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;token&lt;/b&gt; 취소·교체된 동작의 늦은 응답은 token이 달라 무시한다.&lt;br&gt;cancel()은 on_done을 부르지 않는다.&lt;br&gt;동작 중에는 NavigateToPose 목표를 보내지 않는다&lt;br&gt;(_maybe_send가 gesture.active를 확인, N3) — 같은 속도 명령을 쓰기 때문." vertex="1">
+          <mxGeometry height="90" width="480" x="2490" y="2595" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c40" edge="1" parent="1" source="n4c31" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c32" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c41" edge="1" parent="1" source="n4c32" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c33" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c42" edge="1" parent="1" source="n4c33" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c34" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c43" edge="1" parent="1" source="n4c33" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" target="n4c37" value="아니오 (거절·서버 없음)">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2475" y="1903" />
+              <mxPoint x="2475" y="2390" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n4c44" edge="1" parent="1" source="n4c34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n4c35" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c45" edge="1" parent="1" source="n4c34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c37" value="아니오">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2540" y="2035" />
+              <mxPoint x="2540" y="2340" />
+              <mxPoint x="2610" y="2340" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n4c46" edge="1" parent="1" source="n4c35" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="n4c32" value="예 → index += 1, 다음 각도">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2980" y="2165" />
+              <mxPoint x="2980" y="1790" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n4c47" edge="1" parent="1" source="n4c35" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c36" value="아니오 (모두 끝)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c48" edge="1" parent="1" source="n4c36" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.75;entryY=0;entryDx=0;entryDy=0;" target="n4c38" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c49" edge="1" parent="1" source="n4c37" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.25;entryY=0;entryDx=0;entryDy=0;" target="n4c38" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c50" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;behavior_server&lt;/b&gt; (Nav2, PC1)&lt;br&gt;/robot1/spin 액션 서버&lt;br&gt;회전 속도: max_rotational_vel 1.0,&lt;br&gt;min_rotational_vel 0.4 rad/s (nav2.yaml)" vertex="1">
+          <mxGeometry height="100" width="300" x="3060" y="1750" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c51" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;velocity_smoother&lt;/b&gt; (Nav2)" vertex="1">
+          <mxGeometry height="40" width="300" x="3060" y="1900" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c52" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;collision_monitor&lt;/b&gt; (Nav2)" vertex="1">
+          <mxGeometry height="40" width="300" x="3060" y="1970" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c53" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;Create 3 베이스&lt;/b&gt; (TurtleBot 4)&lt;br&gt;바퀴 구동 (/robot1/cmd_vel)" vertex="1">
+          <mxGeometry height="56" width="300" x="3060" y="2040" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c54" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;BooFsm&lt;/b&gt; (N2)&lt;br&gt;on_look_done()" vertex="1">
+          <mxGeometry height="56" width="300" x="3060" y="2480" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c55" edge="1" parent="1" source="n4c32" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n4c50" value="&lt;b&gt;액션&lt;/b&gt; Spin.Goal(target_yaw, time_allowance)&lt;br&gt;결과: SUCCEEDED / ABORTED">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c56" edge="1" parent="1" source="n4c50" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c51" value="&lt;b&gt;토픽&lt;/b&gt; cmd_vel_nav">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c57" edge="1" parent="1" source="n4c51" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c52" value="&lt;b&gt;토픽&lt;/b&gt; cmd_vel_smoothed">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c58" edge="1" parent="1" source="n4c52" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n4c53" value="&lt;b&gt;토픽&lt;/b&gt; /robot1/cmd_vel  Twist">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c59" edge="1" parent="1" source="n4c38" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n4c54" value="&lt;b&gt;함수&lt;/b&gt; on_look_done()&lt;br&gt;(look일 때만)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c60" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;control.yaml&lt;/b&gt; (시작 1회)&lt;br&gt;look_around true · look_angles_deg [60,−120,60] · look_timeout_s 10&lt;br&gt;shake_on_hit true · shake_angles_deg [15,−30,15]&lt;br&gt;gesture_action &quot;spin&quot; · gesture_step_timeout_s 10" vertex="1">
+          <mxGeometry height="120" width="330" x="3060" y="2160" as="geometry" />
+        </mxCell>
+        <mxCell id="n4c61" parent="1" style="shape=note;size=12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFFFFF;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;소요 시간 예상&lt;/b&gt; 두리번거림 3~6 s, 흔들기 3 s 안쪽" vertex="1">
+          <mxGeometry height="50" width="330" x="3060" y="2310" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" value="N5 · 시작 · 라운드 처리 — 초기 위치 자동 지정 / 라운드 변경 초기화" vertex="1">
+          <mxGeometry height="34" width="1520" x="20" y="3008" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c3" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="초기 위치 자동 지정 (auto_initial_pose = true)" vertex="1">
+          <mxGeometry height="1020" width="760" x="20" y="3060" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c4" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;control.yaml&lt;/b&gt; (시작 1회)&lt;br&gt;auto_initial_pose true · initial_pose_xy_yaw [−3.37, −1.61, 1.5708 rad(+y)]&lt;br&gt;initial_pose_tol_m 0.5 · initial_pose_retry_s 1.0 · initial_pose_timeout_s 60" vertex="1">
+          <mxGeometry height="70" width="700" x="50" y="3100" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c5" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_pose_ok ?&lt;br&gt;(꺼져 있거나 이미 확인됨)" vertex="1">
+          <mxGeometry height="80" width="340" x="130" y="3210" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c6" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="이동 가능&lt;br&gt;(N1 ① _pose_ready 참)" vertex="1">
+          <mxGeometry height="50" width="200" x="540" y="3225" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c7" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="첫 발행 뒤 60 s 넘었나?&lt;br&gt;(initial_pose_timeout_s)" vertex="1">
+          <mxGeometry height="80" width="340" x="130" y="3330" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c8" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="오류 로그 &quot;초기 위치 확인 실패&quot;(10 s마다)&lt;br&gt;이동하지 않는다. 손으로 RViz 2D Pose&lt;br&gt;Estimate를 찍거나 auto_initial_pose:=false" vertex="1">
+          <mxGeometry height="90" width="240" x="520" y="3330" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c9" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_pose_tick()&lt;/b&gt; initial_pose_retry_s(1 s)마다&lt;br&gt;PoseWithCovarianceStamped 조립: frame map, x, y,&lt;br&gt;방향 quaternion z = sin(yaw/2), w = cos(yaw/2),&lt;br&gt;공분산 x·y 0.25, yaw 0.0685 (RViz 2D Pose Estimate와 같음)" vertex="1">
+          <mxGeometry height="90" width="700" x="50" y="3460" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c10" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;amcl&lt;/b&gt; (PC1 위치추정)&lt;br&gt;받은 위치로 입자를 다시 뿌리고 새 위치를 발행" vertex="1">
+          <mxGeometry height="66" width="360" x="120" y="3600" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c11" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_on_amcl: 메시지 시각 ≥&lt;br&gt;첫 발행 시각?" vertex="1">
+          <mxGeometry height="80" width="340" x="130" y="3710" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c12" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="무시&lt;br&gt;(초기 위치 전의 옛 값)" vertex="1">
+          <mxGeometry height="50" width="200" x="540" y="3725" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c13" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="요청한 위치와 거리&lt;br&gt;≤ initial_pose_tol_m(0.5 m)?" vertex="1">
+          <mxGeometry height="80" width="340" x="130" y="3830" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c14" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="경고 로그(5 s마다) — 지도·좌표계 확인&lt;br&gt;계속 다시 알린다" vertex="1">
+          <mxGeometry height="66" width="220" x="540" y="3835" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c15" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="_pose_ok = True&lt;br&gt;로그 &quot;초기 위치 확인 … 이동을 시작한다&quot;" vertex="1">
+          <mxGeometry height="56" width="340" x="130" y="3960" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c16" edge="1" parent="1" source="n5c4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n5c5" value="&lt;b&gt;YAML&lt;/b&gt; 초기 위치·허용 오차·시간 값">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c17" edge="1" parent="1" source="n5c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n5c6" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c18" edge="1" parent="1" source="n5c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c7" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c19" edge="1" parent="1" source="n5c7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n5c8" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c20" edge="1" parent="1" source="n5c7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.3;entryY=0;entryDx=0;entryDy=0;" target="n5c9" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c21" edge="1" parent="1" source="n5c9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=0.3;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n5c10" value="&lt;b&gt;토픽&lt;/b&gt; /robot1/initialpose (TRANSIENT_LOCAL)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c22" edge="1" parent="1" source="n5c10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="n5c11" value="&lt;b&gt;토픽&lt;/b&gt; /robot1/amcl_pose">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c23" edge="1" parent="1" source="n5c11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n5c12" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c24" edge="1" parent="1" source="n5c11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c13" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c25" edge="1" parent="1" source="n5c13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n5c14" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c26" edge="1" parent="1" source="n5c13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c15" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c27" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="라운드 변경 초기화 (GameState.round_id가 바뀔 때)" vertex="1">
+          <mxGeometry height="1020" width="720" x="820" y="3060" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c28" parent="1" style="shape=parallelogram;perimeter=parallelogramPerimeter;fixedSize=1;size=14;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="GameState(round_id, phase, …)&lt;br&gt;← game_manager /tob/game/state (_on_game)" vertex="1">
+          <mxGeometry height="50" width="660" x="850" y="3100" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c29" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="round_id ≠ 지금 알고 있는 값?" vertex="1">
+          <mxGeometry height="66" width="440" x="960" y="3180" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c30" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;후보 세기&lt;/b&gt; 같은 새 값이 오면 +1, 다른 값이 오면&lt;br&gt;후보를 바꾸고 1부터" vertex="1">
+          <mxGeometry height="56" width="660" x="850" y="3280" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c31" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="같은 새 값이 연속&lt;br&gt;round_confirm_msgs(3)번?" vertex="1">
+          <mxGeometry height="80" width="440" x="960" y="3366" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c32" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="확정하지 않음&lt;br&gt;두 값이 번갈아 오면 경고 1회 (발행자가 둘: game_manager와 손으로 한 topic pub)" vertex="1">
+          <mxGeometry height="70" width="660" x="850" y="3480" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c33" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;_reset_for_new_round(new_id)&lt;/b&gt; — 아래 6개를 한 번에 한다" vertex="1">
+          <mxGeometry height="40" width="660" x="850" y="3590" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c34" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="① nav.abandon() — 진행 중 Nav2 목표 취소 + 늦은 결과·feedback 무시(token 올림)" vertex="1">
+          <mxGeometry height="36" width="440" x="870" y="3650" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c35" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;bt_navigator&lt;/b&gt;&lt;br&gt;(Nav2)" vertex="1">
+          <mxGeometry height="38" width="150" x="1360" y="3648" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c36" edge="1" parent="1" source="n5c34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n5c35" value="&lt;b&gt;액션&lt;/b&gt; cancel_goal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c37" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="② gesture.cancel() — 두리번거림·흔들기 중단, 흔들기 대기 해제" vertex="1">
+          <mxGeometry height="36" width="440" x="870" y="3696" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c38" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;behavior_server&lt;/b&gt;&lt;br&gt;(Nav2)" vertex="1">
+          <mxGeometry height="38" width="150" x="1360" y="3694" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c39" edge="1" parent="1" source="n5c37" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n5c38" value="&lt;b&gt;액션&lt;/b&gt; spin cancel_goal">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c40" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="③ fsm.reset() — 의심 게이지·마지막 관측·못 본 시간·순찰 번호(처음부터)·실패 횟수 → IDLE" vertex="1">
+          <mxGeometry height="36" width="620" x="870" y="3742" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c41" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="④ 관측·안전 상태 버림 — 새로 받은 안전 상태와 새 게임 상태가 확인돼야 이동" vertex="1">
+          <mxGeometry height="36" width="620" x="870" y="3788" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c42" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="⑤ 잡힘 누적·쿨다운(CaptureMonitor.reset), 정지 거리 원래대로(0.67 m), 정지 목표 지움" vertex="1">
+          <mxGeometry height="36" width="620" x="870" y="3834" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c43" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="⑥ _round_start = 지금 — 이보다 먼저 만들어진 관측은 새 라운드에 쓰지 않는다" vertex="1">
+          <mxGeometry height="36" width="620" x="870" y="3880" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c44" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="새 안전 상태 + 게임 RUNNING을 받으면 FSM이 IDLE → PATROL (N1 ①, N2)" vertex="1">
+          <mxGeometry height="44" width="660" x="850" y="3950" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c45" edge="1" parent="1" source="n5c28" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c29" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c46" edge="1" parent="1" source="n5c29" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c30" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c47" edge="1" parent="1" source="n5c30" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c31" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c48" edge="1" parent="1" source="n5c31" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c32" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c49" edge="1" parent="1" source="n5c31" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="n5c33" value="예">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="1530" y="3406" />
+              <mxPoint x="1530" y="3610" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n5c50" edge="1" parent="1" source="n5c33" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c34" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n5c51" edge="1" parent="1" source="n5c43" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n5c44" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c2" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=16;" value="N6 · return_home_node — 게임 종료 → 도크 앞 Nav2 이동 → Dock 액션 (Boo /robot1, Pumpkin /robot2 공통 코드)" vertex="1">
+          <mxGeometry height="34" width="1520" x="1820" y="3008" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c3" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;game_manager&lt;/b&gt; (PC4)" vertex="1">
+          <mxGeometry height="44" width="230" x="1820" y="3104" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c4" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;dashed=1;" value="&lt;b&gt;안전 감독&lt;/b&gt; (구현 전,&lt;br&gt;test_safety가 대신)" vertex="1">
+          <mxGeometry height="44" width="230" x="1820" y="3156" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c5" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;amcl&lt;/b&gt; (위치추정, PC)" vertex="1">
+          <mxGeometry height="44" width="230" x="1820" y="3208" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c6" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;Create 3&lt;/b&gt; 도킹 센서" vertex="1">
+          <mxGeometry height="44" width="230" x="1820" y="3260" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c7" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E4F4E4;strokeColor=#2E7D32;fontSize=11;" value="&lt;b&gt;운영자 · 팀 노드&lt;/b&gt; (CLI)" vertex="1">
+          <mxGeometry height="44" width="230" x="1820" y="3312" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c8" parent="1" style="swimlane;startSize=26;rounded=1;arcSize=3;html=1;fillColor=none;strokeColor=#6C55B8;fontColor=#6C55B8;fontStyle=1;fontSize=13;" value="return_home_node (Boo: PC1 /robot1 · Pumpkin: PC2 /robot2) — _tick (control_period_s)" vertex="1">
+          <mxGeometry height="2220" width="740" x="2240" y="3060" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c9" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;입력 콜백 5개&lt;/b&gt; 최신 값과 받은 시각만 저장&lt;br&gt;_on_game, _on_safety, _on_pose, _on_dock_status&lt;br&gt;_on_request(Trigger): 게임 RUNNING·PAUSED이면 거절, 아니면 _manual = True" vertex="1">
+          <mxGeometry height="260" width="680" x="2270" y="3100" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c10" edge="1" parent="1" source="n6c3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.1;entryDx=0;entryDy=0;" target="n6c9" value="&lt;b&gt;토픽&lt;/b&gt; /tob/game/state&lt;br&gt;GameState(phase, round_id)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c11" edge="1" parent="1" source="n6c4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.3;entryDx=0;entryDy=0;" target="n6c9" value="&lt;b&gt;토픽&lt;/b&gt; /tob/boo|pumpkin/safety&lt;br&gt;SafetyState(motion_allowed)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c12" edge="1" parent="1" source="n6c5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c9" value="&lt;b&gt;토픽&lt;/b&gt; /robotN/amcl_pose&lt;br&gt;PoseWithCovarianceStamped">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c13" edge="1" parent="1" source="n6c6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.7;entryDx=0;entryDy=0;" target="n6c9" value="&lt;b&gt;토픽&lt;/b&gt; /robotN/dock_status&lt;br&gt;DockStatus(is_docked)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c14" edge="1" parent="1" source="n6c7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#2E7D32;strokeWidth=1.5;fontSize=10;fontColor=#2E7D32;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.9;entryDx=0;entryDy=0;" target="n6c9" value="&lt;b&gt;서비스&lt;/b&gt; /robotN/return_home&lt;br&gt;std_srvs/Trigger">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c15" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="게임 RUNNING 또는 PAUSED?&lt;br&gt;(2 s 안에 받은 상태)" vertex="1">
+          <mxGeometry height="90" width="360" x="2360" y="3395" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c16" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="복귀를 해야 하나?&lt;br&gt;게임 종료(CLEARED·FAILED)&lt;br&gt;또는 명시 요청 또는 _latched" vertex="1">
+          <mxGeometry height="100" width="360" x="2360" y="3520" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c17" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="motion_allowed ?&lt;br&gt;(안전 상태 valid_for_s 안)" vertex="1">
+          <mxGeometry height="90" width="360" x="2360" y="3655" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c18" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;복귀 확정&lt;/b&gt; _latched = True&lt;br&gt;RESET이나 라운드 변경이 와도 끊지 않고 도킹 성공·실패까지 진행&lt;br&gt;start_delay_s 1.5 s 대기 (Boo 컨트롤러가 자기 목표를 먼저 취소할 시간)" vertex="1">
+          <mxGeometry height="100" width="440" x="2320" y="3785" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c19" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="amcl_pose를 받은 적 있나?" vertex="1">
+          <mxGeometry height="80" width="360" x="2360" y="3920" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c20" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="이미 도킹됨?&lt;br&gt;(dock_status.is_docked)" vertex="1">
+          <mxGeometry height="80" width="360" x="2360" y="4035" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c21" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="이미 도크 앞인가? (_at_stage)&lt;br&gt;목표와 ≤ 0.35 m, 방향 차 ≤ 40°" vertex="1">
+          <mxGeometry height="100" width="400" x="2340" y="4150" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c22" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="복귀 안 함. 진행 중이면 _abort()&lt;br&gt;(Nav2 목표·도킹 취소), _manual·_latched 지움" vertex="1">
+          <mxGeometry height="90" width="200" x="2770" y="3395" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c23" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="아무것도 안 함 (IDLE)" vertex="1">
+          <mxGeometry height="50" width="200" x="2770" y="3530" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c24" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="_abort(): 이동·도킹 취소&lt;br&gt;허용이 다시 켜지면 처음부터" vertex="1">
+          <mxGeometry height="70" width="200" x="2770" y="3665" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c25" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="시작 안 함&lt;br&gt;status &quot;WAIT_POSE&quot;, 10 s마다 경고" vertex="1">
+          <mxGeometry height="70" width="200" x="2770" y="3925" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c26" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="DONE (이미 도킹)" vertex="1">
+          <mxGeometry height="56" width="200" x="2770" y="4045" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c27" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;NAV 단계 시작&lt;/b&gt; DockSequence.start()&lt;br&gt;manage_nav2가 참(Pumpkin)이면 _start_nav2():&lt;br&gt;ros2 launch turtlebot4_navigation nav2.launch.py&lt;br&gt;namespace:=robot2 params_file:=nav2.yaml (위치추정은 따로 켜져 있어야 함)" vertex="1">
+          <mxGeometry height="90" width="500" x="2290" y="4290" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c28" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="Nav2 서버가 nav2_ready_timeout_s&lt;br&gt;(90 s) 안에 준비됐나?" vertex="1">
+          <mxGeometry height="90" width="360" x="2360" y="4425" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c29" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;이동 목표 전송&lt;/b&gt; Nav2Client.send_goal(x, y, yaw)&lt;br&gt;도크 앞 = level1.yaml layout.start_poses[robot_key]의 자리,&lt;br&gt;방향 = 시작 방향 + 180° (+ stage_offset_m)  — load_stage_pose()" vertex="1">
+          <mxGeometry height="100" width="480" x="2300" y="4560" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c30" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="이동 결과가 성공인가?&lt;br&gt;(nav_timeout_s 180 s 안에)" vertex="1">
+          <mxGeometry height="90" width="360" x="2360" y="4700" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c31" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;Nav2 끄기&lt;/b&gt; _stop_nav2(): 이 노드가 켠 프로세스 그룹에 SIGINT&lt;br&gt;(도킹 단계부터는 Nav2가 필요 없다. 10 s 안 꺼지면 SIGKILL)" vertex="1">
+          <mxGeometry height="60" width="480" x="2300" y="4835" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c32" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="&lt;b&gt;도킹 요청&lt;/b&gt; Dock.Goal() 전송 (dock_timeout_s 90 s)" vertex="1">
+          <mxGeometry height="56" width="480" x="2300" y="4950" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c33" parent="1" style="rhombus;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="result.is_docked 가 참인가?&lt;br&gt;(도착만으로 완료 처리하지 않는다)" vertex="1">
+          <mxGeometry height="90" width="360" x="2360" y="5045" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c34" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;fontSize=11;" value="DONE — _latched = False, status &quot;DONE: …&quot;" vertex="1">
+          <mxGeometry height="44" width="440" x="2320" y="5180" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c35" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="DockSequence.on_nav_result(False)&lt;br&gt;nav_tries 3까지 retry_wait_s 3 s 뒤 다시,&lt;br&gt;넘으면 FAILED (무한 재시도 없음)" vertex="1">
+          <mxGeometry height="90" width="200" x="2770" y="4425" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c36" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="이동 실패·시간 초과(취소)&lt;br&gt;→ 위와 같이 재시도, 넘으면 FAILED" vertex="1">
+          <mxGeometry height="90" width="200" x="2770" y="4700" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c37" parent="1" style="rounded=1;arcSize=50;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="도킹 실패 → dock_tries 2까지&lt;br&gt;3 s 뒤 도킹 재시도, 넘으면 FAILED" vertex="1">
+          <mxGeometry height="90" width="200" x="2770" y="5045" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c38" edge="1" parent="1" source="n6c9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c15" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c39" edge="1" parent="1" source="n6c15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c22" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c40" edge="1" parent="1" source="n6c15" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c16" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c41" edge="1" parent="1" source="n6c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c23" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c42" edge="1" parent="1" source="n6c16" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c17" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c43" edge="1" parent="1" source="n6c17" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c24" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c44" edge="1" parent="1" source="n6c17" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c18" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c45" edge="1" parent="1" source="n6c18" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c19" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c46" edge="1" parent="1" source="n6c19" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c25" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c47" edge="1" parent="1" source="n6c19" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c20" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c48" edge="1" parent="1" source="n6c20" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c26" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c49" edge="1" parent="1" source="n6c20" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c21" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c50" edge="1" parent="1" source="n6c21" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c32" value="예 → 이동 없이 DOCK 단계로&lt;br&gt;(start(skip_nav=True))">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2255" y="4200" />
+              <mxPoint x="2255" y="4978" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n6c51" edge="1" parent="1" source="n6c21" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c27" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c52" edge="1" parent="1" source="n6c27" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c28" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c53" edge="1" parent="1" source="n6c28" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c35" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c54" edge="1" parent="1" source="n6c28" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c29" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c55" edge="1" parent="1" source="n6c29" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c30" value="결과 대기 (token으로 늦은 결과 거름)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c56" edge="1" parent="1" source="n6c30" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c36" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c57" edge="1" parent="1" source="n6c30" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c31" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c58" edge="1" parent="1" source="n6c31" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c32" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c59" edge="1" parent="1" source="n6c32" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c33" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c60" edge="1" parent="1" source="n6c33" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c37" value="아니오">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c61" edge="1" parent="1" source="n6c33" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#555555;strokeWidth=1.5;fontSize=10;fontColor=#555555;labelBackgroundColor=#FFFFFF;" target="n6c34" value="예">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c62" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;Nav2 프로세스 묶음&lt;/b&gt; (Pumpkin 복귀 때만)&lt;br&gt;planner · controller · bt_navigator …" vertex="1">
+          <mxGeometry height="80" width="290" x="3050" y="4290" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c63" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;bt_navigator&lt;/b&gt;&lt;br&gt;/robotN/navigate_to_pose 액션 서버 (팀 Nav2 이동 흐름 탭)" vertex="1">
+          <mxGeometry height="70" width="290" x="3050" y="4560" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c64" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;fontSize=11;" value="&lt;b&gt;Create 3 도킹 서버&lt;/b&gt;&lt;br&gt;/robotN/dock 액션 (irobot_create_msgs/Dock)" vertex="1">
+          <mxGeometry height="70" width="290" x="3050" y="4950" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c65" parent="1" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#F2F2F2;strokeColor=#555555;fontSize=11;" value="&lt;b&gt;웹 · 운영자&lt;/b&gt; (선택)&lt;br&gt;복귀 진행 상태 표시" vertex="1">
+          <mxGeometry height="56" width="290" x="3050" y="5190" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c66" edge="1" parent="1" source="n6c27" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B03A2E;strokeWidth=1.5;fontSize=10;fontColor=#B03A2E;labelBackgroundColor=#FFFFFF;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c62" value="&lt;b&gt;프로세스&lt;/b&gt; subprocess.Popen(ros2 launch …)&lt;br&gt;새 프로세스 그룹, 로그 /tmp/return_home_nav2_*.log">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c67" edge="1" parent="1" source="n6c31" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B03A2E;strokeWidth=1.5;fontSize=10;fontColor=#B03A2E;labelBackgroundColor=#FFFFFF;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0.5;entryY=1;entryDx=0;entryDy=0;" target="n6c62" value="&lt;b&gt;프로세스&lt;/b&gt; SIGINT (프로세스 그룹)">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="3015" y="4865" />
+              <mxPoint x="3015" y="4400" />
+              <mxPoint x="3195" y="4400" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="n6c68" edge="1" parent="1" source="n6c29" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c63" value="&lt;b&gt;액션&lt;/b&gt; NavigateToPose.Goal(pose: map, x, y, yaw)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c69" edge="1" parent="1" source="n6c32" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#D6760A;strokeWidth=2.5;fontSize=10;fontColor=#D6760A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c64" value="&lt;b&gt;액션&lt;/b&gt; Dock.Goal() → 결과 is_docked(bool)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c70" edge="1" parent="1" source="n6c34" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#6C55B8;strokeWidth=1.5;fontSize=10;fontColor=#6C55B8;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c65" value="&lt;b&gt;토픽&lt;/b&gt; &amp;lt;ns&amp;gt;/return_home/status  std_msgs/String&lt;br&gt;(늦게 구독해도 마지막 값: TRANSIENT_LOCAL)">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c71" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;control.yaml&lt;/b&gt; /robot1/return_home · /robot2/return_home&lt;br&gt;(--params-file, 시작 1회)&lt;br&gt;robot_key boo|pumpkin · safety_topic · require_safety true&lt;br&gt;manage_nav2 false(Boo)|true(Pumpkin) · auto_on_game_end true&lt;br&gt;start_delay_s 1.5 · stage_offset_m 0 · stage_reach_m 0.35 · stage_reach_yaw_deg 40&lt;br&gt;nav_tries 3 · dock_tries 2 · retry_wait_s 3 · nav_timeout_s 180 · dock_timeout_s 90&lt;br&gt;nav2_ready_timeout_s 90" vertex="1">
+          <mxGeometry height="200" width="400" x="1820" y="3440" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c72" parent="1" style="shape=document;boundedLbl=1;size=0.12;align=left;spacingLeft=8;whiteSpace=wrap;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;fontSize=11;" value="&lt;b&gt;level1.yaml&lt;/b&gt; (TOB_LEVEL_PATH)&lt;br&gt;layout.start_poses[robot_key]&lt;br&gt;boo (−3.37, −1.61) · pumpkin (−0.7, 3.0)&lt;br&gt;→ 도크 앞 = 이 자리 + 방향 180°" vertex="1">
+          <mxGeometry height="100" width="400" x="1820" y="3680" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c73" edge="1" parent="1" source="n6c71" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.12;entryDx=0;entryDy=0;" target="n6c8" value="&lt;b&gt;YAML&lt;/b&gt; 파라미터 전체">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="n6c74" edge="1" parent="1" source="n6c72" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor=#B08A00;strokeWidth=1.5;fontSize=10;fontColor=#B08A00;labelBackgroundColor=#FFFFFF;dashed=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="n6c29" value="&lt;b&gt;YAML&lt;/b&gt; start_poses 중 robot_key 항목만">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="2230" y="3730" />
+              <mxPoint x="2230" y="4610" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c3" parent="1" style="rounded=0;html=1;fillColor=#FFFFFF;strokeColor=#999999;" value="" vertex="1">
+          <mxGeometry height="150" width="430" x="1309" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c4" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="&lt;b&gt;범례&lt;/b&gt;" vertex="1">
+          <mxGeometry height="18" width="100" x="1319" y="24" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c5" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#6C55B8;strokeWidth=1.5;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1321" y="54" as="sourcePoint" />
+            <mxPoint x="1365" y="54" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c6" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="토픽" vertex="1">
+          <mxGeometry height="18" width="140" x="1373" y="45" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c7" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#D6760A;strokeWidth=2.5;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1321" y="76" as="sourcePoint" />
+            <mxPoint x="1365" y="76" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c8" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="액션" vertex="1">
+          <mxGeometry height="18" width="140" x="1373" y="67" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c9" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#2E7D32;strokeWidth=1.5;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1321" y="98" as="sourcePoint" />
+            <mxPoint x="1365" y="98" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c10" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="서비스" vertex="1">
+          <mxGeometry height="18" width="140" x="1373" y="89" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c11" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#555555;strokeWidth=1.5;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1321" y="120" as="sourcePoint" />
+            <mxPoint x="1365" y="120" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c12" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="함수 호출 (인자)" vertex="1">
+          <mxGeometry height="18" width="140" x="1373" y="111" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c13" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#555555;strokeWidth=1.5;dashed=1;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1531" y="54" as="sourcePoint" />
+            <mxPoint x="1575" y="54" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c14" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="반환값 · 결과" vertex="1">
+          <mxGeometry height="18" width="150" x="1583" y="45" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c15" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#B08A00;strokeWidth=1.5;dashed=1;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1531" y="76" as="sourcePoint" />
+            <mxPoint x="1575" y="76" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c16" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="YAML 읽기" vertex="1">
+          <mxGeometry height="18" width="150" x="1583" y="67" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c17" edge="1" parent="1" style="endArrow=block;endFill=1;html=1;strokeColor=#B03A2E;strokeWidth=1.5;dashed=1;" value="">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="1531" y="98" as="sourcePoint" />
+            <mxPoint x="1575" y="98" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="pc1c18" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="프로세스 실행 · 종료" vertex="1">
+          <mxGeometry height="18" width="150" x="1583" y="89" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c19" parent="1" style="rounded=1;arcSize=20;html=1;fillColor=#EDE6FA;strokeColor=#6C55B8;" value="" vertex="1">
+          <mxGeometry height="16" width="16" x="1321" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c20" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="Boo 코드" vertex="1">
+          <mxGeometry height="18" width="100" x="1343" y="143" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c21" parent="1" style="rounded=1;arcSize=20;html=1;fillColor=#F2F2F2;strokeColor=#555555;" value="" vertex="1">
+          <mxGeometry height="16" width="16" x="1409" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c22" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="다른 팀" vertex="1">
+          <mxGeometry height="18" width="100" x="1431" y="143" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c23" parent="1" style="rounded=1;arcSize=20;html=1;fillColor=#E3F1FA;strokeColor=#2B78B0;" value="" vertex="1">
+          <mxGeometry height="16" width="16" x="1499" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c24" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="Nav2 · Create 3" vertex="1">
+          <mxGeometry height="18" width="100" x="1521" y="143" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c25" parent="1" style="rounded=1;arcSize=20;html=1;fillColor=#FFF6D6;strokeColor=#B08A00;" value="" vertex="1">
+          <mxGeometry height="16" width="16" x="1629" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="pc1c26" parent="1" style="text;html=1;align=left;verticalAlign=middle;fontSize=11;spacing=0;" value="설정 · 지도" vertex="1">
+          <mxGeometry height="18" width="100" x="1651" y="143" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

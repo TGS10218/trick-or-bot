@@ -14,8 +14,9 @@ ROS, Nav2에 의존하지 않아 로봇 없이 시험할 수 있다.
   1이 되면 CHASE. 안 보이면 suspicion_decay_s에 걸쳐 줄어 0이 되면 PATROL.
   계속 보이면 SUSPECT에 머무는 시간은 정확히 suspicion_fill_s(3초)이다.
 - CHASE: 마지막 관측 위치로 계속 이동한다. lost_timeout_s 동안 못 보면 SEARCH.
-- SEARCH: 마지막 관측 위치로 가서 search_hold_s만큼 머문 뒤 PATROL.
-  (Lv1은 수색이 없으므로 search_hold_s=0.) 도중에 보이면 곧바로 CHASE.
+- SEARCH: 마지막 관측 위치로 가서 두리번거리고(look_around, 제자리 회전: 호출자가 CmdKind.LOOK을 받아 실행하고
+  끝나면 on_look_done()으로 알린다) search_hold_s만큼 머문 뒤 PATROL. 도중에 보이면 곧바로 CHASE.
+  (두리번거림은 Lv1부터 한다: 팀 합의 2026-10-12. look_around=False이면 도착 즉시 머무는 시간만 기다린다.)
 [실패 처리]
 오래된 관측은 호출자가 걸러서 None으로 넘긴다. 이동 실패는 도착으로 취급하지 않는다.
 순찰 목표가 연달아 max_goal_failures번 실패하면 멈추고 사유를 남긴다.
@@ -44,6 +45,7 @@ class CmdKind(IntEnum):
     NONE = 0   # 하던 대로 둔다
     GOTO = 1   # target으로 이동 (이미 같은 목표면 호출자가 다시 보내지 않는다)
     STOP = 2   # 진행 중인 이동을 취소하고 서 있는다
+    LOOK = 3   # 그 자리에서 두리번거린다(제자리 회전). 끝나면 호출자가 on_look_done()으로 알린다
 
 
 @dataclass
@@ -65,8 +67,12 @@ class FsmConfig:
     suspicion_decay_s: float = 3.0
     # 추격 중 이 시간[s] 동안 관측이 없으면 놓친 것으로 보고 SEARCH로 간다.
     lost_timeout_s: float = 1.0
-    # SEARCH 지점에 도착한 뒤 머무는 시간 [s]. Lv1은 수색 연출이 없으므로 0(도착하면 바로 순찰).
+    # SEARCH 지점에 도착해 두리번거리기를 마친 뒤 더 머무는 시간 [s]. 0이면 두리번거리기가 끝나는 즉시 순찰로 돌아간다.
     search_hold_s: float = 0.0
+    # True이면 수색 지점에 도착했을 때 두리번거린다(Lv1부터). False이면 하지 않는다.
+    look_around: bool = True
+    # 두리번거리기를 시작한 뒤 이 시간[s]이 지나도 끝났다는 알림이 없으면 끝난 것으로 본다(동작이 멈춰도 수색이 끝나게).
+    look_timeout_s: float = 10.0
     # SEARCH 지점까지 가는 데 쓸 최대 시간 [s]. 넘으면 못 간 채로 수색을 끝낸다.
     search_timeout_s: float = 15.0
     # 순찰 목표가 연속으로 이만큼 실패하면 멈추고 사유를 남긴다 [회].
@@ -93,6 +99,8 @@ class BooFsm:
         self._state_s = 0.0          # 현재 상태에 머문 시간
         self._arrived = False        # SEARCH의 목표에 도착했는지
         self._since_arrival = 0.0    # 도착한 뒤 흐른 시간
+        self._look_sent = False      # 두리번거리기 명령을 이미 냈는지
+        self._look_done = False      # 두리번거리기가 끝났다고 알림을 받았는지
         self._failures = 0           # 순찰 목표 연속 실패 횟수
         self._fail_stop_s = 0.0      # 연속 실패로 멈춘 뒤 흐른 시간
 
@@ -122,6 +130,23 @@ class BooFsm:
         self._failures = 0
         self._fail_stop_s = 0.0
         self._go(Behavior.IDLE, '라운드 초기화')
+
+    def on_look_done(self) -> None:
+        """두리번거리기가 끝났거나 할 수 없게 됐을 때(서버 없음·중단 포함) 알린다. SEARCH가 아니면 무시한다."""
+        if self.behavior == Behavior.SEARCH and not self._look_done:
+            self._look_done = True
+            self._since_arrival = 0.0     # search_hold_s는 두리번거리기가 끝난 시점부터 센다
+
+    def lose_detection(self) -> None:
+        """망토가 켜질 때 직접 감지의 의심을 지우되 순찰·수색 기억은 보존한다.
+
+        CHASE는 기존 lost_timeout_s 뒤 발동 전 last_seen을 수색한다. 호출자는
+        현재 추격 목표를 취소하고, 이 뒤의 차단된 관측을 step()에 넣지 않아야 한다.
+        """
+        self.suspicion = 0.0
+        self._unseen_s = 0.0
+        if self.behavior == Behavior.SUSPECT:
+            self._go(Behavior.PATROL, '망토로 직접 감지 해제')
 
     def on_nav_result(self, success: bool, canceled: bool = False) -> None:
         """진행 중이던 목표가 끝났을 때 알린다. canceled는 우리가 취소한 경우다.
@@ -220,9 +245,15 @@ class BooFsm:
         if seen is not None:
             self._go(Behavior.CHASE, '수색 중 재발견')
             return Command(CmdKind.GOTO, seen, self.reason)
-        # 도착한 뒤 search_hold_s가 지났거나, 가는 데 search_timeout_s를 넘기면 수색을 끝낸다.
-        done_waiting = self._arrived and self._since_arrival >= self.cfg.search_hold_s
-        if done_waiting or self._state_s >= self.cfg.search_timeout_s:
+        # 도착해서 두리번거리기가 끝나고 search_hold_s가 지났거나, 도착 전에 가는 데 search_timeout_s를 넘기면 수색을 끝낸다.
+        # (도착한 뒤의 두리번거리기는 search_timeout_s에 넣지 않고 look_timeout_s로 따로 제한한다.)
+        if self._arrived and self.cfg.look_around and not self._look_sent:
+            self._look_sent = True
+            self._since_arrival = 0.0     # 머무는 시간은 두리번거리기가 끝난 뒤부터 센다
+            return Command(CmdKind.LOOK, reason='수색 지점에서 두리번거림')
+        looked = (not self.cfg.look_around) or self._look_done or self._since_arrival >= self.cfg.look_timeout_s
+        done_waiting = self._arrived and looked and self._since_arrival >= self.cfg.search_hold_s
+        if done_waiting or (not self._arrived and self._state_s >= self.cfg.search_timeout_s):
             self.suspicion = 0.0
             self._go(Behavior.PATROL, '수색 종료')
             return Command(CmdKind.NONE, reason=self.reason)
@@ -235,4 +266,6 @@ class BooFsm:
         self.reason = reason
         self._state_s = 0.0
         self._since_arrival = 0.0
+        self._look_sent = False
+        self._look_done = False
         self._arrived = False

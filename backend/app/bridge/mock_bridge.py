@@ -18,6 +18,9 @@ GRID_STEP = 0.5          # 바닥 격자 간격 (m)
 MARK_R = 0.10            # 사탕 자리 바닥 표시 반지름 (m). 실제 아레나의 바닥 테이프 역할
 NEAR = 0.05              # 이보다 가까운 점은 잘라 낸다 (m)
 WALL_H = 0.6             # 판자벽 높이 (m), SR-015
+PUMPKIN_R = 0.17         # 부우 카메라에 그리는 펌킨(TurtleBot 4) 반지름 (m), mock 전용 대략값
+PUMPKIN_H = 0.35         # 높이 (m)
+DETECTION_TIMEOUT_S = 0.5  # 부우 카메라 화면을 그린 지 이만큼 지나면 감지 상자를 버린다
 MOCK_BATTERY = {"pumpkin": 0.82, "boo": 0.67}  # 가짜 배터리 (0~1)
 MOCK_DOCK_S = 2.0        # 가짜 도킹·언도킹에 걸리는 시간 (s)
 # 가짜 Collision Monitor: ros2_ws tob_safety/config/collision_monitor.yaml의 전방 사각형(forward)과 맞춘다
@@ -87,6 +90,19 @@ def _segs_cross(a, b, c, d) -> bool:
         return (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0])
     d1, d2, d3, d4 = side(c, d, a), side(c, d, b), side(a, b, c), side(a, b, d)
     return (d1 * d2 <= 0) and (d3 * d4 <= 0) and not (d1 == d2 == 0)
+
+
+def _draw_pumpkin_body(draw, bounds):
+    """Rasterize tiny projected bodies without Pillow's inverted inner rectangle."""
+    x0, y0, x1, y1 = (round(value) for value in bounds)
+    width, height = x1 - x0, y1 - y0
+    colors = {'fill': (255, 136, 46), 'outline': (150, 70, 10), 'width': 2}
+    if min(width, height) < 4:
+        draw.rectangle((x0, y0, x1, y1), **colors)
+    else:
+        # Integer coordinates and a radius capped by BOTH dimensions leave room
+        # for the two-pixel outline even when the object is clipped at the edge.
+        draw.rounded_rectangle((x0, y0, x1, y1), radius=min(width, height) // 3, **colors)
 
 
 class _MockBooBrain:
@@ -177,7 +193,8 @@ class MockBridge(Bridge):
     """가짜 펌킨: 마지막 cmd_vel을 시간에 대해 적분해 움직이고, 가짜 카메라 JPEG를 만든다.
 
     벽은 Collision Monitor를 흉내 낸다: 전진 명령일 때 로봇 앞 사각형 안에 벽이 있으면 정지한다
-    (전진+회전도 정지, 후진·제자리 회전은 통과).
+    (전진+회전도 정지, 제자리 회전은 통과).
+    mock에서는 후진하지 않는다: 음수 선속도는 0으로 바꾸고 회전만 남긴다.
 
     가짜 부우는 순찰선을 왕복하고, 관리자 회수(override) 중에는 펌킨처럼 속도 명령을 적분한다.
     도킹은 요청 MOCK_DOCK_S초 뒤 상태만 뒤집고, 배터리는 고정 값이다.
@@ -195,6 +212,9 @@ class MockBridge(Bridge):
         self._patrol = [(p["x"], p["y"]) for p in level["boo_patrol"]]
         self._boo_speed = float(ROBOT["boo"]["mock_speed"])
         self._t_start = time.monotonic()
+        self._boo_frozen_at = None
+        self._pumpkin_cloaked = False
+        self._detection_after = 0.0
         m = level["map"]
         self._walls = _wall_segments(m)
         self._blocked = False
@@ -208,6 +228,7 @@ class MockBridge(Bridge):
         self._dock_busy: dict[str, str | None] = {"pumpkin": None, "boo": None}
         self._sink: VideoSink | None = None
         self._boo_sink: VideoSink | None = None
+        self._boo_view: tuple[list[float] | None, float] = (None, 0.0)  # 부우 카메라에 보인 펌킨 상자 (0~1), 그린 시각
         self._running = False
         self._cam_thread = threading.Thread(target=self._camera_loop, daemon=True)
 
@@ -244,9 +265,11 @@ class MockBridge(Bridge):
             self._walls = walls
             self._bounds = (m['ox'], m['oy'], m['ox'] + m['w'] * m['res'], m['oy'] + m['h'] * m['res'])
             self._t_start = time.monotonic()
+            self._boo_frozen_at = None
             self._boo_brain.reset()
 
     def send_cmd(self, lin: float, ang: float) -> None:
+        lin = max(lin, 0.0)  # mock은 후진 없음 (S·S+A/D는 정지·제자리 회전)
         with self._lock:
             self._blocked = lin > 0 and self._wall_ahead()
             if self._blocked:
@@ -276,6 +299,8 @@ class MockBridge(Bridge):
 
     def send_boo_cmd(self, lin: float, ang: float) -> None:
         with self._lock:
+            if self._boo_frozen_at is not None:
+                return
             if self._boo_body is not None:  # 회수 중이 아니면 자율(순찰) 중이므로 무시한다
                 self._boo_body.set_cmd(lin, ang)
 
@@ -290,7 +315,7 @@ class MockBridge(Bridge):
 
     def robot_status(self, robot: str) -> dict:
         return {"docked": self._docked[robot], "battery": MOCK_BATTERY[robot],
-                "dock_busy": self._dock_busy[robot]}
+                "dock_busy": self._dock_busy[robot], "start_ready": True}  # mock 로봇은 항상 시작 준비 완료
 
     async def dock(self, robot: str, undock: bool = False) -> str | None:
         if robot not in self._docked:
@@ -309,12 +334,46 @@ class MockBridge(Bridge):
         return None
 
     # ---- 가짜 부우 의심 게이지 ----
+    def set_boo_frozen(self, frozen: bool) -> None:
+        with self._lock:
+            now = time.monotonic()
+            if frozen and self._boo_frozen_at is None:
+                self._boo_frozen_at = now
+                self._boo_brain._t = now
+                if self._boo_body is not None:
+                    self._boo_body.set_cmd(0.0, 0.0)
+            elif not frozen and self._boo_frozen_at is not None:
+                self._t_start += now - self._boo_frozen_at
+                self._boo_frozen_at = None
+                self._boo_brain._t = now
+
+    def set_pumpkin_cloaked(self, cloaked: bool) -> None:
+        if self._pumpkin_cloaked == cloaked:
+            return
+        self._pumpkin_cloaked = cloaked
+        self._detection_after = time.monotonic()
+        if cloaked:
+            # Lose the direct target immediately, without freezing patrol or
+            # touching raw camera rendering/pose estimation.
+            self._boo_brain.bs = 'search' if self._boo_brain.bs == 'chase' else 'patrol'
+            self._boo_brain.sg = 0.0
+            self._boo_brain._timer = 0.0
+            self._boo_brain._t = time.monotonic()
+
     def boo_state(self, active: bool) -> dict | None:
         if not active:
             self._boo_brain.reset()
-        else:
-            self._boo_brain.step(self._in_boo_light())
+        elif self._boo_frozen_at is None:
+            self._boo_brain.step(not self._pumpkin_cloaked and self._in_boo_light())
         return {"bs": self._boo_brain.bs, "sg": round(self._boo_brain.sg, 3), "round": None}
+
+    def boo_detection(self) -> list[float] | None:
+        """손전등에 들어온 펌킨만 "감지"한다 (의심 게이지와 같은 판정). 상자는 부우 카메라를 그릴 때 계산한다."""
+        box, at = self._boo_view
+        if (self._pumpkin_cloaked or at <= self._detection_after or box is None
+                or time.monotonic() - at > DETECTION_TIMEOUT_S or not self._in_boo_light()):
+            return None
+        return box
 
     def _in_boo_light(self) -> bool:
         """펌킨이 부우 손전등 부채꼴(반각·거리) 안에 있고, 둘 사이에 벽이 없으면 True."""
@@ -347,7 +406,8 @@ class MockBridge(Bridge):
         total = sum(lengths)
         if total == 0:
             return None
-        s = (time.monotonic() - self._t_start) * self._boo_speed % total
+        now = self._boo_frozen_at if self._boo_frozen_at is not None else time.monotonic()
+        s = (now - self._t_start) * self._boo_speed % total
         for ((ax, ay), (bx, by)), length in zip(legs, lengths):
             if length == 0:
                 continue
@@ -380,6 +440,28 @@ class MockBridge(Bridge):
         gy = [y0 + i * GRID_STEP for i in range(int((y1 - y0) / GRID_STEP) + 1)]
         period = 1.0 / CAMERA_FPS
         seq = 0
+
+        def draw_pumpkin(d, to_cam, proj, bx, by):
+            """부우 카메라에 펌킨을 주황 몸통으로 그리고 화면 상자 (x0, y0, x1, y1) px를 돌려준다.
+            벽에 가리거나 카메라 뒤·화면 밖이면 그리지 않고 None."""
+            px, py, _ = self.pumpkin_pose()
+            if any(_segs_cross((bx, by), (px, py), a, b) for a, b in self._walls):
+                return None
+            ring = [(px + PUMPKIN_R * math.cos(a), py + PUMPKIN_R * math.sin(a))
+                    for a in (2 * math.pi * k / 12 for k in range(12))]
+            pts = [to_cam(qx, qy, z) for qx, qy in ring for z in (0.0, PUMPKIN_H)]
+            if any(p[2] < NEAR for p in pts):
+                return None
+            uv = [proj(p) for p in pts]
+            x0, y0 = max(0.0, min(u for u, _ in uv)), max(0.0, min(v for _, v in uv))
+            x1, y1 = min(float(w), max(u for u, _ in uv)), min(float(h), max(v for _, v in uv))
+            if x1 - x0 < 2 or y1 - y0 < 2:
+                return None
+            _draw_pumpkin_body(d, (x0, y0, x1, y1))
+            ew, ey = (x1 - x0) / 7, y0 + (y1 - y0) * 0.38  # 눈 두 개
+            for ex in (x0 + (x1 - x0) * 0.32, x0 + (x1 - x0) * 0.68):
+                d.polygon([(ex - ew, ey + ew), (ex + ew, ey + ew), (ex, ey - ew)], fill=(60, 25, 5))
+            return x0, y0, x1, y1
 
         def render(x: float, y: float, yaw: float, stamp: float, label: str):
             """로봇 자세에서 본 가짜 카메라 JPEG와 카메라 자세."""
@@ -453,6 +535,11 @@ class MockBridge(Bridge):
                 if pts:
                     shade = (92, 70, 58) if a[1] == b[1] else (120, 92, 72)  # 가로·세로 면 밝기 차이
                     d.polygon(pts, fill=shade, outline=(60, 44, 36))
+            if label == "BOO":
+                box = draw_pumpkin(d, to_cam, proj, x, y)
+                self._boo_view = (box and [round(v, 3) for v in
+                                           ((box[0] + box[2]) / 2 / w, (box[1] + box[3]) / 2 / h,
+                                            (box[2] - box[0]) / w, (box[3] - box[1]) / h)], time.monotonic())
             clock = datetime.fromtimestamp(stamp).strftime("%H:%M:%S.%f")[:-3]
             d.text((20, 20), clock, font=big, fill=(255, 255, 255))
             d.text((20, 76), f"MOCK {label} cam #{seq}  {w}x{h}",

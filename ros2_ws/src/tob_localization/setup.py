@@ -27,6 +27,7 @@ setup(
     },
     entry_points={
         'console_scripts': [
+            'webcam_localizer_node = tob_localization.webcam_localizer_node:main',
             'robot_pose_node = tob_localization.robot_pose_node:main',
             'target_localizer_node = tob_localization.target_localizer_node:main',
         ],

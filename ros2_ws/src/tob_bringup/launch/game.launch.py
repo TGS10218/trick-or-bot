@@ -59,4 +59,6 @@ def generate_launch_description():
              output='screen',
              parameters=[LaunchConfiguration('control_params'),
                          {'use_sim_time': ParameterValue(use_sim_time, value_type=bool)}]),
+        Node(package='tob_sound', executable='robot_sound_node', name='robot_sound_node',
+             output='screen'),
     ])

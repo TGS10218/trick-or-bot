@@ -16,6 +16,10 @@ _LOADER_PATH = BACKEND_DIR.parent / 'ros2_ws/src/tob_game/tob_game/level_loader.
 _spec = importlib.util.spec_from_file_location('tob_shared_level_loader', _LOADER_PATH)
 _loader = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_loader)
+_interaction_spec = importlib.util.spec_from_file_location(
+    'tob_shared_interactions', _LOADER_PATH.with_name('interactions.py'))
+interaction_rules = importlib.util.module_from_spec(_interaction_spec)
+_interaction_spec.loader.exec_module(interaction_rules)
 LevelConfigError = _loader.LevelConfigError
 load_common_level = _loader.load_level
 load_requested_level = _loader.load_requested_level
@@ -96,6 +100,12 @@ def load_level_config(display_path, level_path=None):
         'gate': {'x': layout['exit_zone']['position']['x'],
                  'y': layout['exit_zone']['position']['y'], 'yaw': display['gate_yaw_rad']},
         'gate_enter_r': layout['exit_zone']['radius_m'],
+        'art_zones': deepcopy(layout.get('art_zones', {'treat': [], 'webcam': []})),
+        'items': deepcopy(layout.get('items', [])),
+        # 트릿존: 없는 레벨은 빈 목록. 반경·머무는 시간은 존마다 따로 줄 수 있다
+        'treat_zones': [{'id': z['id'], 'x': z['position']['x'], 'y': z['position']['y'],
+                         'r': z.get('radius_m', 0.3), 'hold': z.get('hold_s', 3.0)}
+                        for z in layout.get('treat_zones', [])],
         '_level_path': str(common_path), '_display_path': str(display_path),
         '_map_path': str(config_path(display['map_yaml'], display_path)),
         '_common_level': common,
@@ -154,7 +164,11 @@ def public_session(cfg: dict, *, cam=None, mock=False) -> dict:
         "time": cfg["time_limit_s"],
         "pickR": cfg["pick_radius_m"],
         "candies": cfg["candies"],
+        "treatZones": cfg.get("treat_zones", []),   # 트릿존이 없는 레벨은 빈 목록
+        "items": deepcopy(cfg.get('items', [])),
         "pumpkinStart": cfg["pumpkin_start"],
+        # Visual placements only: these do not activate rules or CCTV detection.
+        "artZones": deepcopy(cfg.get("art_zones", {"treat": [], "webcam": []})),
         # 옛 화면의 필드는 유지하되 중심·반경은 공통 탈출존에서 파생한다.
         "gate": {**cfg["gate"], "front": 0.0, "zoneR": cfg["gate_enter_r"],
                  "dwell": 0.0, "enterR": cfg["gate_enter_r"]},

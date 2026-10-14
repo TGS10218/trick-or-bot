@@ -4,9 +4,25 @@
 //   /ws/video     : 44바이트 헤더 + JPEG
 import { cameraToPixel, makeOccluded, mapToCamera, unpackOcc } from './geometry.js';
 import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './sprites.js';
+import { booStateFromHud } from './booAnimation.js';
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
+// 먹어 둔 아이템 사용: 1 = 모래시계, 2 = 투명망토. e.code라 한글 입력 상태에서도 동작
+const USE_ITEM_KEYS = new Map([['Digit1', 'hourglass'], ['Numpad1', 'hourglass'], ['Digit2', 'cloak'], ['Numpad2', 'cloak']]);
+// 서버가 items[].kind를 주지만, 종류가 없던 예전 메시지의 보유 아이템은 모래시계다
+const itemKind = (item) => item.kind ?? 'hourglass';
 const HEARTBEAT_MS = 100;
+const PUMPKIN_START_METERS = 0.015;  // 서버의 1cm 양자화 경계에서 오가는 값으로 걷기를 시작하지 않는다
+const PUMPKIN_MOVE_METERS = 0.005;
+const PUMPKIN_STOP_MIN_MS = 400;
+const PUMPKIN_STOP_MAX_MS = 1200;   // 1cm/s 이동도 1cm 반올림 좌표는 약 1초마다 바뀐다
+const PUMPKIN_POSE_PERIOD_MS = 200;
+const PUMPKIN_POSE_FRESH_MS = 650;   // 200ms pose 약 3회 누락 시 표시만 IDLE; pose·로봇·게임 판정은 그대로
+const PUMPKIN_EVENT_LIMIT = 32;
+// 게임패드 (브라우저 Gamepad API, PS4 · Xbox 표준 배치): 왼쪽 스틱 또는 방향키 → W/A/S/D 비트
+const PAD_POLL_MS = 50;                // 게임패드는 이벤트가 없어 직접 읽는다 (20 Hz)
+const PAD_DEADZONE = 0.5;              // 스틱을 이만큼 이상 밀어야 누른 것으로 본다
+const PAD_UP = 12, PAD_DOWN = 13, PAD_LEFT = 14, PAD_RIGHT = 15;  // 표준 배치의 방향키 버튼 번호
 const HEADER = 44, FLAG_POSE = 1;
 const CANDY_R = 0.08;                  // 사탕 크기 기준 반지름 (m)
 const GATE_W = 0.5;                    // 탈출문 폭 (m)
@@ -29,13 +45,32 @@ export class GameEngine {
     this.occluded = () => false;
     this.pose = null;                  // 펌킨 [x, y, yaw], 5 Hz
     this.boo = null;                   // 부우 [x, y, yaw], 5 Hz
+    // Animation input is unknown until an actual HUD packet arrives. Legacy
+    // bs='patrol' merges ROS IDLE/PATROL and stale state; it cannot recover them.
+    this.booState = null;
+    this.pumpkinAnimation = { generation: 0, moving: false, movingUntil: null, events: [] };
+    this.pumpkinEventId = 0;
+    this.pumpkinMotionPose = null;
+    this.pumpkinMotionAnchor = null;
+    this.pumpkinMotionProgress = null;
+    this.pumpkinMotionDirection = null;
+    this.pumpkinMotionProgressAt = null;
+    this.pumpkinStopMs = PUMPKIN_STOP_MIN_MS;
+    this.pumpkinItems = new Set();
+    this.pumpkinItemBaselinePending = true;
+    this.pumpkinItemRound = undefined;
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
     this.collected = new Set();
+    this.treatDone = new Set();        // 서버가 완료를 알린 트릿존 (미니맵 표시용)
+    this.treatEvents = new Set();    // completed event IDs, separate from display snapshots
+    this.interactions = null;
+    this.interactionSnapshotPending = true;
     this.gate = { op: null, dw: null, need: 0 };
     this.gateOpenAt = null;            // 문이 열리기 시작한 시각 (performance.now)
     this.pendingGone = new Map();      // id → {ts, rx} 획득 측정
     this.debug = true;
     this.busy = false;
+    this.spectator = false;            // 관전 모드: 다른 화면이 플레이 중이라 보기만 한다. 한 번 켜지면 이 화면을 나갈 때까지 유지
     this.connected = false;
     this.error = null;
     this.levelConflict = false;
@@ -43,13 +78,20 @@ export class GameEngine {
     this.pick = null;                  // 마지막 획득 측정 결과
     this.hud = { hp: 3, max: 3, bs: 'patrol', sg: 0, cc: 0 };  // 하트·부우 상태·의심 게이지·CCTV 감지
     this.hit = null;                   // 마지막 피격 {n, hp} (BOO!! 연출용)
+    this.treatHit = null;              // 마지막 트릿존 완료 {n, id} (완료 빵빠레용, 늦게 들어온 화면은 울리지 않는다)
     this.wall = false;                 // 벽이 가까워 전진이 막히는 중 (Collision Monitor)
+    this.notReady = undefined;         // 시작 준비 안내: undefined = 아직 모름, null = 펌킨·부우 모두 start_ready, 문자열 = 시작할 수 없는 이유
+    this.det = null;                   // 부우 카메라의 펌킨 감지 상자 [cx, cy, w, h] (0~1), 없으면 null
 
     this.ws = null; this.wsVideo = null;
     this.gameReconnect = null; this.videoReconnect = null;
     this.seq = 0; this.mask = 0; this.heartbeat = null;
+    this.keyMask = 0;                  // 키보드로 누른 비트
+    this.padMask = 0;                  // 게임패드로 누른 비트 (마지막으로 읽은 값)
+    this.pad = null;                   // 연결된 게임패드 이름, 없으면 null
     this.rtt = null; this.clockOffset = null; this.offsetSamples = [];
     this.pending = null; this.decoding = false; this.lastFrame = null;
+    this.videoOn = false;              // 카메라 보기일 때만 /ws/video를 연다 (setVideo)
     this.vs = { frames: 0, bytes: 0, dropped: 0, lat: [], noPose: 0 };
     this.gs = { bytes: 0, msgs: 0 };
     this.stats = '';
@@ -78,7 +120,7 @@ export class GameEngine {
 
     this.onKeyDown = this.onKeyDown.bind(this);
     this.onKeyUp = this.onKeyUp.bind(this);
-    this.onBlur = () => this.setMask(0);
+    this.onBlur = () => { this.keyMask = 0; this.setMask(this.padMask); };  // 창을 벗어나면 키보드 키는 뗀 것으로
     this.onVisibility = () => { if (document.hidden) this.setMask(0); };
     addEventListener('keydown', this.onKeyDown);
     addEventListener('keyup', this.onKeyUp);
@@ -86,9 +128,10 @@ export class GameEngine {
     document.addEventListener('visibilitychange', this.onVisibility);
 
     this.connectGame();
-    this.connectVideo();
+    if (this.videoOn) this.connectVideo();
     this.timers.push(setInterval(() => this.send({ t: 'ping', s: ++this.seq, c: performance.now() }), 2000));
     this.timers.push(setInterval(() => this.updateStats(), 1000));
+    if (navigator.getGamepads) this.timers.push(setInterval(() => this.pollPad(), PAD_POLL_MS));
     this.emit();
   }
 
@@ -115,10 +158,17 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
-      collected: [...this.collected], busy: this.busy, connected: this.connected, mask: this.mask,
-      debug: this.debug, toast: this.toast, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
-      hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit,
-      pose: this.pose, boo: this.boo, wall: this.wall,
+      collected: [...this.collected], treats: [...this.treatDone], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
+      debug: this.debug, toast: this.toast, notReady: this.notReady, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
+      hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit, treatHit: this.treatHit,
+      pose: this.pose, boo: this.boo, booState: this.connected ? this.booState : null,
+      pumpkinAnimation: {
+        ...this.pumpkinAnimation,
+        moving: this.connected && !this.levelConflict && this.game.s === 'run'
+          && this.pumpkinAnimation.moving && performance.now() <= this.pumpkinAnimation.movingUntil,
+        events: [...this.pumpkinAnimation.events],
+      },
+      wall: this.wall, det: this.det, interactions: this.interactions,
     };
   }
 
@@ -127,13 +177,112 @@ export class GameEngine {
   remainingSec() {
     const g = this.game;
     if (g.s === 'ready' || g.t0 == null) return g.dur;
-    if (g.s === 'paused' || g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 서버가 보낸 경과시간에서 멈춤
+    if (g.frozen || g.s === 'paused' || g.s === 'clear' || g.s === 'over') return g.el == null ? 0 : Math.max(0, g.dur - g.el);  // 서버가 보낸 경과시간에서 멈춤
     return Math.max(0, g.t0 + g.dur - this.serverNow());
   }
   gateProgress() {
     return this.gate.op == null ? 0 : 1;  // 서버가 알린 탈출 가능 상태만 표시한다
   }
   allCollected() { return !!this.session && this.collected.size === this.session.candies.length; }
+
+  // Animation events retain their order across React's batched renders. A full
+  // snapshot starts a new generation; its already-collected objects stay silent.
+  resetPumpkinAnimation() {
+    this.pumpkinAnimation = { generation: this.pumpkinAnimation.generation + 1, moving: false, movingUntil: null, events: [] };
+    this.resetPumpkinMotion();
+    this.pumpkinItems.clear();
+    this.pumpkinItemBaselinePending = true;
+    this.pumpkinItemRound = undefined;
+  }
+
+  resetPumpkinMotion() {
+    this.pumpkinMotionPose = null;
+    this.pumpkinMotionAnchor = null;
+    this.pumpkinMotionProgress = null;
+    this.pumpkinMotionDirection = null;
+    this.pumpkinMotionProgressAt = null;
+    this.pumpkinStopMs = PUMPKIN_STOP_MIN_MS;
+    this.pumpkinAnimation.moving = false;
+    this.pumpkinAnimation.movingUntil = null;
+  }
+
+  updatePumpkinMotion(pose) {
+    const now = performance.now();
+    if (!this.connected || this.game.s !== 'run' || !Array.isArray(pose)
+      || !Number.isFinite(pose[0]) || !Number.isFinite(pose[1])) {
+      this.resetPumpkinMotion();
+      return;
+    }
+    // A returning pose is a fresh baseline, not movement from the stale pose.
+    const previous = now <= this.pumpkinAnimation.movingUntil ? this.pumpkinMotionPose : null;
+    this.pumpkinMotionPose = pose;
+    this.pumpkinAnimation.movingUntil = now + PUMPKIN_POSE_FRESH_MS;
+    if (!previous) {
+      this.pumpkinAnimation.moving = false;
+      this.pumpkinMotionAnchor = pose;
+      this.pumpkinMotionProgress = pose;
+      this.pumpkinMotionDirection = null;
+      this.pumpkinMotionProgressAt = null;
+      this.pumpkinStopMs = PUMPKIN_STOP_MIN_MS;
+      return;
+    }
+
+    const progress = this.pumpkinMotionProgress;
+    const dx = pose[0] - progress[0], dy = pose[1] - progress[1];
+    const distance = Math.hypot(dx, dy);
+    const direction = this.pumpkinMotionDirection;
+    // Do not keep WALK alive by adding distance from adjacent rounded positions
+    // oscillating back and forth. A reversal needs the same net evidence as start.
+    const advances = distance >= PUMPKIN_MOVE_METERS && (!direction
+      || dx * direction[0] + dy * direction[1] >= 0 || distance >= PUMPKIN_START_METERS);
+    if (advances) {
+      const interval = this.pumpkinMotionProgressAt == null ? 0 : now - this.pumpkinMotionProgressAt;
+      this.pumpkinStopMs = interval <= PUMPKIN_STOP_MAX_MS
+        ? Math.min(PUMPKIN_STOP_MAX_MS, Math.max(PUMPKIN_STOP_MIN_MS, interval + PUMPKIN_POSE_PERIOD_MS))
+        : PUMPKIN_STOP_MIN_MS;
+      this.pumpkinMotionProgress = pose;
+      this.pumpkinMotionDirection = [dx, dy];
+      this.pumpkinMotionProgressAt = now;
+    } else if (!this.pumpkinAnimation.moving && distance >= PUMPKIN_MOVE_METERS) {
+      // Idle boundary noise is not a measured slow walking interval.
+      this.pumpkinMotionProgressAt = null;
+    }
+    if (!this.pumpkinAnimation.moving) {
+      const anchor = this.pumpkinMotionAnchor;
+      this.pumpkinAnimation.moving = Math.hypot(pose[0] - anchor[0], pose[1] - anchor[1]) >= PUMPKIN_START_METERS;
+    } else if (now - this.pumpkinMotionProgressAt >= this.pumpkinStopMs) {
+      this.pumpkinAnimation.moving = false;
+      this.pumpkinMotionAnchor = pose;
+      this.pumpkinMotionProgress = pose;
+      this.pumpkinMotionDirection = null;
+      this.pumpkinMotionProgressAt = null;
+      this.pumpkinStopMs = PUMPKIN_STOP_MIN_MS;
+    }
+  }
+
+  addPumpkinEvent(type) {
+    this.pumpkinAnimation.events = [...this.pumpkinAnimation.events,
+      { id: ++this.pumpkinEventId, type }].slice(-PUMPKIN_EVENT_LIMIT);
+  }
+
+  updatePumpkinItems(message) {
+    const collected = new Set((message.items ?? []).filter(item => item.collected).map(item => item.id));
+    const sameRound = message.round === this.pumpkinItemRound;
+    if (!this.pumpkinItemBaselinePending && sameRound && message.status === 'authoritative') {
+      for (const id of collected) if (!this.pumpkinItems.has(id)) this.addPumpkinEvent('ITEM_COLLECTED');
+      // A consumed held item whose effect is now active confirms its use (freeze for an
+      // hourglass, cloak for a cloak). Key presses can be rejected; repeated effect
+      // snapshots are not new uses.
+      const heldBefore = new Set((this.interactions?.items ?? []).filter(item => item.held).map(item => item.id));
+      for (const item of message.items ?? []) {
+        const effectOn = itemKind(item) === 'cloak' ? message.effects?.pumpkin_cloaked : message.effects?.boo_frozen;
+        if (effectOn === true && item.collected && !item.held && heldBefore.has(item.id)) this.addPumpkinEvent('ITEM_COLLECTED');
+      }
+    }
+    this.pumpkinItems = collected;
+    this.pumpkinItemRound = message.round;
+    this.pumpkinItemBaselinePending = message.status !== 'authoritative';
+  }
 
   // ---- /ws/game ----
   connectGame() {
@@ -143,14 +292,16 @@ export class GameEngine {
     this.ws = ws;
     ws.onopen = () => {
       if (this.stopped || this.ws !== ws) { ws.close(); return; }
-      this.busy = false; this.connected = true;
+      this.busy = false; this.connected = true; this.booState = null;
       this.send({ t: 'ping', s: ++this.seq, c: performance.now() });
       this.emit();
     };
     ws.onclose = () => {
       if (this.ws !== ws) return;
       this.ws = null;
-      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false;
+      this.interactionSnapshotPending = true;
+      this.resetPumpkinAnimation();
+      this.stopHeartbeat(); this.mask = 0; this.connected = false; this.wall = false; this.booState = null; this.notReady = undefined;
       this.emit();
       if (!this.stopped) this.gameReconnect = setTimeout(() => {
         this.gameReconnect = null; this.connectGame();
@@ -164,6 +315,8 @@ export class GameEngine {
   }
 
   sendStart() { this.send({ t: 'start', lv: this.lv }); }
+  sendPause() { this.setMask(0); this.send({ t: 'pause' }); }
+  sendResume() { this.send({ t: 'resume' }); }
 
   onGameMessage(raw) {
     if (this.stopped) return;
@@ -193,6 +346,7 @@ export class GameEngine {
         return;
       }
       case 'p':
+        this.updatePumpkinMotion(m.a); // Missing/stale pose only idles the animation; keep the existing map pose policy.
         if (m.a) this.pose = m.a;
         if (m.b) this.boo = m.b;
         this.drawMinimap();
@@ -203,7 +357,8 @@ export class GameEngine {
         // 레벨 선택에서 새로 들어왔는데 지난 회차가 끝난 상태로 남아 있으면 시작 전 상태로 되돌린다
         if (!this.sawState && (m.s === 'clear' || m.s === 'over')) fetch('/api/game/reset', { method: 'POST' }).catch(() => {});
         this.sawState = true;
-        this.game = { s: m.s, t0: m.t0 ?? null, dur: m.dur, r: m.r ?? null, el: m.el ?? null };
+        if (m.s !== this.game.s || m.round !== this.game.round) this.resetPumpkinMotion();
+        this.game = { s: m.s, t0: m.t0 ?? null, dur: m.dur, r: m.r ?? null, el: m.el ?? null, round: m.round, frozen: m.frozen === true };
         if (m.s !== 'run') this.setMask(0);
         break;
       case 'gt': {
@@ -215,19 +370,63 @@ export class GameEngine {
         this.drawMinimap();
         break;
       }
-      case 'hud': this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc }; break;
-      case 'hit': this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp }; break;
+      case 'interactions': {
+        this.updatePumpkinItems(m);
+        const heldBefore = new Set((this.interactions?.items ?? []).filter((item) => item.held).map((item) => item.id));
+        this.interactions = { ...m, initial: this.interactionSnapshotPending };
+        // 다시 접속해서 받은 첫 상태에서는 알리지 않는다. 먹은 순간만 안내한다
+        const picked = (m.items ?? []).find((item) => item.held && !heldBefore.has(item.id));
+        if (!this.interactionSnapshotPending && picked) {
+          this.showToast(itemKind(picked) === 'cloak' ? '🧥 투명망토를 얻었다! 2번 키로 사용' : '⌛ 모래시계를 얻었다! 1번 키로 사용');
+        }
+        this.interactionSnapshotPending = false;
+        if (m.status === 'authoritative') this.treatDone = new Set((m.treat ?? []).filter(item => item.completed).map(item => item.id));
+        this.drawMinimap();
+        break;
+      }
+      case 'hud':
+        this.hud = { hp: m.hp, max: m.max, bs: m.bs, sg: m.sg, cc: m.cc };
+        this.booState = booStateFromHud(m.bs);
+        break;
+      case 'hit':
+        this.hit = { n: (this.hit?.n ?? 0) + 1, hp: m.hp };
+        this.addPumpkinEvent('HIT');
+        break;
       case 'wall': this.wall = !!m.on; break;
+      case 'sr': this.notReady = m.m ?? null; break;
+      case 'det': this.det = m.b; break;
       case 'err': this.showToast(m.m); break;
       case 'busy': this.busy = true; break;
       case 'own': this.busy = false; break;
+      case 'role':
+        if (m.r === 'watch' && !this.spectator) { this.setMask(0); this.spectator = true; }
+        break;
       case 'cds':
+        // Reset/reconnect snapshots send cds before the fresh HUD and then st.
+        // Clear here, so a later round announcement cannot discard that HUD.
+        this.booState = null;
+        this.resetPumpkinAnimation();
         this.collected = new Set(m.ids);
         this.pendingGone.clear();
         this.drawMinimap();
         break;
+      case 'tzs':
+        this.treatDone = new Set(m.ids);
+        this.treatEvents = new Set(m.ids);
+        this.drawMinimap();
+        break;
+      case 'tz':
+        // 서버 판정으로 트릿존 완료. 탈출 조건(사탕 + 트릿존)은 서버가 gt로 알린다
+        if (this.treatEvents.has(m.id)) break;
+        this.treatEvents.add(m.id);
+        this.treatDone.add(m.id);
+        this.treatHit = { n: (this.treatHit?.n ?? 0) + 1, id: m.id };
+        this.drawMinimap();
+        this.showToast(`🏠 트릿하우스 ${m.n}/${this.session?.treatZones?.length ?? m.n} 완료!`);
+        break;
       case 'cd':
         // 서버 판정 결과만 따른다. 다음에 그리는 프레임부터 이 사탕을 빼고, 사라진 시각을 잰다
+        if (!this.collected.has(m.id)) this.addPumpkinEvent('CANDY_COLLECTED');
         this.collected.add(m.id);
         this.pendingGone.set(m.id, { ts: m.ts * 1000, rx: Date.now() });
         this.drawMinimap();
@@ -245,6 +444,7 @@ export class GameEngine {
 
   // ---- 키 입력: 상태가 바뀔 때만 보내고, 누르는 동안 100 ms heartbeat ----
   setMask(next) {
+    if (!next) this.keyMask = 0;       // 정지(창 숨김 · 일시정지 · 관전 등)되면 누르던 키도 뗀 것으로 본다
     if (next === this.mask) return;
     this.mask = next;
     this.send({ t: 'k', b: next, s: ++this.seq, c: performance.now() });
@@ -259,20 +459,74 @@ export class GameEngine {
   onKeyDown(e) {
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;  // 닉네임 입력 중
     if (e.code === 'KeyG' && !e.repeat) { this.debug = !this.debug; this.emit(); return; }
+    if (USE_ITEM_KEYS.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) {  // Ctrl+1 같은 브라우저 단축키는 건드리지 않는다
+      if (!e.repeat) this.useItem(USE_ITEM_KEYS.get(e.code));
+      return;
+    }
     const bit = KEY_BITS[e.code];
-    if (!bit) return;
+    if (!bit || this.spectator) return;  // 관전 중에는 조작하지 않는다
     e.preventDefault();
     if (this.error || this.game.s === 'paused') return;
-    if (!e.repeat) this.setMask(this.mask | bit);
+    if (!e.repeat) { this.keyMask |= bit; this.setMask(this.keyMask | this.padMask); }
   }
+  // 1번(모래시계)·2번(투명망토) 키: 먹어 둔 아이템 사용 요청. 그 종류를 가졌고 같은 효과가 도는 중이 아닐 때만 보내며,
+  // 관전·일시정지·종료 후에는 보내지 않는다. 사용 여부는 서버가 판정하고 결과는 interactions로 돌아온다
+  useItem(kind = 'hourglass') {
+    if (this.spectator || this.error || this.game.s !== 'run') return false;
+    if (!this.interactions?.items?.some((item) => item.held && itemKind(item) === kind)) return false;
+    const effects = this.interactions.effects;
+    if (kind === 'cloak' ? effects?.pumpkin_cloaked : effects?.boo_frozen) return false;
+    this.send({ t: 'use', item: kind });
+    return true;
+  }
+
   onKeyUp(e) {
     const bit = KEY_BITS[e.code];
-    if (bit) this.setMask(this.mask & ~bit);
+    if (bit) { this.keyMask &= ~bit; this.setMask(this.keyMask | this.padMask); }
+  }
+
+  // ---- 게임패드: 왼쪽 스틱 또는 방향키를 키보드와 같은 비트로 바꿔 합친다 ----
+  // 브라우저는 페이지를 연 뒤 게임패드 버튼을 한 번 눌러야 게임패드를 알려 준다
+  pollPad() {
+    const pad = [...navigator.getGamepads()].find((p) => p && p.connected) ?? null;
+    const name = pad ? pad.id.replace(/\s*\(.*$/, '') || '게임패드' : null;
+    if (name !== this.pad) {
+      this.pad = name;
+      this.showToast(name ? `🎮 ${name} 연결됨` : '🎮 게임패드 연결 끊김');
+      this.emit();
+    }
+    let bits = 0;
+    if (pad && !this.spectator && !this.error && this.game.s !== 'paused' && !document.hidden) {
+      const [x = 0, y = 0] = pad.axes;
+      const on = (i) => !!pad.buttons[i]?.pressed;
+      if (y < -PAD_DEADZONE || on(PAD_UP)) bits |= KEY_BITS.KeyW;
+      if (y > PAD_DEADZONE || on(PAD_DOWN)) bits |= KEY_BITS.KeyS;
+      if (x < -PAD_DEADZONE || on(PAD_LEFT)) bits |= KEY_BITS.KeyA;
+      if (x > PAD_DEADZONE || on(PAD_RIGHT)) bits |= KEY_BITS.KeyD;
+    }
+    if (bits === this.padMask) return;
+    this.padMask = bits;
+    this.setMask(this.keyMask | bits);
   }
 
   // ---- /ws/video ----
+  // 카메라 보기로 바꾸면 연결하고, 쿼터뷰로 돌아가면 끊는다 (쿼터뷰에서 영상 대역폭을 쓰지 않게)
+  setVideo(on) {
+    if (on === this.videoOn) return;
+    this.videoOn = on;
+    if (on) {
+      if (this.session) this.connectVideo();  // 세션을 받기 전이면 start()가 연결한다
+    } else {
+      clearTimeout(this.videoReconnect); this.videoReconnect = null;
+      const v = this.wsVideo;
+      this.wsVideo = null; this.pending = null; this.lastFrame = null;
+      v?.close();
+    }
+    this.emit();
+  }
+
   connectVideo() {
-    if (this.stopped || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
+    if (this.stopped || !this.videoOn || (this.wsVideo && this.wsVideo.readyState <= WebSocket.OPEN)) return;
     clearTimeout(this.videoReconnect); this.videoReconnect = null;
     const v = new WebSocket(wsUrl('/ws/video'));
     v.binaryType = 'arraybuffer';
@@ -287,7 +541,7 @@ export class GameEngine {
     v.onclose = () => {
       if (this.wsVideo !== v) return;
       this.wsVideo = null;
-      if (!this.stopped) this.videoReconnect = setTimeout(() => {
+      if (!this.stopped && this.videoOn) this.videoReconnect = setTimeout(() => {
         this.videoReconnect = null; this.connectVideo();
       }, 1000);
     };
@@ -305,7 +559,7 @@ export class GameEngine {
       };
       try {
         const bmp = await createImageBitmap(new Blob([new Uint8Array(buf, HEADER)], { type: 'image/jpeg' }));
-        if (this.stopped) { bmp.close(); break; }
+        if (this.stopped || !this.videoOn) { bmp.close(); break; }
         this.drawFrame(bmp, meta);
         bmp.close();
       } catch (err) { console.warn('JPEG 디코딩 실패', err); }
@@ -482,6 +736,36 @@ export class GameEngine {
       const [u, v] = toC(cd.x, cd.y);
       g.drawImage(candySprite, u - 14 * dpr, v - 14 * dpr, 28 * dpr, 28 * dpr);
     }
+    const collectedItems = new Set((this.interactions?.items ?? []).filter(item => item.collected).map(item => item.id));
+    for (const item of this.session.items ?? []) {
+      if (!item.enabled || collectedItems.has(item.id) || !['hourglass', 'cloak'].includes(item.kind)) continue;
+      const [u, v] = toC(item.position.x, item.position.y);
+      g.save(); g.translate(u, v); g.scale(dpr, dpr);
+      g.fillStyle = '#172035'; g.strokeStyle = item.kind === 'cloak' ? '#b8eaff' : '#ffdb85'; g.lineWidth = 1.8;
+      g.beginPath(); g.arc(0, 0, 8, 0, Math.PI * 2); g.fill();
+      g.beginPath();
+      if (item.kind === 'hourglass') {
+        g.moveTo(-4, -6); g.lineTo(4, -6); g.lineTo(-4, 6); g.lineTo(4, 6); g.lineTo(-4, -6);
+      } else {
+        g.moveTo(-6, 6); g.lineTo(-3, -4); g.quadraticCurveTo(0, -9, 3, -4);
+        g.lineTo(6, 6); g.closePath();
+        g.moveTo(-2, -2); g.quadraticCurveTo(0, -6, 2, -2);
+      }
+      g.stroke(); g.restore();
+    }
+    for (const z of this.session.treatZones ?? []) {   // 트릿존: 반경 원 + 집. 다녀온 집은 노랗게 켜진다
+      const done = this.treatDone.has(z.id), [u, v] = toC(z.x, z.y), w = 18 * dpr;
+      g.fillStyle = done ? 'rgba(255, 210, 74, .22)' : 'rgba(255, 210, 74, .08)';
+      g.strokeStyle = done ? '#ffd24a' : 'rgba(255, 210, 74, .55)'; g.lineWidth = 1.5 * dpr;
+      g.beginPath(); g.arc(u, v, z.r * ppm, 0, 7); g.fill(); g.stroke();
+      g.save(); g.translate(u - w / 2, v - w / 2); g.scale(w / 24, w / 24);   // 집 모양은 HUD의 HouseIcon과 같은 24x24 도면
+      g.lineCap = g.lineJoin = 'round'; g.lineWidth = 2.2;
+      g.strokeStyle = g.fillStyle = done ? '#ffd24a' : '#9a8f78';
+      g.beginPath(); g.moveTo(3, 11.5); g.lineTo(12, 4); g.lineTo(21, 11.5); g.stroke();
+      g.fillRect(5.5, 10, 13, 9.5);
+      g.fillStyle = '#2a1a10'; g.fillRect(10, 13.5, 4, 6);
+      g.restore();
+    }
     { // 실제 탈출 판정 중심·반경. 색상은 서버의 gt.op로 결정한다.
       const [fx, fy] = this.gateFront(), [u, v] = toC(fx, fy), r = this.session.gate.zoneR * ppm;
       g.strokeStyle = this.gate.op != null ? '#69ef9d' : '#ff5b70'; g.lineWidth = 1.5 * dpr;
@@ -537,7 +821,8 @@ export class GameEngine {
     const lat = vs.lat.length ? vs.lat.reduce((a, b) => a + b) / vs.lat.length : null;
     const vk = vs.bytes * 8 / 1000, gk = gs.bytes * 8 / 1000;
     const lines = [
-      this.busy ? '다른 탭이 조작 중 — 이 탭에서 키를 누르면 가져옴'
+      this.spectator ? '관전 모드 — 조작할 수 없음'
+        : this.busy ? '다른 탭이 조작 중 — 이 탭에서 키를 누르면 가져옴'
         : this.rtt == null ? '입력 RTT —' : `입력 RTT ${this.rtt.toFixed(0)} ms`,
       `영상 ${vs.frames} fps  ${vk.toFixed(0)} kbps  지연 ${lat == null ? '—' : `${lat.toFixed(0)} ms`}` +
         (vs.dropped ? `  건너뜀 ${vs.dropped}` : '') + (vs.noPose ? `  포즈 없음 ${vs.noPose}` : '') +

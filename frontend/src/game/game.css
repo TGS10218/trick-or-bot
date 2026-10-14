@@ -17,6 +17,11 @@
                      transition: opacity .3s, filter .3s, transform .3s; }
 .pr-candies canvas.on { opacity: 1; filter: none; transform: scale(1.12); }
 .pr-candy-n { font: 700 1.2rem/1 ui-monospace, monospace; margin-left: 4px; }
+/* 트릿존(집) 표시: 아이콘 오른쪽에 다녀온 수/전체 수. 다녀온 집은 노랗게 켜진다 */
+.pr-treats { display: flex; align-items: center; gap: 4px; }
+.pr-treats svg { width: 30px; height: 30px; flex: none; color: #8d8499; opacity: .5;
+                 transition: color .3s, opacity .3s, filter .3s, transform .3s; }
+.pr-treats svg.on { color: #ffd24a; opacity: 1; filter: drop-shadow(0 0 6px rgba(255, 200, 60, .7)); transform: scale(1.12); }
 
 /* 탈출문 안내 */
 .pr-gatehint { position: absolute; top: 74px; left: 50%; transform: translateX(-50%); text-align: center; padding: 6px 14px;
@@ -29,7 +34,8 @@
               border-radius: 8px; background: rgba(10, 6, 20, .7); }
 
 /* ---- 왼쪽 하단 상태 바 (데바데 생존자 상태 칸 느낌) ---- */
-.pr-status-bar { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 12px;
+.pr-bottom-left { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: stretch; gap: 10px; }
+.pr-status-bar { display: flex; align-items: center; gap: 12px;
                  padding: 10px 22px 10px 10px; background: linear-gradient(100deg, rgba(14,8,22,.88), rgba(30,14,34,.72));
                  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%); border-left: 3px solid #ff7a00; }
 .pr-portrait { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: #1c1024;
@@ -63,6 +69,29 @@
 .pr-tile.cctv.on { color: #ffe066; border-color: #ff4d4d; background: rgba(90,0,0,.55); box-shadow: 0 0 16px #ff4d4d; }
 .pr-tile.cctv.on svg { animation: pr-eye .8s ease-in-out infinite; }
 @keyframes pr-eye { 50% { transform: scale(1.18); filter: drop-shadow(0 0 6px #ff4d4d); } }
+/* 먹어 둔 아이템 칸 두 개 (상태 바 오른쪽, 왼쪽부터 모래시계 1 키 → 투명망토 2 키): 가지고 있으면 금빛(키로 사용), 효과가 도는 동안은 하늘색과 남은 초 */
+.pr-item-slot { position: relative; min-width: 78px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+                padding: 5px 10px 6px; border: 1px solid #3d2b47; border-radius: 8px; background: rgba(14,8,22,.82); }
+.pr-item-img { height: 60px; width: auto; user-select: none; pointer-events: none; }
+.pr-item-fallback { font-size: 36px; line-height: 60px; }
+.pr-item-slot small { font-size: 11px; font-weight: 700; white-space: nowrap; }
+.pr-item-slot.ready { color: #ffe08a; border-color: #d4a017; background: rgba(70,48,0,.72); box-shadow: 0 0 12px rgba(255,204,77,.55); animation: pr-item-pulse 1.4s ease-in-out infinite; }
+.pr-item-slot.active { color: #bcefff; border-color: #82dfff; background: rgba(11,49,75,.78); box-shadow: 0 0 12px rgba(130,223,255,.55); }
+.pr-item-slot.active small { font-size: 13px; }
+@keyframes pr-item-pulse { 50% { box-shadow: 0 0 20px rgba(255,204,77,.9); } }
+.pr-item-key { position: absolute; top: 4px; right: 5px; min-width: 14px; padding: 0 3px; border-radius: 3px; background: #ffe08a; color: #3a2a06;
+               font: 800 11px/15px ui-monospace, monospace; text-align: center; }
+.pr-item-count { position: absolute; bottom: 3px; right: 6px; font-size: 11px; color: #fff; }
+/* 투명망토 칸 (모래시계 칸 오른쪽, 2 키): 금빛·하늘색인 모래시계와 구별되게 연보라 */
+.pr-item-slot.cloak.ready { color: #e2e8ff; border-color: #a9a4ff; background: rgba(36,34,84,.74); box-shadow: 0 0 12px rgba(169,164,255,.55); animation-name: pr-item-pulse-cloak; }
+.pr-item-slot.cloak.active { color: #f0f0ff; border-color: #c9cfff; background: rgba(36,42,72,.82); box-shadow: 0 0 12px rgba(201,207,255,.6); }
+.pr-item-slot.cloak .pr-item-key { background: #cfd3ff; color: #1f2150; }
+@keyframes pr-item-pulse-cloak { 50% { box-shadow: 0 0 20px rgba(169,164,255,.9); } }
+/* 빈 칸 (아직 못 먹음): 두 칸은 늘 같은 자리에 있고, 먹으면 그 칸이 밝아진다 */
+.pr-item-slot.empty { color: #6d5a76; background: rgba(14,8,22,.6); }
+.pr-item-slot.empty .pr-item-img { opacity: .22; filter: grayscale(1); }
+.pr-item-slot.empty .pr-item-fallback { opacity: .3; filter: grayscale(1); }
+.pr-item-slot.empty .pr-item-key { background: #3d2b47; color: #8a748f; }
 
 /* ---- 중앙 하단 의심 게이지 (0이면 숨김) ---- */
 .pr-gauge { position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(14px); display: flex; align-items: center; gap: 10px;
@@ -107,7 +136,7 @@
 @keyframes pr-shake { 10%, 50%, 90% { transform: translate(-8px, 4px); } 30%, 70% { transform: translate(8px, -4px); } }
 
 /* mock 미리보기 버튼 */
-.pr-preview { position: absolute; right: 14px; bottom: 90px; display: flex; flex-direction: column; gap: 4px; padding: 8px;
+.pr-preview { position: absolute; left: 10px; top: 110px; display: flex; flex-direction: column; gap: 4px; padding: 8px;
               background: rgba(10,6,20,.8); border: 1px dashed #6b4a7a; border-radius: 8px; font-size: 11px; }
 .pr-preview b { color: #c4a7d8; font-size: 11px; margin-bottom: 2px; }
 .pr-preview button { padding: 4px 8px; border: 1px solid #5b4366; border-radius: 5px; background: #2a1a33; color: #eee; font-size: 11px; text-align: left; }
@@ -117,9 +146,12 @@
 
 /* 우측 하단: 키 표시 */
 .pr-keys { position: absolute; right: 16px; bottom: 16px; display: grid; grid-template-columns: repeat(3, 28px); gap: 3px; opacity: .8; }
+.pr-keys b { display: grid; place-items: center; font-size: 16px; }
 .pr-keys span { height: 28px; display: grid; place-items: center; border: 1px solid #555; border-radius: 5px;
                 color: #888; font: 600 .8rem system-ui; background: rgba(0,0,0,.35); }
 .pr-keys span.on { background: #f80; color: #000; border-color: #f80; }
+.pr-watch { position: absolute; right: 16px; bottom: 16px; padding: 7px 14px; border-radius: 999px; background: rgba(30, 12, 48, .85);
+            border: 1px solid rgba(185, 128, 255, .7); color: #e9dcff; font-weight: 700; font-size: 14px; }
 
 /* 알림 */
 .pr-wall { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 9px 20px; border-radius: 12px;
@@ -141,6 +173,9 @@
 .pr-overlay p { margin: .6rem 0 0; color: #ddd; font-size: 1.1rem; }
 .pr-overlay .pr-small { font-size: .9rem; color: #b9a8c9; }
 .pr-overlay.clear h1 { color: #ffe08a; text-shadow: 0 0 28px rgba(255,190,60,.8); }
+.pr-overlay.pr-result { align-items: end; padding: 1.5rem 1rem; box-sizing: border-box; background: linear-gradient(to bottom, rgba(5,2,12,.25), transparent 42%, rgba(5,2,12,.92) 80%); }
+.pr-result > div { width: min(100%, 42rem); }
+.pr-result h1 { font-size: clamp(1.8rem, 5vw, 3rem); }
 .pr-record { font: 700 1.6rem ui-monospace, monospace; color: #fff !important; }
 .pr-button { margin-top: 1.2rem; padding: 12px 26px; border: 0; border-radius: 10px; background: #ff882e; color: #1a0d07;
              font-weight: 800; font-size: 1rem; }
@@ -157,5 +192,33 @@
 .pr-nodebug .pr-debug { display: none; }
 
 /* 카운트 다운 */
+.pr-pause-actions { display: flex; gap: 12px; justify-content: center; }
+.pr-button.secondary { background: #4a3a5c; color: #f1e6ff; }
 .pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
                 text-shadow: 0 0 30px rgba(255,140,0,.7); }
+/* 시작 준비 안내: 펌킨·부우가 모두 start_ready가 되면 사라지고 카운트다운이 시작된다 */
+.pr-ready-wait { margin-top: 1.5rem; padding: .8rem 1.2rem; border-radius: 10px; font-size: 1.4rem; font-weight: 700;
+                color: #ffd27a; background: rgba(255, 140, 0, .14); border: 2px solid rgba(255, 179, 71, .7); }
+
+/* 부우의 눈: 의심·추격 중에 오른쪽 아래(WASD 표시 위)에 부우 카메라 원본 영상 */
+.pr-boocam { position: absolute; right: 14px; bottom: 92px; width: 260px; padding: 6px; border-radius: 10px;
+             background: rgba(20, 8, 24, .88); border: 2px solid rgba(255, 59, 78, .8);
+             box-shadow: 0 0 22px rgba(255, 59, 78, .35); opacity: 0; pointer-events: none;
+             transform: translateX(30px); transition: opacity .2s, transform .2s; }
+.pr-boocam.on { opacity: 1; transform: none; }
+.pr-boocam canvas { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
+.pr-boocam-head { display: flex; align-items: center; gap: 6px; margin: 0 2px 5px; color: #ffd6da; font-weight: 800; font-size: 13px; }
+.pr-boocam-head i { width: 9px; height: 9px; border-radius: 50%; background: #ff3b4e; animation: pr-rec 1s steps(2) infinite; }
+@keyframes pr-rec { 50% { opacity: .2; } }
+.pr-boocam-empty { position: absolute; inset: 30px 6px 6px; display: grid; place-items: center; color: #c9b6d2; font-size: 13px; }
+
+/* 보기 전환 (쿼터뷰 ↔ 펌킨 카메라) */
+.pr-view { display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border-radius: 999px;
+           border: 1px solid rgba(255, 255, 255, .25); background: rgba(10, 6, 20, .6); color: #f1e6f7; font-size: 13px; font-weight: 700; }
+.pr-view:hover { border-color: #ffb36f; }
+.pr-view kbd { font: 700 11px ui-monospace, monospace; padding: 1px 5px; border-radius: 4px; background: rgba(255, 255, 255, .15); }
+.pr-cam-wait { position: absolute; inset: 0; display: grid; place-items: center; color: #c9b8d8; font-size: 18px; background: #000; }
+
+/* Server-owned hourglass effect; this label never advances an effect clock. */
+.pr-freeze { color:#bcefff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #82dfff66; border-radius:9px; background:#0b314bcc; }
+.pr-cloak { color:#e2e8ff; font-size:14px; white-space:nowrap; padding:5px 9px; border:1px solid #c9cfff77; border-radius:9px; background:#242a48dd; }

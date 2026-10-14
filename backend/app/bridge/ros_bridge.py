@@ -16,7 +16,7 @@ from rclpy.time import Time
 from sensor_msgs.msg import BatteryState, CameraInfo, CompressedImage
 from std_msgs.msg import Bool
 from tf2_ros import Buffer, ExtrapolationException, TransformException, TransformListener
-from tob_interfaces.msg import BooState, GameState
+from tob_interfaces.msg import BooState, GameState, TargetObservation
 from tob_interfaces.srv import GameCommand
 
 from ..protocol import Pose7
@@ -49,10 +49,14 @@ ROBOTS = ("pumpkin", "boo")
 # BooState.behavior → 화면 부우 상태. IDLE(게임 진행 전·후)은 순찰로 보인다
 BEHAVIOR_TO_WEB = {BooState.IDLE: "patrol", BooState.PATROL: "patrol", BooState.SUSPECT: "suspect",
                    BooState.CHASE: "chase", BooState.SEARCH: "search"}
+DETECTION_TIMEOUT_S = 0.5  # 이보다 오래된 감지 상자는 버린다 (화면에 지난 상자가 남지 않게)
 BOO_STATE_TIMEOUT_S = 1.0  # boo_controller는 10 Hz로 보낸다. 이만큼 끊기면 모르는 것으로 본다
 # 플레이어가 마지막으로 전진 명령을 보낸 뒤 이 시간 안에만 벽 안내를 띄운다.
 # Collision Monitor 상태는 바뀔 때만 오므로, 노드가 꺼져 마지막 값이 남아도 안내가 계속 뜨지 않게 하기 위함
 BLOCKED_HOLD_S = 0.5
+# 부우 영상은 관리자 화면이 열려 있을 때만 구독한다 (로봇 Wi-Fi 송신량을 줄이기 위함).
+# 마지막 화면이 닫힌 뒤 이만큼 지나야 구독을 끊는다. 새로고침할 때마다 구독이 끊겼다 붙지 않게 하기 위함
+BOO_VIDEO_IDLE_S = 5.0
 
 
 class RosBridge(Bridge):
@@ -82,6 +86,11 @@ class RosBridge(Bridge):
         # 부우 행동·의심 게이지: boo_controller가 탐지 결과로 계산한 값을 화면에 그대로 옮긴다
         self._boo_state: tuple[dict, float] | None = None  # (값, 받은 시각 monotonic)
         self._node.create_subscription(BooState, ROBOT["boo"]["state_topic"], self._on_boo_state, STATE_QOS)
+        # 부우 카메라 화면의 펌킨 감지 상자 (boo_detector_node 출력)
+        self._detection_after_ns = 0
+        self._boo_det: tuple[list[float], float] | None = None  # (상자, 받은 시각 monotonic)
+        self._node.create_subscription(TargetObservation, ROBOT["boo"]["detection_topic"],
+                                       self._on_boo_detection, STATE_QOS)
         self._node.create_subscription(GameState, "/tob/game/state", self._on_game_state, STATE_QOS)
         self._node.create_subscription(CompressedImage, cfg["image_topic"], self._on_image, IMAGE_QOS)
         # 카메라 내부 파라미터: camera_info가 오면 그 값, 아직 없으면 자리표시 값
@@ -103,15 +112,20 @@ class RosBridge(Bridge):
         self._override_pub = self._node.create_publisher(Bool, boo["override_topic"], LATCHED_QOS)
         self._boo_override = False
         self._boo_sink: VideoSink | None = None
-        self._node.create_subscription(CompressedImage, boo["image_topic"], self._on_boo_image, IMAGE_QOS)
+        self._boo_image_sub = None
+        self._boo_viewed_at = 0.0  # 관리자 화면이 마지막으로 열려 있던 시각 (monotonic)
+        self._node.create_timer(1.0, self._update_boo_image_sub)
 
         # 로봇별 배터리·도킹 상태와 도킹 액션
-        self._status = {r: {"docked": None, "battery": None, "dock_busy": None} for r in ROBOTS}
+        self._status = {r: {"docked": None, "battery": None, "dock_busy": None, "start_ready": None} for r in ROBOTS}
         self._dock_clients: dict[str, dict[str, ActionClient]] = {}
         for r in ROBOTS:
             c = ROBOT[r]
             self._node.create_subscription(
                 BatteryState, c["battery_topic"], lambda m, r=r: self._on_battery(r, m), SENSOR_QOS)
+            # return_home_node가 TRANSIENT_LOCAL로 발행한다. 늦게 켜진 게임 서버도 마지막 값을 받는다
+            self._node.create_subscription(
+                Bool, c["start_ready_topic"], lambda m, r=r: self._on_start_ready(r, m), LATCHED_QOS)
             if Dock is not None:
                 self._node.create_subscription(
                     DockStatus, c["dock_status_topic"], lambda m, r=r: self._on_dock_status(r, m), SENSOR_QOS)
@@ -231,6 +245,9 @@ class RosBridge(Bridge):
         p = float(msg.percentage)
         self._status[robot]["battery"] = min(1.0, max(0.0, p)) if math.isfinite(p) else None
 
+    def _on_start_ready(self, robot: str, msg: Bool) -> None:
+        self._status[robot]["start_ready"] = bool(msg.data)
+
     def _on_dock_status(self, robot: str, msg) -> None:
         self._status[robot]["docked"] = bool(msg.is_docked)
 
@@ -275,21 +292,81 @@ class RosBridge(Bridge):
 
     def _on_game_state(self, msg: GameState) -> None:
         # executor 스레드에서 dict 하나로 바꿔 끼운다. 게임 루프(asyncio)는 game_state()로 읽기만 한다
+        previous = self._game_state
+        cloaked = bool(getattr(msg, 'pumpkin_cloaked', False))
+        boundary = (previous is None or previous['round_id'] != msg.round_id
+                    or previous.get('pumpkin_cloaked', False) != cloaked
+                    or previous['phase'] != msg.phase)
+        if boundary:
+            # Effective observations need both a new receipt and a capture
+            # stamp after this boundary; queued cloak-era images cannot flash
+            # a detection box/CHASE HUD when the effect expires.
+            self._detection_after_ns = max(self._node.get_clock().now().nanoseconds,
+                                           msg.stamp.sec * 1_000_000_000 + msg.stamp.nanosec)
+            self._boo_det = None
+            self._boo_state = None
         self._game_state = {
             "round_id": msg.round_id, "level": msg.level, "phase": msg.phase,
             "elapsed_s": float(msg.elapsed_s), "remaining_s": float(msg.remaining_s),
             "hp": msg.hp, "max_hp": msg.max_hp, "candy_total": msg.candy_total,
             "collected": list(msg.collected_candy_ids), "exit_enabled": msg.exit_enabled,
+            "treat_total": getattr(msg, 'treat_total', 0), "treats": list(getattr(msg, 'completed_treat_ids', [])),
             "reason": msg.reason,
+            # Old installed interfaces are explicitly unlinked until rebuilt.
+            "interactions_linked": all(hasattr(msg, key) for key in
+                                       ('treat_zone_ids', 'treat_elapsed_ms', 'collected_item_ids',
+                                        'held_item_ids', 'boo_frozen', 'freeze_remaining_s',
+                                        'pumpkin_cloaked', 'cloak_remaining_s', 'cloak_blocks_webcams')),
+            "treat_ms": dict(zip(getattr(msg, 'treat_zone_ids', []), getattr(msg, 'treat_elapsed_ms', []))),
+            "collected_items": list(getattr(msg, 'collected_item_ids', [])),
+            "held_items": list(getattr(msg, 'held_item_ids', [])),
+            "freeze_remaining_s": float(getattr(msg, 'freeze_remaining_s', 0.0)),
+            "boo_frozen": bool(getattr(msg, 'boo_frozen', False)),
+            "pumpkin_cloaked": cloaked,
+            "cloak_remaining_s": float(getattr(msg, 'cloak_remaining_s', 0.0)),
+            "cloak_blocks_webcams": bool(getattr(msg, 'cloak_blocks_webcams', False)),
         }
 
     def game_state(self) -> dict | None:
         return self._game_state
 
     def _on_boo_state(self, msg: BooState) -> None:
+        stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+        if (self._game_state is None or msg.round_id != self._game_state['round_id']
+                or stamp <= self._detection_after_ns):
+            return
+        if (self._game_state.get('pumpkin_cloaked', False)
+                and BEHAVIOR_TO_WEB.get(msg.behavior) in ('chase', 'suspect')):
+            return
         state = {"bs": BEHAVIOR_TO_WEB.get(msg.behavior, "patrol"),
                  "sg": round(min(1.0, max(0.0, float(msg.suspicion))), 3), "round": msg.round_id}
         self._boo_state = (state, time.monotonic())
+
+    def _on_boo_detection(self, msg: TargetObservation) -> None:
+        # This topic is Boo's DIRECT camera. Fixed-camera inputs have their
+        # own IDs and never bypass the source-specific cloak policy here.
+        if msg.source != 'boo_camera':
+            return
+        stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
+        age = (self._node.get_clock().now().nanoseconds - stamp) / 1e9
+        if (self._game_state is None or self._game_state['phase'] != 1
+                or self._game_state.get('pumpkin_cloaked', False)
+                or stamp <= self._detection_after_ns or not 0 <= age <= DETECTION_TIMEOUT_S
+                or not msg.detected):
+            self._boo_det = None
+            return
+        box = [msg.bbox_center_x, msg.bbox_center_y, msg.bbox_width, msg.bbox_height]
+        if not all(math.isfinite(v) for v in box):
+            self._boo_det = None
+            return
+        self._boo_det = ([round(min(1.0, max(0.0, float(v))), 3) for v in box], time.monotonic())
+
+    def boo_detection(self) -> list[float] | None:
+        if (self._boo_det is None or self._game_state is None or self._game_state['phase'] != 1
+                or self._game_state.get('pumpkin_cloaked', False)):
+            return None
+        box, rx = self._boo_det
+        return box if time.monotonic() - rx < DETECTION_TIMEOUT_S else None
 
     def boo_state(self, active: bool) -> dict | None:
         if self._boo_state is None:
@@ -303,8 +380,21 @@ class RosBridge(Bridge):
     async def request_reset(self, round_id: str) -> tuple[bool, str]:
         return await self._game_command(GameCommand.Request.RESET, 0, round_id)
 
+    async def request_pause(self, round_id: str) -> tuple[bool, str]:
+        return await self._game_command(GameCommand.Request.PAUSE, 0, round_id)
+
+    async def request_resume(self, round_id: str) -> tuple[bool, str]:
+        return await self._game_command(GameCommand.Request.RESUME, 0, round_id)
+
+    async def request_use_item(self, round_id: str, kind: str = "hourglass") -> tuple[bool, str]:
+        command = GameCommand.Request.USE_CLOAK if kind == "cloak" else GameCommand.Request.USE_ITEM
+        return await self._game_command(command, 0, round_id)
+
     async def _game_command(self, command: int, level: int, round_id: str) -> tuple[bool, str]:
-        name = {GameCommand.Request.START: "START", GameCommand.Request.RESET: "RESET"}.get(command, str(command))
+        name = {GameCommand.Request.START: "START", GameCommand.Request.PAUSE: "PAUSE",
+                GameCommand.Request.RESUME: "RESUME", GameCommand.Request.RESET: "RESET",
+                GameCommand.Request.USE_ITEM: "USE_ITEM",
+                GameCommand.Request.USE_CLOAK: "USE_CLOAK"}.get(command, str(command))
         if not self._game_cmd.service_is_ready():
             return False, "게임 관리자(game_manager)에 연결되지 않았습니다"
         req = GameCommand.Request(command=command, level=level, round_id=round_id)
@@ -343,6 +433,21 @@ class RosBridge(Bridge):
         return self._latest_pose(self._boo_tf, self._boo_map, self._boo_base)
 
     # ---- 영상 ----
+    def _update_boo_image_sub(self) -> None:
+        """관리자 화면이 열리면 부우 영상을 구독하고, 모두 닫히면 끊는다. executor 스레드에서 1초마다 돈다."""
+        now = time.monotonic()
+        if self._boo_sink is not None and self._boo_sink.has_viewers():
+            self._boo_viewed_at = now
+            if self._boo_image_sub is None:
+                topic = ROBOT["boo"]["image_topic"]
+                self._boo_image_sub = self._node.create_subscription(
+                    CompressedImage, topic, self._on_boo_image, IMAGE_QOS)
+                self._node.get_logger().info(f"관리자 화면 열림: 부우 영상 구독 시작 ({topic})")
+        elif self._boo_image_sub is not None and now - self._boo_viewed_at >= BOO_VIDEO_IDLE_S:
+            self._node.destroy_subscription(self._boo_image_sub)
+            self._boo_image_sub = None
+            self._node.get_logger().info("관리자 화면 닫힘: 부우 영상 구독 중지")
+
     def _on_boo_image(self, msg: CompressedImage) -> None:
         sink = self._boo_sink
         if sink is None or not sink.want_frame():

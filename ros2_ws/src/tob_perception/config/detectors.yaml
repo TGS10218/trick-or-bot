@@ -39,3 +39,43 @@ boo_detector_node:
     # --debug 옵션을 지정한 경우에만 발행한다.
     debug_image_topic: /tob/perception/debug/image/compressed
     use_sim_time: false
+
+# USB 웹캠 설정 틀. 빈 값·0·-1은 미확인 필수 설정이며 시작을 거부한다.
+# 장치 경로·실제 해상도·클래스·주기·만료값을 확인하여 채우거나 CLI로 지정한다.
+# 실행 예: ros2 run tob_perception webcam_detector_node --debug --ros-args
+#   -r __ns:=/tob/webcam1 --params-file <이 파일> -p camera_device:=/dev/video0 ...
+/tob/webcam1/webcam_detector_node:
+  ros__parameters:
+    camera_device: "/dev/video2"
+    camera_frame_id: webcam1_camera_frame
+    image_width: 640
+    image_height: 480
+    camera_fps: 30.0
+    capture_rate_hz: 30.0
+    image_timeout_s: 1.0
+    model_path: models/web_cam.pt
+    device: 0
+    target_class_id: 0
+    confidence_threshold: 0.5
+    source: webcam1
+    detection_topic: perception/pumpkin_detection
+    debug_image_topic: debug/image/compressed
+    use_sim_time: false
+
+/tob/webcam2/webcam_detector_node:
+  ros__parameters:
+    camera_device: "/dev/video4"
+    camera_frame_id: webcam2_camera_frame
+    image_width: 640
+    image_height: 480
+    camera_fps: 30.0
+    capture_rate_hz: 30.0
+    image_timeout_s: 1.0
+    model_path: models/web_cam.pt
+    device: 0
+    target_class_id: 0
+    confidence_threshold: 0.5
+    source: webcam2
+    detection_topic: perception/pumpkin_detection
+    debug_image_topic: debug/image/compressed
+    use_sim_time: false

@@ -19,7 +19,7 @@
 | `config/game_manager.yaml` | 난이도와 분리한 ROS 운영 파라미터 |
 | `launch/game_manager.launch.py` | 게임 관리자 하나만 실행 |
 | `setup.py`, `package.xml` | 실행 진입점·설정·launch 설치와 실제 의존성 |
-| `test/` | 이 development 기준에는 패키지 린터 시험이 있음 |
+| `test/` | 패키지 린터 및 직접 관측·출처 분리·잡힘 회귀 시험 |
 | 저장소 `backend/test/` | 공통 파일·웹/ROS 값 일치·경로·회차 스냅샷·편집·mock·launch 구성 회귀 시험 |
 
 **공통 레벨 원본과 웹 변환**
@@ -72,6 +72,53 @@ START를 거절하며 `/api/session`도 디스크를 다시 읽지 않는다.
 - 종료 이후 하트·사탕·경과시간·최종 결과는 동결한다. 종료 사건과 JSONL 기록은 한 번이다.
   RESET은 결과 사건이나 결과 로그를 만들지 않는다.
 
+**웹캠 위치 제보 연동 계약**
+
+GameManager는 `/tob/target/observation`의 허용된 Boo 직접 관측만 잡힘에 사용한다.
+`observation_sources: [boo_camera]`와 실제 Boo 영상의 `observation_frame_ids`를 유지하며,
+웹캠 출처·프레임을 이 설정에 추가하지 않는다. 다른 출처가 기존 토픽에 잘못 들어오면
+수신 처리 시작에서 무시하여 유효한 Boo 표본·수신 시각·원본 시각 순서 기록·잡힘 누적을
+덮어쓰지 않는다. 허용된 Boo 출처의 정상적인 `detected=false`는 계속 처리하여 누적을 끊는다.
+원본 시각과 수신 최신성에 따른 만료, START·RESUME 이후 새 관측 조건도 유지한다.
+
+| 구분 | 토픽·타입·출처 | 책임과 현재 구현 상태 |
+|---|---|---|
+| Boo 직접 관측 | `/tob/target/observation`, `tob_interfaces/msg/TargetObservation`, `boo_camera` | 기존 탐지·위치 결합 경로 구현됨. GameManager 잡힘 판정과 Boo 직접 관측 처리에 사용 |
+| 웹캠 위치 제보 | `/tob/target/webcam_observation`, 같은 `TargetObservation`, 예: `webcam_1`, `webcam_2` | 이번에 제안하는 별도 계약. 현재 웹캠 발행·Boo 별도 구독은 구현되지 않음 |
+
+현재 `webcam_detector_node.py`, `webcam_localizer_node.py`, `camera_mapping.yaml`은
+구현 지침만 있으며, `perception.launch.py`는 Boo 탐지·위치 결합 경로만 실행한다.
+별도 토픽의 웹캠 제보를 받기 위한 GameManager 구독자·중계·이동 명령은 추가하지 않는다.
+사탕·탈출 등 게임 위치 판정은 기존 `/tob/pumpkin/pose`를 계속 사용한다.
+
+승현님에게 전달할 발행 계약:
+
+- 웹캠은 제안한 별도 토픽에 카메라별 고유 `source`로 발행한다. `boo_camera`로 위장하거나
+  기존 직접 관측 토픽으로 합치지 않는다. `header`에는 원본 촬영 시각과 실제 카메라 프레임을 유지한다.
+- `target_position`은 Boo/Nav2가 사용하는 지도에 정렬된 미터 단위 좌표와 그 좌표의 원본 시각을
+  담는다. 현재 공통 레벨 프레임은 `map`이지만 이름 일치만으로 지도 정렬이 보장되지는 않는다.
+- 미탐지는 `detected=false`, 좌표 변환 실패는 `map_valid=false`로 알린다. 과거 위치의 stamp를
+  현재 시각으로 바꿔 새 관측으로 발행하지 않는다. 발행 주기·허용 지연·시계 동기화·QoS는
+  제어 담당자와 맞춘다. 기존 직접 관측 QoS는 RELIABLE / VOLATILE / KEEP_LAST / depth=1이다.
+- **거리 의미는 추가 합의가 필요하다.** 현재 `TargetObservation.msg`는 `map_valid`를 감지와
+  두 로봇 위치가 모두 유효한 상태, `distance_m`을 두 로봇 위치 기준점 사이의 평면 거리로 정의한다.
+  웹캠 좌표만으로 이 조건을 충족한다고 가정하지 않는다. 웹캠-대상 거리나 기본값 0을 Boo-펌킨
+  거리로 사용하지 말고, 유효한 Boo 지도 위치와의 거리 계산 주체 및 거리 미제공 시 처리를
+  제어·인터페이스 담당자와 확정해야 한다. 메시지 정의는 이번 작업에서 변경하지 않는다.
+
+Boo 제어 담당자에게 전달할 처리 요구사항:
+
+- 웹캠 토픽을 별도로 구독하고 직접 관측과 분리하여 보관·검증한다. 카메라별 출처, 감지·지도 유효성,
+  프레임·유한 좌표·원본 시각·수신 최신성·순서를 검사한다. 여러 웹캠의 선택 기준, 직접 관측 우선권,
+  만료·미탐지·충돌 시 목표 해제/전환 정책은 `tob_control`에서 정한다.
+- 선택한 웹캠 제보를 접근·수색 목표로 쓰고, Boo의 직접 재발견을 기존 의심·추격 처리에 연결한다.
+  현재 `_seen_point()` 결과는 FSM 의심도와 `_capture_tick()`에 함께 전달되므로
+  `accepted_sources`에 웹캠을 추가하거나 기존 `seen`에 섞는 것만으로 연동하지 않는다.
+  웹캠 발견만으로 의심도·잡힘 누적·하트 감소를 만들지 않는다.
+- Nav2 목표 생성·취소, 접근 거리, 재계획은 제어 계층 책임이다. RUNNING·유효한 안전 허가에서만
+  이동하고, PAUSE·RESET·종료·상태 만료에는 취소한다. 회차 변경·재개 시 과거 웹캠 제보와 목표를
+  재사용하지 않는 처리도 필요하다. GameManager는 이동 명령을 발행하지 않는다.
+
 **명령 계약**
 
 | 요청 | 조건 및 처리 |
@@ -111,8 +158,8 @@ START의 레벨이 그 파일의 `level`과 같으면 해당 파일을 사용하
 | `observation_position_skew_s` | 0.2초 | 관측과 결합 위치의 원본 시각 차이 |
 | `safety_max_valid_for_s` | 1.0초 | 안전 허가 기간 상한 |
 | `max_clock_step_s` | 1.0초 | 연속 콜백에서 허용하는 ROS 시계 도약 |
-| `observation_sources` | `[boo_camera]` | 허용된 출처 |
-| `observation_frame_ids` | `[camera_optical_frame]` | 원본 영상 좌표계의 초기 자리표시 값. 실제 Boo 영상 frame_id로 지정 필요 |
+| `observation_sources` | `[boo_camera]` | 잡힘 판정에 허용된 Boo 직접 관측 출처. 웹캠은 추가하지 않음 |
+| `observation_frame_ids` | `[oakd_rgb_camera_optical_frame]` | Boo OAK-D 실물 관측에서 확인한 원본 영상 좌표계. 카메라 구성이 바뀌면 실제 header.frame_id와 일치하도록 변경 |
 | `level_path` | `levels/level1.yaml` | launch에서는 실제 `params_file`의 부모 기준. `TOB_LEVEL_PATH` 또는 명시한 절대 경로로 원본 선택 |
 | `result_log_path` | `~/.local/state/tob_game/rounds.jsonl` | 운영 JSONL. 확장 후 절대 경로 필요 |
 
@@ -122,7 +169,8 @@ START의 레벨이 그 파일의 `level`과 같으면 해당 파일을 사용하
 - 수신 중단 검사는 `time.monotonic()`이다. 판정·상태 타이머는 STEADY_TIME이므로
   `/clock`이 멈춰도 상태 발행·입력 만료 검사를 계속한다. 게임 시간은 진행하지 않는다.
 - 채택한 원본 stamp의 최댓값을 토픽별로 보존한다. 중복·역순 입력은 수신 시간을 갱신하지 않는다.
-  더 새로운 무효 관측을 받으면 타이머 사이에서도 잡힘 연속성을 끊는다.
+  허용된 출처에서 더 새로운 무효 관측을 받으면 타이머 사이에서도 잡힘 연속성을 끊는다.
+  허용되지 않은 출처는 표본과 원본 시각 기록을 변경하기 전에 무시한다.
 - SafetyState는 토픽과 `robot_id` 일치, 이동 허가, 유한한 양수·상한 이하 `valid_for_s`,
   원본 시각과 단조 수신 경과시간을 모두 확인한다. 안전 header에 좌표계는 요구하지 않는다.
 - START·RESUME에는 두 로봇의 위치와 안전 허가를 요구한다. BooState로 확인할 준비 조건은
@@ -153,16 +201,16 @@ START의 레벨이 그 파일의 `level`과 같으면 해당 파일을 사용하
 | 파일·담당 | 현재 상태·충돌 | 필요한 연결과 이유 |
 |---|---|---|
 | `docs/interfaces.md` 담당 표 및 기존 메시지 주석 | 이전 담당 구분 | 최신 담당은 주은: Pumpkin 제어, 원호: Boo FSM·Nav2, 게임 매니저 담당: 규칙·결과 |
-| `tob_localization/.../robot_pose_node.py` | 실제 발행 코드 없이 지침 주석만 있음 | 두 `/tob/{pumpkin,boo}/pose`에 유효한 원본 stamp·지도 위치 발행. 실패 시 원점/새 시각으로 위장하지 않기 |
-| `tob_localization/.../target_localizer_node.py` | 깊이 영상 기반 위치 계산 지침이며 Level 1 문서의 두 지도 위치 기반 거리와 충돌 | 인식·위치 담당자가 Level 1 방식으로 출처·감지·map_valid·목표 원본 시각·거리를 연결 |
-| `tob_control/.../boo_controller_node.py`, `boo_fsm.py`, `config/control.yaml` — 원호 | 주석만 있으며 GameState 구독, 만료시간, 회차 초기화, 실제 QoS 없음 | GameState RUNNING에서만 허용, PAUSE·RESET·종료·만료 시 Nav2 취소. 새 round_id와 READY에서 이전 관측·FSM/목표 상태 정리. 0.1초 발행 주기보다 여유 있는 만료시간 합의 |
+| `tob_localization/.../robot_pose_node.py` | TF 기반 지도 위치 발행과 원본 시각·유한 좌표·만료 검사가 구현됨 | 두 로봇의 TF·지도 정렬·시계 및 실제 발행 연결 확인 |
+| `tob_localization/.../target_localizer_node.py` | Boo 탐지에 두 로봇의 지도 위치를 결합해 목표 위치·평면 거리를 발행 | 원본 영상/위치 시각과 현장 지연 확인. 웹캠 발행 경로는 위 별도 계약으로 구현 필요 |
+| `tob_control/.../boo_controller_node.py`, `boo_fsm.py`, `config/control.yaml` — 원호 | 직접 관측 구독·FSM·Nav2·GameState/안전 허가 연동 구현됨. 허용 출처는 `boo_camera`뿐 | 웹캠 별도 구독·관측 선택·접근/수색 처리는 위 계약에 따라 추가 필요. 실제 이동·취소 검증은 별도 |
 | `tob_control/.../pumpkin_controller_node.py` — 주은 | 게임 상태와 실제 정지의 연결 검증이 필요 | PAUSE·READY·종료·상태 만료 및 안전 차단에서 속도 요청 중지·오래된 키 입력 폐기 |
 | `tob_safety` | 안전·속도 차단 기능은 이 작업 범위 밖 | 두 SafetyState를 지정한 ID·기간·원본 시각으로 발행. 실제 차단·안전 메시지 만료·종료 연동 검증 |
 | `backend/app/levels.py`, `backend/config/level1.yaml` — 웹 | 공통 원본 검증·호환 변환 구현 | 백엔드와 GameManager 로그의 실제 선택 경로 및 배포 커밋 확인 |
 | `backend/app/bridge/ros_bridge.py` — 웹 | 기존 GameState/GameEvent 구독·GameCommand 클라이언트 구현 유지 | 실물 입력과 함께 START/RESET·거절 이유·상태 표시 확인 |
 | `backend/app/game.py` — 웹 | 실제 모드는 GameState를 따르고 mock만 자체 판정. 대기 조건 제거 | HP·시간·획득 ID·탈출·결과의 실제 화면 연동 확인 |
 | `backend/tools/pick_candies.py` — 배치 도구 담당 | 공통 중첩 layout 갱신·ID 보존·저장 전 검증 구현 | GUI 클릭·저장 후 현장 좌표 확인 |
-| `tob_bringup/launch/game.launch.py` | 실행 구현 없이 지침 주석만 있음 | 이 패키지의 단독 launch 재사용 여부를 통합 담당자가 결정 |
+| `tob_bringup/launch/game.launch.py`, `perception.launch.py` | game은 GameManager 단독 launch를 포함하며, perception은 Boo 관측 경로만 실행 | 웹캠 노드·보정 설정 실행 연결은 통합 담당자가 추가 필요 |
 
 상태·위치·관측·안전 QoS는 RELIABLE / VOLATILE / KEEP_LAST / depth=1,
 사건은 같은 정책의 depth=10이다. 문서 권장값을 적용했으며 기존 실물 발행·구독 노드가
@@ -214,7 +262,84 @@ ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
   "{command: 2, level: 0, round_id: '${TOB_ROUND_ID}'}"
 ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
   "{command: 3, level: 0, round_id: '${TOB_ROUND_ID}'}"
+# 먹어 둔 모래시계 사용 (RUNNING에서만 수락, 웹에서는 숫자 1 키)
+ros2 service call /tob/game/command tob_interfaces/srv/GameCommand \
+  "{command: 4, level: 0, round_id: '${TOB_ROUND_ID}'}"
 ```
+
+**실제 게임에서 HIT·HP가 반영되지 않을 때**
+
+Boo의 `[잡힘 조건 충족]`은 Boo 자체 계산이며 manager의 판정·HIT 발행 증거가 아니다.
+manager는 관측을 검증한 뒤 HP를 차감하고 `/tob/game/event`와 `/tob/game/state`를 발행한다.
+웹의 HP 표시는 `GameState.hp`를 따른다. 아래 진단은 원인을 구분하기 위한 것이며,
+현장에서 발생한 HP 미차감 문제가 해결되었다는 뜻은 아니다.
+
+2026-10-13 실물 로그에서는 `RUNNING hp=3`인 동안 원본 관측 프레임이
+`oakd_rgb_camera_optical_frame`인데 기존 허용 목록은 `camera_optical_frame`이어서
+관측을 계속 제외했다. 기본 YAML과 직접 실행 기본값을 실제 프레임으로 맞췄다.
+`target_position.header.frame_id: map`은 별도의 지도 좌표계이므로 변경하지 않는다.
+파라미터는 읽기 전용이므로 설치된 설정을 빌드한 뒤 manager를 재시작해야 적용된다.
+프레임을 맞춰도 유효한 관측이 레벨의 거리·유지시간 조건을 만족해야 HIT가 발생한다.
+레벨 1은 0.7m 이내에서 2초 유지이며, 미탐지·시각 차이 초과·거리 초과는 누적을 끊는다.
+
+같은 로그에서 백엔드의 `/tob/game/state` 타입 해시는 manager와 달랐다.
+타입 이름이 같아도 메시지 정의가 다른 것이므로 backend PC의 소스를 같은 버전으로 맞추고
+`tob_interfaces`를 재빌드한 뒤 해당 workspace의 `install/setup.bash`를 source하여
+백엔드 프로세스를 재시작한다. `git pull`이나 새 터미널의 source만으로 이미 실행 중인
+백엔드가 로딩한 메시지 정의는 바뀌지 않는다. 타입 일치 후에도 같은 round의 HP를
+backend PC에서 실제로 수신하는지 확인해야 한다.
+
+기존 manager를 종료하고, 수정된 코드를 실제 manager 실행 PC에 반영한 뒤 빌드·재시작한다.
+ROS_DOMAIN_ID·RMW·Discovery Server 설정은 팀에서 사용 중인 환경을 그대로 적용한다.
+
+```bash
+cd ~/trick_or_bot/Trick_or_Bot/ros2_ws
+source /opt/ros/jazzy/setup.bash
+colcon build --packages-select tob_game
+source install/setup.bash
+
+ros2 launch tob_bringup game.launch.py \
+  level_path:="$HOME/trick_or_bot/Trick_or_Bot/ros2_ws/src/tob_game/config/levels/level1.yaml" \
+  2>&1 | tee /tmp/tob_game_manager.log
+```
+
+진단 코드 적용에는 `params_file` 추가가 필요 없다. 생략하면 설치된 기본
+`game_manager.yaml`을 읽는다. 다른 YAML을 명시해도 관측 검사를 우회하지 않으며,
+내용이 같으면 판정도 같다. 시작 로그의 실제 적용 설정·코드/패키지/레벨 경로와
+ROS 환경을 확인하여 다른 workspace의 설치본 실행이나 PC별 설정 차이를 구분한다.
+
+| 로그 | 확인할 내용과 다음 행동 |
+|---|---|
+| `[게임 명령]` | START/RESUME 수락·거절과 이유. READY 또는 PAUSED이면 먼저 시작·재개가 수락되었는지 확인한다. 위치·안전 입력의 준비 검사 실패도 이 로그로 구분한다. |
+| `[게임 진단]` | phase·회차·HP와 관측 `rx_total`/`stored_total`, 마지막 원본 입력의 수신 경과·source·frame을 본다. `rx_total`이 증가하지 않으면 토픽 수신 경로를, 증가하지만 저장되지 않으면 입력 거부 사유를 확인한다. 저장은 최종 판정 통과를 뜻하지 않는다. |
+| `[잡힘 관측 제외]` | 출처·카메라 frame·감지·map_valid, zero/잘못된 stamp·미래/만료·중복/역순, START/RESUME 이전 관측, 목표 frame·시각 차이, 비유한 좌표·음수/비유한 거리 등 적용되는 검사 결과를 실제 값과 허용값으로 확인한다. |
+| `[잡힘 판정]` | 거리 초과, 유지시간 부족, 이미 사용한 stamp, 쿨다운을 구분한다. 유효한 관측이어도 이 조건 때문에 HIT가 없을 수 있다. 거리·누적시간·남은 쿨다운을 현재 레벨 규칙과 비교한다. |
+| `[잡힘 누적 초기화]` | 사라진 이전 누적시간과 사유를 확인한다. 타이머 사이에 짧은 미탐지·무효 입력이 끼어도 연속 조건은 끊길 수 있다. |
+| `[게임 시계]` | ROS 시계 정지·역행·도약과 판정 콜백 지연을 구분한다. `use_sim_time`, `/clock`, PC 간 시각 차이, 실행 PC 부하를 확인한다. 수신 경과는 단조 시계이고 원본 stamp는 ROS 시계다. |
+| `[ROS 연결 진단]` | 관측 발행자·QoS, 상태 구독 노드·타입·QoS, 상태/사건 연결 수, 중복 발행자를 확인한다. manager가 요구하는 RELIABLE과 발행자 QoS가 맞는지, 실제 manager 외 진단 노드도 상태를 발행하는지 확인한다. |
+| `[HIT 발행]` + `[HP 상태 발행]` | 같은 round의 HIT 및 HP 감소가 함께 기록되면 manager의 발행 경계까지 진행된 것이다. 이후 PC3에서 같은 round의 `/tob/game/state.hp`를 수신하는지, 백엔드와 UI가 그 상태를 반영하는지 확인한다. |
+| `[게임 발행 실패]` | `publish()` 예외가 발생한 실제 토픽·사건·manager 내부 HP를 확인한다. 성공 발행 로그와 구분하며, 예외를 숨기지 않는다. |
+
+진단 요약과 같은 원인의 로그는 2초, ROS 연결 조회는 10초 주기로 제한한다.
+반복 로그는 제한되어 출력되므로 한 줄만 보지 말고 START 전부터 문제가 발생한 뒤까지의
+전체 파일을 보관한다. PC3에서도 같은 ROS 환경으로 아래 읽기 전용 명령을 실행하면
+manager 로그의 회차·HP와 수신값을 비교할 수 있다.
+
+```bash
+ros2 topic echo /tob/game/state
+ros2 topic info -v /tob/target/observation
+ros2 topic info -v /tob/game/state
+```
+
+그래프에서 발행자가 0개이면 해당 manager에서 발견되지 않았다는 뜻이다. 노드 미실행,
+domain/discovery/network 설정 중 어느 것이 원인인지는 그것만으로 확정할 수 없다.
+발행자·구독자가 보이거나 `publish()`가 호출되어도 원격 수신·UI 표시까지 보장하지 않는다.
+프레임 이름 `map`이 같아도 두 로봇의 지도가 실제로 정렬되었다는 증거는 아니다.
+또한 localizer의 `map_valid=true`는 manager의 더 엄격한 시각·시각 차이 검사를
+통과했다는 뜻이 아니다. 허용시간·출처·프레임을 무작정 완화하지 말고 측정값을 확인한다.
+위치·안전 입력은 manager의 START/RESUME 준비 검사에 쓰이며, RUNNING 중 잡힘은
+검증된 관측으로 판단한다. 실제 게임 네트워크에 가짜 관측·상태·안전 허가를 발행하여
+진단하지 않는다. 오프라인 메서드 시험은 아래 검증 명령을 사용한다.
 
 **검증 명령과 범위**
 
@@ -229,6 +354,12 @@ backend/.venv/bin/python -m pytest -q backend/test/test_shared_level.py
 # ROS Jazzy와 빌드한 패키지를 source한 터미널: launch 객체만 검사
 python3 -m pytest -q backend/test/test_launch_config.py
 
+# 같은 ROS 환경에서 실제 메시지와 관리자 메서드 검사 (노드·DDS 실행 없음)
+python3 -m pytest -q ros2_ws/src/tob_game/test/test_game_manager_observation.py \
+  ros2_ws/src/tob_game/test/test_game_manager_diagnostics.py \
+  ros2_ws/src/tob_game/test/test_capture_diagnostics.py \
+  backend/test/test_game_manager_levels.py
+
 # 기존 ROS 패키지 린터
 cd ros2_ws
 colcon test --packages-select tob_game --event-handlers console_direct+
@@ -237,5 +368,10 @@ colcon test-result --verbose
 
 `backend/test`는 설정 해석·검증 오류·웹/ROS 값 전달·세션 스냅샷·실제 모드의 자체 판정 생략·
 mock 즉시 탈출·편집 저장·시뮬레이션 스폰/AMCL 구성 경계를 검사한다.
-이 development 기준의 `tob_game/test`에는 린터 템플릿만 있다.
+`tob_game/test/test_game_manager_observation.py`는 잘못 유입된 웹캠 출처의 무시,
+Boo 관측 보존·잡힘·미탐지·만료와 회차/재개 경계를 실제 ROS 메시지로 검사한다.
+`test_game_manager_diagnostics.py`는 미수신·입력 거부·다중 오류·시계 정지·누적 초기화와
+명령/발행 진단을, `test_capture_diagnostics.py`는 모의 그래프에서 미발견·중복 노드·QoS·
+구독자 조회 실패를 검사한다.
+이 메서드 시험은 ROS 노드나 DDS를 실행하지 않으므로 토픽 전달·QoS 호환을 검증하지 않는다.
 Gazebo·Tk GUI·실물 이동·Nav2 취소·안전 정지·지도 정렬·현장 지연은 별도 수동 확인 대상이다.

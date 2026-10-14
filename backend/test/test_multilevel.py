@@ -34,7 +34,7 @@ def five_levels(config_files, monkeypatch):
     return levels.load_levels()
 
 
-def test_repository_levels_share_one_layout_and_all_rules(monkeypatch):
+def test_repository_levels_share_map_and_rules_with_explicit_level_two_placements(monkeypatch):
     monkeypatch.delenv('TOB_LEVEL_PATH', raising=False)
     configs = levels.load_levels()
     assert set(configs) == {1, 2, 3, 4, 5}
@@ -44,10 +44,32 @@ def test_repository_levels_share_one_layout_and_all_rules(monkeypatch):
         return {k: v for k, v in config['_common_level']['rules'].items() if k != 'time_limit_s'}
 
     for lv, config in configs.items():
-        # 레벨 2만 제한시간이 3분 30초다. 나머지 규칙은 모든 레벨이 같다.
-        assert config['lv'] == lv and config['time_limit_s'] == (210 if lv == 2 else 240)
+        # 시간은 레벨별 원본을 따르며 나머지 공통 규칙은 같다.
+        assert config['lv'] == lv
+        assert config['time_limit_s'] == {1: 240, 2: 210, 3: 180, 4: 240, 5: 240}[lv]
         assert rules_except_time(config) == rules_except_time(base)
-        assert config['_common_level']['layout'] == base['_common_level']['layout']
+        # Preserve the incoming level 2 candy/voice-zone overrides alongside artwork.
+        gameplay_layout = {key: value for key, value in config['_common_level']['layout'].items()
+                           if key != 'art_zones'}
+        expected_layout = deepcopy(base['_common_level']['layout'])
+        if lv == 2:
+            expected_layout['candies'][0]['position'] = {'x': -3.39, 'y': 0.9}
+        if lv in (2, 3):
+            expected_layout['treat_zones'] = [
+                {'id': 't1', 'position': {'x': -1.29, 'y': -1.539},
+                 'radius_m': 0.3, 'hold_s': 4.0},
+            ]
+        if lv in (4, 5):
+            # Levels 4/5 share the second rule zone; placements are
+            # checked against rule IDs and the actual map in separate tests.
+            expected_layout['treat_zones'] = config['_common_level']['layout']['treat_zones']
+        if lv in (3, 4, 5):
+            expected_layout['items'] = config['_common_level']['layout']['items']
+        if lv == 5:
+            # The Lv5 layout intentionally moves c1; a dedicated geometry
+            # regression checks its free cell and path against the real map.
+            expected_layout['candies'][0] = deepcopy(config['_common_level']['layout']['candies'][0])
+        assert gameplay_layout == expected_layout
         assert config['map'] == base['map']
     assert configs[2]['name'] == '둘레길'
     assert configs[5]['name'] == '최후의 밤'
@@ -114,6 +136,8 @@ def test_remote_selection_waits_for_authoritative_level_and_rejected_start_prese
         async def request_start(self, lv):
             self.calls.append(lv)
             return self.accepted, 'not ready'
+        def robot_status(self, robot):
+            return {'docked': True, 'battery': None, 'dock_busy': None, 'start_ready': True}
 
     remote = Remote()
     game = Game(five_levels[1], remote, five_levels)
@@ -139,18 +163,18 @@ def test_websocket_start_selects_level_and_labels_round_messages(five_levels, mo
     monkeypatch.setattr(api.app, 'state', State())
     with TestClient(api.app) as client:
         with client.websocket_connect('/ws/game') as ws:
-            for _ in range(4):
+            for _ in range(6):
                 assert ws.receive_json()['lv'] == 1
             ws.send_json({'t': 'start', 'lv': 4})
             seen = set()
             for _ in range(12):
                 message = ws.receive_json()
-                if message['t'] in ('cds', 'gt', 'hud', 'st'):
+                if message['t'] in ('cds', 'tzs', 'gt', 'hud', 'st'):
                     assert message['lv'] == 4
                     seen.add(message['t'])
                 if message['t'] == 'st' and message['s'] == 'run':
                     break
-            assert seen == {'cds', 'gt', 'hud', 'st'}
+            assert seen == {'cds', 'tzs', 'gt', 'hud', 'st'}
             assert api.app.state.game.lv == 4
     api.app.state.bridge._cam_thread.join(timeout=2)
 
@@ -180,4 +204,4 @@ def test_rejected_websocket_level_switch_preserves_control_owner(five_levels, ph
     asyncio.run(ws_game(viewer))
     assert teleop.owner is previous_owner and halted == []
     assert game.lv == 1 and game.state == phase
-    assert any(message['t'] == 'err' for message in viewer.messages)
+    assert any(message == {'t': 'role', 'r': 'watch'} for message in viewer.messages)

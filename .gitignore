@@ -58,6 +58,7 @@ dist/
 frontend/.art-preview/
 # Local browser verification screenshots and reports.
 /artifacts/art-preview/
+/artifacts/level2-zones/
 npm-debug.log*
 .env.local
 .env.*.local
@@ -88,3 +89,6 @@ ros2_ws/**/__pycache__/
 
 # Boo Nav2 시험 전용 폴더(시험 도구·시험 설정·시험 기록). 로컬에만 둔다. 정식 패키지(ros2_ws/src/tob_*)는 이 폴더에 의존하지 않는다.
 boo_nav/
+
+# 네트워크 측정 결과 (backend/tools/net_measure.py)
+backend/net_results/

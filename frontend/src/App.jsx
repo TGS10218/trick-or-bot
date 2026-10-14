@@ -5,7 +5,6 @@ import HomePage from './pages/HomePage.jsx';
 import GameMenus from './components/GameMenus.jsx';
 import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
-import MonitorPage from './pages/MonitorPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
 import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
 
@@ -14,9 +13,8 @@ const ADMIN_MENU = [
   { id: 'home', label: '메인 / 레벨 선택' },
   { id: 'player', label: '플레이어 화면' },
   { id: 'admin', label: '로봇 제어' },
-  { id: 'monitor', label: '관제 화면' },
 ];
-const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'monitor', 'leaderboard']);
+const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'leaderboard']);
 
 export default function App() {
   const [page, setPage] = useState('intro');
@@ -48,7 +46,7 @@ export default function App() {
   // 배경음: 타이틀·레벨 선택은 로비 곡, 관리자 화면은 끈다 (게임 화면 곡은 PlayerPage가 정한다)
   useEffect(() => {
     if (page === 'title' || page === 'home') playBgm('lobby');
-    if (page === 'admin' || page === 'monitor') stopBgm();
+    if (page === 'admin') stopBgm();
   }, [page]);
 
   // 소리는 사용자 입력 뒤에만 난다. 버튼을 누르면 "뽁"
@@ -60,6 +58,13 @@ export default function App() {
     addEventListener('pointerdown', onDown);
     return () => removeEventListener('pointerdown', onDown);
   }, []);
+
+  // 다른 화면이 플레이 중이면 레벨 선택을 건너뛰고 진행 중인 레벨의 관전 화면으로 간다
+  // (관전 여부는 게임 서버가 /ws/game에서 정한다. 여기서는 레벨만 맞춘다)
+  const openGame = async (fallback) => {
+    const st = await fetch('/api/game').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    if (st?.watch) { setSelectedLevel(st.lv); setPage('player'); } else fallback();
+  };
 
   const logout = async () => {
     const token = adminToken;
@@ -98,7 +103,7 @@ export default function App() {
       {page === 'intro' && (
         <div className="intro-screen">
           <h1 className="intro-logo">
-            TRICK <span>OR</span> BOT
+            <img src="/assets/logo/trick-or-bot.png" alt="Trick or Bot" />
           </h1>
         </div>
       )}
@@ -122,18 +127,20 @@ export default function App() {
             <GameMenus onAdminLogin={(token) => { setAdminToken(token); setPage('admin'); }} />
           <div className="title-content">
             <div className="title-pumpkin">🎃</div>
-            <h1 className="game-title">TRICK <span>OR</span> BOT: Candy Escape</h1> 
-            <p className="game-subtitle">부우 몰래 시작된 펌킨의 사탕 대탈출!</p> 
+            <h1 className="game-title game-title-logo">
+              <img src="/assets/logo/trick-or-bot.png" alt="Trick or Bot" />
+              <span className="game-title-sub">Candy Escape</span>
+            </h1> 
             <button
               className="game-start-button"
-              onClick={() => setPage('home')}
+              onClick={() => openGame(() => setPage('home'))}
             >
               ▶ GAME START
             </button>
           </div>
         </main>
       )}
-      {page === 'home' && <HomePage selectedLevel={selectedLevel} onSelectLevel={setSelectedLevel} onOpenPlayer={() => setPage('player')} />}
+      {page === 'home' && <HomePage selectedLevel={selectedLevel} onSelectLevel={setSelectedLevel} onOpenPlayer={() => openGame(() => setPage('player'))} />}
       {page === 'player' && (
         <PlayerPage
           selectedLevel={selectedLevel}
@@ -147,7 +154,6 @@ export default function App() {
       {page === 'admin' && (adminToken
         ? <AdminPage token={adminToken} onRelogin={logout} onConnChange={setAdminConn} />
         : <main className="page rc-relogin"><p>관리자 로그인이 필요합니다.</p><button className="primary-button" onClick={() => setPage('title')}>로그인 화면으로</button></main>)}
-      {page === 'monitor' && <MonitorPage />}
     </div>
   );
 }

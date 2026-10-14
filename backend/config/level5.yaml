@@ -1,5 +1,6 @@
 # 레벨 5 표시 설정. 두 상대경로는 이 파일의 부모 기준이다.
-# 게임 규칙·배치는 공통 YAML에서만 읽고 레벨 1과 동일하게 공유한다.
+# 게임 규칙·배치는 공통 YAML에서만 읽는다. 최신 레벨 4의 고정 구역을 상속하며,
+# 레벨 5 전용 사탕·아이템 목록은 그 공통 원본에서만 관리한다.
 level_config_path: ../../ros2_ws/src/tob_game/config/levels/level5.yaml
 map_yaml: ../maps/holloween_pumpkin.yaml
 
