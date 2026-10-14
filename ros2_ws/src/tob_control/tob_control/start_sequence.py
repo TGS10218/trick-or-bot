@@ -238,3 +238,52 @@ class StartSequence:
         self._phase_since = now_s
         if phase in (StartPhase.SET_DOCK_POSE, StartPhase.SET_START_POSE):
             self._last_pub = None
+
+
+class PairState(str, Enum):
+    WAIT = 'WAIT'          # 두 로봇의 도킹을 확인하는 중
+    OK = 'OK'              # 두 로봇이 hold_s 동안 계속 도킹 상태
+    FAILED = 'FAILED'      # timeout_s 안에 확인하지 못함
+
+
+class DockPairGate:
+    """다음 레벨 시작 준비를 해도 되는지 "두 로봇이 잘 도킹됐는가"로 가르는 관문(ROS 의존 없음).
+
+    [역할]
+    회차(레벨)가 끝나 두 로봇이 도크로 돌아간 뒤, 다음 레벨의 시작 절차(언도킹 → 위치 검증)를 열기 전에
+    이 로봇과 상대 로봇이 모두 도킹 상태(dock_status.is_docked)로 hold_s 동안 유지되는지 본다.
+    [입력] tick(now_s, own_docked, peer_docked): 값이 None이면 아직 못 받은 것이다(도킹 아님으로 센다).
+    [출력] PairState와 reason. 한 번 OK나 FAILED가 되면 바뀌지 않는다(새 회차마다 새로 만든다).
+    [실패 처리] timeout_s 안에 OK가 안 되면 FAILED와 어느 로봇이 도킹 확인이 안 됐는지 reason에 적는다.
+    need_peer가 거짓이면 상대 로봇은 보지 않는다(상대 dock_status 토픽을 설정하지 않은 경우).
+    """
+
+    def __init__(self, now_s: float, hold_s: float = 3.0, timeout_s: float = 90.0, need_peer: bool = True) -> None:
+        self.hold_s, self.timeout_s, self.need_peer = hold_s, timeout_s, need_peer
+        self._t0 = now_s
+        self._ok_since: Optional[float] = None
+        self.state = PairState.WAIT
+        self.reason = '두 로봇의 도킹 상태를 확인하는 중'
+
+    def tick(self, now_s: float, own_docked: Optional[bool], peer_docked: Optional[bool]) -> PairState:
+        if self.state != PairState.WAIT:
+            return self.state
+        missing = []
+        if own_docked is not True:
+            missing.append('이 로봇')
+        if self.need_peer and peer_docked is not True:
+            missing.append('상대 로봇')
+        if not missing:
+            if self._ok_since is None:
+                self._ok_since = now_s
+            if now_s - self._ok_since >= self.hold_s:
+                self.state = PairState.OK
+                self.reason = '두 로봇 모두 도킹 상태가 ' + f'{self.hold_s:g} s 이어졌다' if self.need_peer \
+                    else f'이 로봇의 도킹 상태가 {self.hold_s:g} s 이어졌다'
+            return self.state
+        self._ok_since = None
+        self.reason = ', '.join(missing) + '의 도킹 확인이 안 됐다'
+        if now_s - self._t0 > self.timeout_s:
+            self.state = PairState.FAILED
+            self.reason = f'{self.timeout_s:g} s 안에 도킹을 확인하지 못했다: ' + ', '.join(missing)
+        return self.state

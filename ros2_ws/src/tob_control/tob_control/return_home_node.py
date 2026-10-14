@@ -99,7 +99,7 @@ from std_srvs.srv import Trigger
 from tob_interfaces.msg import GameState, SafetyState
 
 from tob_control.nav2_client import Nav2Client, Nav2State
-from tob_control.start_sequence import StartAct, StartConfig, StartPhase, StartSequence
+from tob_control.start_sequence import DockPairGate, PairState, StartAct, StartConfig, StartPhase, StartSequence
 
 STATE_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE)
 LATCH_QOS = QoSProfile(depth=1, reliability=QoSReliabilityPolicy.RELIABLE,
@@ -312,6 +312,10 @@ class ReturnHomeNode(Node):
             'exit_distance_m': 0.5,          # 빠져나오는 거리 [m]
             'exit_speed_mps': 0.08,          # 직진 속도 [m/s]
             'exit_zone_margin_m': 0.5,       # 탈출존 반경 + 이 값 안에 있을 때만 빠져나온다 [m]
+            'rearm_after_dock': False,       # 도킹이 끝나면 다음 회차 시작 절차(언도킹·위치 검증)를 다시 준비한다. Boo만 켠다(Lv1 종료 → Lv2 시작)
+            'peer_dock_status_topic': '',    # 상대 로봇의 dock_status 토픽(예: /robot2/dock_status). 비우면 상대는 확인하지 않는다
+            'pair_dock_hold_s': 3.0,         # 두 로봇이 이 시간[s] 계속 도킹 상태여야 다음 시작 절차를 연다
+            'pair_dock_timeout_s': 90.0,     # 이 시간[s] 안에 두 로봇의 도킹을 확인하지 못하면 다음 시작 절차를 열지 않는다(FAILED)
             'goal_accept_timeout_s': 10.0,   # 이동 목표를 보낸 뒤 수락·거절 응답이 이 시간[s] 안에 안 오면 목표를 버리고 다시 보낸다(응답 유실 대비)
         }
         for name, value in defaults.items():
@@ -370,15 +374,29 @@ class ReturnHomeNode(Node):
         self._pose_pub = self.create_publisher(PoseWithCovarianceStamped, 'initialpose', LATCH_QOS)
         self._ready_pub = self.create_publisher(Bool, 'start_ready', LATCH_QOS)
         self._ready_pub.publish(Bool(data=False))
-        self._startup = StartSequence(StartConfig(
+        self._start_cfg = StartConfig(
             dock_pose=self._dock_pose, start_pose=self._start_pose,
             do_pose=self._auto_pose, do_undock=self._auto_undock,
             require_status=bool(p('require_dock_status').value), status_timeout_s=p('dock_status_timeout_s').value,
             pose_wait_s=self._ip_wait, confirm_timeout_s=p('start_confirm_timeout_s').value,
             undock_timeout_s=p('undock_timeout_s').value, retry_s=self._ip_retry, settle_s=p('start_settle_s').value,
-            tol_m=p('start_tol_m').value, tol_yaw_deg=p('start_tol_yaw_deg').value),
-            self.get_clock().now().nanoseconds / 1e9)
+            tol_m=p('start_tol_m').value, tol_yaw_deg=p('start_tol_yaw_deg').value)
+        self._startup = StartSequence(self._start_cfg, self.get_clock().now().nanoseconds / 1e9)
         self._startup_logged = None
+        # ---- 다음 회차 준비: 도킹이 끝나면 두 로봇의 도킹을 확인한 뒤 시작 절차를 다시 연다 ----
+        self._rearm = bool(p('rearm_after_dock').value)
+        self._peer_topic = str(p('peer_dock_status_topic').value)
+        self._pair_hold = float(p('pair_dock_hold_s').value)
+        self._pair_timeout = float(p('pair_dock_timeout_s').value)
+        self._peer_docked: Optional[bool] = None
+        self._peer_rx = None                     # 상대 dock_status를 마지막으로 받은 시각
+        self._pair_gate: Optional[DockPairGate] = None
+        self._pair_done_for_return = False       # 이번 복귀의 도킹 결과를 이미 처리했는가
+        self._returned_round: Optional[str] = None   # 도크 복귀를 끝낸 회차의 round_id(rearm_after_dock일 때 같은 회차에서 다시 복귀하지 않는 데 쓴다)
+        self._pair_retry = False                 # 도킹 확인이 실패한 뒤 운영자가 다시 확인하도록 요청했는가
+        self._rearmed = False                    # 다시 연 시작 절차인가: 참이면 게임이 이미 시작돼도 건너뛰지 않고 끝까지 한다
+        if self._peer_topic:
+            self.create_subscription(DockStatus, self._peer_topic, self._on_peer_dock_status, qos_profile_sensor_data)
         self._exit_zone: Optional[Tuple[float, float, float]] = None
         if self._exit_on:
             try:
@@ -456,6 +474,9 @@ class ReturnHomeNode(Node):
     def _on_dock_status(self, msg: DockStatus) -> None:
         self._docked = bool(msg.is_docked)
 
+    def _on_peer_dock_status(self, msg: DockStatus) -> None:
+        self._peer_docked, self._peer_rx = bool(msg.is_docked), self.get_clock().now()
+
     def _on_pose(self, msg: PoseWithCovarianceStamped) -> None:
         self._pose_seen = True
         self._amcl_stamp = rclpy.time.Time.from_msg(msg.header.stamp)
@@ -501,6 +522,8 @@ class ReturnHomeNode(Node):
             return True      # 시작한 복귀는 새 게임(RUNNING)이 시작되기 전까지 RESET·라운드 변경과 상관없이 계속한다
         ended = (self._auto and self._game is not None and self._age_s(self._game_rx) <= self._game_timeout
                  and self._game.phase in (GameState.CLEARED, GameState.FAILED))
+        if ended and self._rearm and self._game.round_id and self._game.round_id == self._returned_round:
+            ended = False    # 이 회차는 이미 도크로 돌아왔다. 다음 시작을 위해 다시 언도킹한 뒤 안전 허가가 깜빡여도 또 복귀하지 않는다
         return ended or self._manual
 
     def _motion_allowed(self) -> bool:
@@ -516,6 +539,7 @@ class ReturnHomeNode(Node):
         now = self.get_clock().now()
         self._poll_nav2_process(now)
         self._startup_tick(now)
+        self._pair_tick(now)
         round_id = self._game.round_id if self._game is not None else None
         new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
         if round_id is not None:
@@ -539,6 +563,8 @@ class ReturnHomeNode(Node):
             self._want_since = now
             why = self._game.reason if (self._game is not None and not self._manual) else '명시적 요청'
             self.get_logger().info(f'복귀 요청 확인({why!r}): {self._start_delay:.1f} s 뒤 도크로 복귀한다')
+            if self._rearm:
+                self._begin_return_for_next_round()     # 복귀 한 번에 한 번만(_want_since가 지워질 때까지 다시 부르지 않는다)
         self._latched = True
         if (now - self._want_since).nanoseconds / 1e9 < self._start_delay:
             return
@@ -614,6 +640,50 @@ class ReturnHomeNode(Node):
             future.add_done_callback(lambda f, t=token: self._on_dock_response(t, f))
         self._todo = DockAct.NONE
 
+    # ---- 다음 회차 준비(Lv1 종료 → 두 로봇 도킹 확인 → Lv2 시작 절차) ----
+    def _begin_return_for_next_round(self) -> None:
+        """복귀를 시작한다: 이 로봇의 이동 준비 신호를 끄고, 이전 회차의 관문·다시 연 절차를 지운다."""
+        self._pair_gate, self._pair_done_for_return, self._rearmed = None, False, False
+        self._ready_pub.publish(Bool(data=False))
+        self.get_logger().info('복귀를 시작하므로 start_ready를 끈다. 도킹이 끝나면 두 로봇의 도킹을 확인한 뒤 다음 시작 절차를 연다')
+
+    def _pair_tick(self, now) -> None:
+        """도킹이 끝나면(DockPhase.DONE) 두 로봇의 도킹을 확인하고, 통과하면 시작 절차를 새로 열어 언도킹·위치 검증을 한다."""
+        if not self._rearm:
+            return
+        if self._seq.phase == DockPhase.FAILED and not self._pair_done_for_return:
+            self._pair_done_for_return = True
+            self.get_logger().error('도킹에 실패해 다음 레벨 시작 절차를 열지 않는다. 로봇을 확인하고 start_override로 지정할 것')
+            self._publish_status('PAIR_DOCK_FAILED: 도킹 실패로 다음 레벨 시작 절차를 열지 않았다')
+            return
+        if (self._seq.phase != DockPhase.DONE and not self._pair_retry) or self._pair_done_for_return:
+            return
+        t = now.nanoseconds / 1e9
+        if self._pair_gate is None:
+            self._pair_gate = DockPairGate(t, self._pair_hold, self._pair_timeout, need_peer=bool(self._peer_topic))
+            self.get_logger().info(f'복귀 도킹 완료: 두 로봇의 도킹 상태를 확인한다(상대 확인={bool(self._peer_topic)})')
+        peer = self._peer_docked if (self._peer_rx is not None and self._age_s(self._peer_rx) <= 5.0) else None
+        before = self._pair_gate.reason
+        state = self._pair_gate.tick(t, self._docked, peer)
+        if state == PairState.WAIT:
+            if self._pair_gate.reason != before:
+                self.get_logger().info(f'도킹 확인 중: {self._pair_gate.reason}')
+                self._publish_status(f'PAIR_DOCK_WAIT: {self._pair_gate.reason}')
+            return
+        self._pair_done_for_return, self._pair_retry = True, False
+        self._returned_round = self._round_id     # 이제부터 이 회차에서는 자동 복귀를 다시 하지 않는다(관문이 끝나기 전에 기록하면 도킹 순서가 지워진다)
+        if state == PairState.OK:
+            self.get_logger().info(f'두 로봇 도킹 확인: {self._pair_gate.reason}. 다음 레벨 시작 절차(언도킹·위치 검증)를 연다')
+            self._publish_status(f'PAIR_DOCKED: {self._pair_gate.reason}')
+            self._startup = StartSequence(self._start_cfg, t)
+            self._startup_logged = None
+            self._pub_since, self._pose_after = None, None
+            self._rearmed = True
+        else:
+            self.get_logger().error(f'두 로봇 도킹을 확인하지 못해 다음 레벨 시작 절차를 열지 않는다: {self._pair_gate.reason}. '
+                                    '상대 로봇이 도크에 들어갔는지 확인하고, 문제없으면 start_override로 지정할 것')
+            self._publish_status(f'PAIR_DOCK_FAILED: {self._pair_gate.reason}')
+
     # ---- 자동 undock ----
     # ---- 시작 절차(도크 확인 → 초기 위치 → 언도킹 → 검증) ----
     def _startup_tick(self, now) -> None:
@@ -622,7 +692,7 @@ class ReturnHomeNode(Node):
         if seq.done:
             return
         t = now.nanoseconds / 1e9
-        busy = self._game_running() or self._latched or self._seq.active
+        busy = (not self._rearmed) and (self._game_running() or self._latched or self._seq.active)
         still_s = 999.0 if self._last_motion_s is None else t - self._last_motion_s
         act = seq.tick(t, self._docked, self._pose_after, self._pose, still_s, self._pose_seen, busy)
         if act == StartAct.PUBLISH_DOCK_POSE and self._dock_pose is not None:
@@ -686,7 +756,17 @@ class ReturnHomeNode(Node):
         self._startup.on_undock_result(ok)
 
     def _on_start_override(self, request, response):
-        """운영자가 RViz로 위치를 직접 잡은 뒤 시작 절차를 건너뛰고 준비 완료로 만든다."""
+        """운영자가 RViz로 위치를 직접 잡은 뒤 시작 절차를 건너뛰고 준비 완료로 만든다.
+
+        단, 두 로봇의 도킹 확인이 실패한 상태(PAIR_DOCK_FAILED)에서 부르면 준비 완료로 만들지 않는다. 로봇이 아직 도크에 있어
+        그대로 출발하면 안 되므로, 상대 로봇을 도킹시킨 뒤 이 서비스로 도킹 확인을 다시 하게 한다(통과하면 언도킹·위치 검증이 이어진다).
+        """
+        if self._rearm and self._pair_gate is not None and self._pair_gate.state == PairState.FAILED and not self._rearmed:
+            self._pair_gate, self._pair_done_for_return, self._pair_retry = None, False, True
+            self.get_logger().info('도킹 확인을 다시 한다(start_override)')
+            self._publish_status('PAIR_DOCK_WAIT: 운영자 요청으로 두 로봇의 도킹을 다시 확인한다')
+            response.success, response.message = True, '두 로봇의 도킹 확인을 다시 시작했다(통과하면 언도킹·위치 검증이 이어진다)'
+            return response
         self._startup.force_ready('운영자가 start_override로 준비 완료를 지정했다')
         self.get_logger().info(f'시작 절차 {self._startup.phase.value}: {self._startup.reason}')
         self._publish_status(f'START_{self._startup.phase.value}: {self._startup.reason}')
