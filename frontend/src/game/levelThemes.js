@@ -51,17 +51,32 @@ export const LEVEL_THEMES = Object.freeze(Object.fromEntries(THEMES.map((theme) 
   Object.freeze({ ...theme, wallHeight: 0.2, light: Object.freeze(theme.light),
     // Local model layout only; map anchors are read from layout.art_zones.
     interactions: Object.freeze({
-      treat: { houseOffset: [.63, 0], houseYawRad: -Math.PI / 2, houseScale: .60,
+      treat: { houseOffset: [.63, 0], horuseYawRad: -Math.PI / 2, houseScale: .60,
         celebration: ![4, 5].includes(theme.id),
         fence: { minX: -.36, maxX: .96, z: .40, height: .12 } },
-      // Garden/fortress house behind the left watcher, outside the wall. Model-local layout;
-      // its authoritative pad anchor/radius still comes from the session YAML.
+      // Model-local layout only; authoritative pad anchors/radii come from the
+      // session. The garden cottage replaces one visible fence section.
       // Each theme receives its own object/offset: editing a skin cannot mutate level 4.
       treatById: [4, 5].includes(theme.id) ? {
-        'treat-4-2': { houseOffset: [-1.30, -1.05], houseYawRad: Math.atan2(1.30, 1.05),
-          houseScale: .552, fence: null }, // House only: previous .46 × 1.2; pad stays unscaled.
+        // Fortress keeps its previous free-standing pose. In the garden the
+        // session-aware wallMount below overrides this standalone art fallback.
+        'treat-4-2': { houseOffset: [-1.23, -.95], houseYawRad: Math.atan2(1.28, .95),
+          houseScale: .552, fence: null,
+          ...(theme.id === 4 ? {
+            houseStyle: 'mushroom-watchpost', progressLights: 'window-door-lantern',
+            // Measured art offsets from the existing left webcam, in world X/Z.
+            // The house fills this opening; it does not introduce a walkable exit.
+            wallMount: { webcamId: 'webcam-2-1', offset: [-.325, .10],
+              opening: { offset: [.025, 0], size: [.45, .15] } },
+          } : {}),
+        }, // House only: previous .46 × 1.2; pad stays unscaled.
       } : {},
       watcher: { modelScale: .65 },
+      // Only the garden's left cat sits on its house. The webcam root and fan
+      // continue to use the session anchor, heading and dimensions unchanged.
+      watcherById: theme.id === 4 ? {
+        'webcam-2-1': { pedestal: false, figureStyle: 'cottage-cat', roofMount: { treatId: 'treat-4-2' } },
+      } : {},
       hourglass: { modelScale: .42 },
       cloak: { modelScale: .42 },
     }),

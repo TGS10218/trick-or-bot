@@ -54,10 +54,9 @@ export default function QuarterView({ session, pose, boo, booState = null, booRo
     const moon = new THREE.DirectionalLight(theme.light.color, theme.light.moon);
     moon.position.set(3, 8, 4); scene.add(moon);
 
-    const environment = createMapEnvironment(session.map, theme);
-    scene.add(environment);
     const interactions = createInteractionEnvironment(session, theme);
-    scene.add(interactions.group);
+    const environment = createMapEnvironment(session.map, theme, { wallReplacements: interactions.wallReplacements });
+    scene.add(environment, interactions.group);
     const exterior = createExteriorEnvironment(session.map, theme, {
       floor: environment.getObjectByName('map-floor'),
       exclusions: [...interactions.exclusions,
