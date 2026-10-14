@@ -272,11 +272,19 @@ class DockPairGate:
     need_peer가 거짓이면 상대 로봇은 보지 않는다(상대 dock_status 토픽을 설정하지 않은 경우).
     """
 
-    def __init__(self, now_s: float, hold_s: float = 3.0, timeout_s: float = 90.0, need_peer: bool = True) -> None:
-        """확인 시작 시각과 유지 시간·제한 시간·상대 로봇 확인 여부를 받아 WAIT 상태로 초기화한다."""
+    def __init__(self, now_s: float, hold_s: float = 3.0, timeout_s: float = 90.0, need_peer: bool = True,
+                 peer_min_s: float = 0.5) -> None:
+        """확인 시작 시각과 유지 시간·제한 시간·상대 로봇 확인 여부를 받아 WAIT 상태로 초기화한다.
+
+        상대 로봇은 peer_min_s 동안 도킹 상태로 본 적이 한 번이라도 있으면 "도킹했었다"고 기억한다. 상대가 자기 확인을 먼저 끝내고
+        곧바로 언도킹해도 이 로봇이 뒤늦게 막히지 않게 하기 위해서다(2026-10-14 실물 시험: 상대가 4.7 s 만에 언도킹해 43 s 기다렸다).
+        """
         self.hold_s, self.timeout_s, self.need_peer = hold_s, timeout_s, need_peer
+        self.peer_min_s = peer_min_s
         self._t0 = now_s
         self._ok_since: Optional[float] = None
+        self._peer_since: Optional[float] = None
+        self._peer_seen = False
         self.state = PairState.WAIT
         self.reason = '두 로봇의 도킹 상태를 확인하는 중'
 
@@ -284,10 +292,17 @@ class DockPairGate:
         """현재 도킹 상태를 넣어 판정을 갱신하고 PairState를 돌려준다. 필요한 로봇이 모두 hold_s 동안 도킹이면 OK, 그러지 못한 채 timeout_s를 넘기면 FAILED가 된다."""
         if self.state != PairState.WAIT:
             return self.state
+        if peer_docked is True:
+            if self._peer_since is None:
+                self._peer_since = now_s
+            if now_s - self._peer_since >= self.peer_min_s:
+                self._peer_seen = True
+        else:
+            self._peer_since = None
         missing = []
         if own_docked is not True:
             missing.append('이 로봇')
-        if self.need_peer and peer_docked is not True:
+        if self.need_peer and not self._peer_seen and peer_docked is not True:
             missing.append('상대 로봇')
         if not missing:
             if self._ok_since is None:
