@@ -58,7 +58,7 @@ def test_session_centers_share_the_rule_source_and_inheritance_is_an_independent
     assert reloaded['items'][0]['effect']['duration_s'] == 10
 
 
-def test_new_item_and_candy_proposals_use_free_floor_and_preserve_narrow_fans():
+def test_item_and_candy_positions_use_free_floor_with_updated_camera_ranges():
     five = load_level(5)
     layout = five['_common_level']['layout']
     pgm = MapAudit(five)
@@ -71,7 +71,13 @@ def test_new_item_and_candy_proposals_use_free_floor_and_preserve_narrow_fans():
     assert pgm.clearance(c1['position']) > five['pick_radius_m']
     assert fan_position(c1['position'], layout['art_zones']['webcam'][0])['inside']
     assert fan_position(layout['treat_zones'][1]['position'], layout['art_zones']['webcam'][0])['inside']
-    assert fan_position(layout['items'][0]['position'], layout['art_zones']['webcam'][1])['inside']
+    # The user's shorter 2m right fan ends just before the unchanged hourglass.
+    assert layout['items'][0]['position'] == {'x': -1.940, 'y': -.989}
+    right_camera = layout['art_zones']['webcam'][1]
+    hourglass_fan = fan_position(layout['items'][0]['position'], right_camera)
+    assert not hourglass_fan['inside']
+    assert hourglass_fan['distance_m'] > right_camera['range_m']
+    assert abs(hourglass_fan['offset_deg']) < math.degrees(right_camera['fov_rad'] / 2)
     # The unchanged c2 center is a free cell; its .3m disk has the inherited
     # wall fringe. The full audit separately checks a reachable pickup pose.
     assert pgm.free(*pgm.cell(**layout['candies'][1]['position']))
