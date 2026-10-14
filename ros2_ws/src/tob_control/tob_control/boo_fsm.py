@@ -22,6 +22,7 @@ ROS, Nav2에 의존하지 않아 로봇 없이 시험할 수 있다.
 순찰 목표가 연달아 max_goal_failures번 실패하면 멈추고 사유를 남긴다.
 """
 
+import random
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import List, Optional, Tuple
@@ -46,6 +47,7 @@ class CmdKind(IntEnum):
     GOTO = 1   # target으로 이동 (이미 같은 목표면 호출자가 다시 보내지 않는다)
     STOP = 2   # 진행 중인 이동을 취소하고 서 있는다
     LOOK = 3   # 그 자리에서 두리번거린다(제자리 회전). 끝나면 호출자가 on_look_done()으로 알린다
+    SPIN = 4   # 순찰 지점에서 한 바퀴 돈다(레벨 3~5의 도면 표시). 끝나면 호출자가 on_patrol_spin_done()으로 알린다
 
 
 @dataclass
@@ -81,6 +83,41 @@ class FsmConfig:
     failure_hold_s: float = 5.0
     # True이면 의심 중 이동을 멈추고 서서 관찰한다. False이면 하던 순찰을 계속한다.
     suspect_hold: bool = True
+    # 순찰 지점에서 한 바퀴 돌기를 시작한 뒤 이 시간[s]이 지나도 끝났다는 알림이 없으면 끝난 것으로 보고 다음 지점으로 간다.
+    patrol_spin_timeout_s: float = 20.0
+    # 돌진(Lv5)으로 펌킨의 그때 위치까지 가는 데 쓸 최대 시간 [s]. 일반 수색의 search_timeout_s(15 s)로는 먼 곳까지 못 가므로 따로 둔다.
+    dash_timeout_s: float = 45.0
+
+
+class DashTimer:
+    """돌진 주기 타이머(순수 Python). 활성 시간(게임 진행 중이고 모래시계로 멈추지 않은 시간)이 interval_s 쌓일 때마다 due()가 참이 된다."""
+
+    def __init__(self, interval_s: float = 0.0) -> None:
+        """interval_s가 0 이하이면 돌진을 쓰지 않는다."""
+        self.interval_s = max(0.0, float(interval_s))
+        self.elapsed_s = 0.0
+
+    def set_interval(self, interval_s: float) -> None:
+        """주기를 바꾸고(레벨이 바뀔 때) 처음부터 센다."""
+        self.interval_s = max(0.0, float(interval_s))
+        self.elapsed_s = 0.0
+
+    def reset(self) -> None:
+        """새 라운드나 돌진을 한 뒤 처음부터 센다."""
+        self.elapsed_s = 0.0
+
+    def retry_in(self, seconds: float) -> None:
+        """돌진 시각이 됐지만 못 했을 때(펌킨 위치가 낡음 등) seconds 뒤에 다시 due()가 되게 한다."""
+        self.elapsed_s = max(0.0, self.interval_s - seconds)
+
+    def tick(self, dt: float, active: bool) -> None:
+        """활성일 때만 시간을 쌓는다."""
+        if active and self.interval_s > 0.0:
+            self.elapsed_s += dt
+
+    def due(self) -> bool:
+        """돌진할 시각인가."""
+        return self.interval_s > 0.0 and self.elapsed_s >= self.interval_s
 
 
 class BooFsm:
@@ -104,6 +141,14 @@ class BooFsm:
         self._look_done = False      # 두리번거리기가 끝났다고 알림을 받았는지
         self._failures = 0           # 순찰 목표 연속 실패 횟수
         self._fail_stop_s = 0.0      # 연속 실패로 멈춘 뒤 흐른 시간
+        self._spin_flags: List[bool] = [False] * len(self.patrol_points)   # 지점별로 도착하면 한 바퀴 도는가
+        self._random_order = False   # True이면 다음 순찰 지점을 무작위로 고른다(직전 지점은 제외)
+        self._rng = random.Random()
+        self._spin_pending = False   # 순찰 지점에 도착해 한 바퀴 돌기를 해야 하거나 하는 중
+        self._spin_sent = False      # 한 바퀴 돌기 명령을 이미 냈는지
+        self._spin_done = False      # 한 바퀴 돌기가 끝났다고 알림을 받았는지
+        self._spin_since = 0.0       # 한 바퀴 돌기 명령을 낸 뒤 흐른 시간
+        self._dash = False           # 지금 SEARCH가 돌진(펌킨의 그때 위치로 이동)으로 시작된 것인가
 
     # ---- 외부 입력 ----
     def set_enabled(self, enabled: bool) -> None:
@@ -117,11 +162,58 @@ class BooFsm:
             self.last_seen = None
             self._failures = 0
 
-    def set_patrol_points(self, points: List[Point]) -> None:
-        """순찰 지점 목록을 바꾸고 처음 지점부터 다시 간다(레벨이 바뀔 때). 목록이 비어 있으면 바꾸지 않는다."""
+    def set_patrol_points(self, points: List[Point], spin_indices=(), random_order: bool = False) -> None:
+        """순찰 지점 목록을 바꾸고 처음 지점부터 다시 간다(레벨이 바뀔 때). 목록이 비어 있으면 바꾸지 않는다.
+
+        spin_indices: 도착하면 한 바퀴 도는 지점의 번호(0부터). random_order: True이면 다음 지점을 무작위로 고른다.
+        """
         if points:
             self.patrol_points = list(points)
             self._patrol_index = 0
+            self._spin_flags = [i in set(spin_indices) for i in range(len(self.patrol_points))]
+            self._random_order = bool(random_order)
+            self._clear_spin()
+
+    def _clear_spin(self) -> None:
+        """한 바퀴 돌기 진행 기록을 지운다."""
+        self._spin_pending = self._spin_sent = self._spin_done = False
+        self._spin_since = 0.0
+
+    def _advance_patrol(self) -> None:
+        """다음 순찰 지점으로 넘어간다. 무작위 순서이면 직전 지점이 아닌 지점 중 하나를 고른다."""
+        n = max(len(self.patrol_points), 1)
+        if self._random_order and n > 1:
+            choices = [i for i in range(n) if i != self._patrol_index]
+            self._patrol_index = self._rng.choice(choices)
+        else:
+            self._patrol_index = (self._patrol_index + 1) % n
+
+    @property
+    def dash_active(self) -> bool:
+        """돌진으로 시작한 이동·두리번거림이 진행 중이면 True(끝나거나 펌킨을 발견해 추격으로 넘어가면 False)."""
+        return self._dash and self.behavior == Behavior.SEARCH
+
+    def can_dash(self) -> bool:
+        """돌진을 시작할 수 있는 상태인가. 순찰·수색 중일 때만이다. 의심·추격 중이면 이미 펌킨을 쫓고 있으므로 하지 않는다."""
+        return self._enabled and self.behavior in (Behavior.PATROL, Behavior.SEARCH)
+
+    def start_dash(self, target: Point) -> Command:
+        """돌진(Lv5, 개발팀장 확정 2026-10-14): 펌킨이 보이지 않아도 지금 펌킨의 위치(target)로 간다.
+
+        수색(SEARCH)과 같은 동작이다: target으로 이동 → 도착하면 좌우로 두리번거림 → 순찰로 복귀. 이동 중에 펌킨을 보면 SEARCH의 규칙대로
+        곧바로 추격으로 넘어간다. 속도는 그 레벨의 Boo 속도를 그대로 쓴다. can_dash()가 거짓이면 아무것도 하지 않는다.
+        """
+        if not self.can_dash():
+            return Command(CmdKind.NONE)
+        self.last_seen = target
+        self._go(Behavior.SEARCH, '돌진: 펌킨의 지금 위치로 이동')
+        self._dash = True
+        return Command(CmdKind.GOTO, target, self.reason)
+
+    def on_patrol_spin_done(self) -> None:
+        """순찰 지점의 한 바퀴 돌기가 끝났거나 할 수 없게 됐을 때(서버 없음·중단 포함) 알린다. 돌기를 기다리는 중이 아니면 무시한다."""
+        if self.behavior == Behavior.PATROL and self._spin_pending:
+            self._spin_done = True
 
     def reset(self) -> None:
         """새 라운드를 위해 모든 기억과 타이머를 지우고 IDLE로 돌아간다(순찰 지점 목록과 설정은 그대로).
@@ -136,6 +228,7 @@ class BooFsm:
         self._unseen_s = 0.0
         self._failures = 0
         self._fail_stop_s = 0.0
+        self._clear_spin()
         self._go(Behavior.IDLE, '라운드 초기화')
 
     def on_look_done(self) -> None:
@@ -166,9 +259,13 @@ class BooFsm:
         if self.behavior == Behavior.PATROL:
             if success:
                 self._failures = 0
+                if self._spin_flags[self._patrol_index:self._patrol_index + 1] == [True]:
+                    # 한 바퀴 도는 지점이다. 돌기가 끝날 때까지 다음 지점으로 넘어가지 않는다(_patrol이 SPIN을 요청한다).
+                    self._spin_pending, self._spin_sent, self._spin_done, self._spin_since = True, False, False, 0.0
+                    return
             else:
                 self._failures += 1
-            self._patrol_index = (self._patrol_index + 1) % max(len(self.patrol_points), 1)
+            self._advance_patrol()
         elif self.behavior in (Behavior.CHASE, Behavior.SEARCH):
             if success:
                 self._arrived = True
@@ -187,6 +284,8 @@ class BooFsm:
         self._state_s += dt
         if self._arrived:
             self._since_arrival += dt
+        if self._spin_pending and self._spin_sent:
+            self._spin_since += dt
         if self._failures >= self.cfg.max_goal_failures:
             self._fail_stop_s += dt
         if seen is not None:
@@ -222,6 +321,14 @@ class BooFsm:
                 self._failures = 0    # 잠시 쉬었다가 처음부터 다시 시도한다(무한 재시도는 아님)
                 self._fail_stop_s = 0.0
             return Command(CmdKind.STOP, reason=self.reason)
+        if self._spin_pending:
+            if not self._spin_sent:
+                self._spin_sent, self._spin_since = True, 0.0
+                return Command(CmdKind.SPIN, reason=f'순찰 지점 {self._patrol_index + 1}에서 한 바퀴 돈다')
+            if not (self._spin_done or self._spin_since >= self.cfg.patrol_spin_timeout_s):
+                return Command(CmdKind.NONE)
+            self._clear_spin()
+            self._advance_patrol()
         return Command(CmdKind.GOTO, self.patrol_points[self._patrol_index], '순찰')
 
     def _suspect(self, dt: float, seen: Optional[Point]) -> Command:
@@ -264,7 +371,8 @@ class BooFsm:
             return Command(CmdKind.LOOK, reason='수색 지점에서 두리번거림')
         looked = (not self.cfg.look_around) or self._look_done or self._since_arrival >= self.cfg.look_timeout_s
         done_waiting = self._arrived and looked and self._since_arrival >= self.cfg.search_hold_s
-        if done_waiting or (not self._arrived and self._state_s >= self.cfg.search_timeout_s):
+        limit = self.cfg.dash_timeout_s if self._dash else self.cfg.search_timeout_s
+        if done_waiting or (not self._arrived and self._state_s >= limit):
             self.suspicion = 0.0
             self._go(Behavior.PATROL, '수색 종료')
             return Command(CmdKind.NONE, reason=self.reason)
@@ -280,3 +388,5 @@ class BooFsm:
         self._look_sent = False
         self._look_done = False
         self._arrived = False
+        self._dash = False
+        self._clear_spin()

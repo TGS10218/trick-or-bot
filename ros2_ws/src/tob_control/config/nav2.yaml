@@ -93,14 +93,18 @@ local_costmap:
       width: 3
       height: 3
       resolution: 0.06
-      footprint: "[[ 0.189,  0.000],
-                  [ 0.134, -0.134],
-                  [ 0.000, -0.189],
-                  [-0.134, -0.134],
-                  [-0.189,  0.000],
-                  [-0.134,  0.134],
-                  [ 0.000,  0.189],
-                  [ 0.134,  0.134]]"
+      # 2026-10-14: 원래 반지름 0.189 m 팔각형을 0.8배(20% 축소)로 줄였다. 통합 시험(real_nav46_261014_181138)에서 수색→순찰로 돌아가는 길에
+      #   기둥(지도 (-3.0, 1.85)) 남쪽 0.15 m까지 붙어 "No valid trajectories out of 419"가 17 s 이어졌다. DWB BaseObstacle은 로봇 중심이
+      #   inscribed 반지름(팔각형 안쪽 반지름 0.175 m) 안에 들어온 순간 모든 궤적을 막는다. 막히는 두께는 inflation_radius가 아니라
+      #   footprint의 inscribed 반지름이 정한다. 0.8배면 0.140 m로 줄어 0.15 m 지점은 통과한다.
+      footprint: "[[ 0.151,  0.000],
+                  [ 0.107, -0.107],
+                  [ 0.000, -0.151],
+                  [-0.107, -0.107],
+                  [-0.151,  0.000],
+                  [-0.107,  0.107],
+                  [ 0.000,  0.151],
+                  [ 0.107,  0.107]]"
       plugins: ["static_layer", "voxel_layer", "inflation_layer"]
       inflation_layer:
         plugin: "nav2_costmap_2d::InflationLayer"
@@ -139,14 +143,18 @@ global_costmap:
       publish_frequency: 1.0
       global_frame: map
       robot_base_frame: base_link
-      footprint: "[[ 0.189,  0.000],
-                  [ 0.134, -0.134],
-                  [ 0.000, -0.189],
-                  [-0.134, -0.134],
-                  [-0.189,  0.000],
-                  [-0.134,  0.134],
-                  [ 0.000,  0.189],
-                  [ 0.134,  0.134]]"
+      # 2026-10-14: 원래 반지름 0.189 m 팔각형을 0.8배(20% 축소)로 줄였다. 통합 시험(real_nav46_261014_181138)에서 수색→순찰로 돌아가는 길에
+      #   기둥(지도 (-3.0, 1.85)) 남쪽 0.15 m까지 붙어 "No valid trajectories out of 419"가 17 s 이어졌다. DWB BaseObstacle은 로봇 중심이
+      #   inscribed 반지름(팔각형 안쪽 반지름 0.175 m) 안에 들어온 순간 모든 궤적을 막는다. 막히는 두께는 inflation_radius가 아니라
+      #   footprint의 inscribed 반지름이 정한다. 0.8배면 0.140 m로 줄어 0.15 m 지점은 통과한다.
+      footprint: "[[ 0.151,  0.000],
+                  [ 0.107, -0.107],
+                  [ 0.000, -0.151],
+                  [-0.107, -0.107],
+                  [-0.151,  0.000],
+                  [-0.107,  0.107],
+                  [ 0.000,  0.151],
+                  [ 0.107,  0.107]]"
       resolution: 0.06
       track_unknown_space: true
       plugins: ["static_layer", "obstacle_layer", "inflation_layer"]
