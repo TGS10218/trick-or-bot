@@ -42,6 +42,17 @@
   ② 피격(HIT 이벤트)이 오면 좌우로 살짝 몸을 흔든다(shake_angles_deg, 개발팀장 지시: 실물 피드백).
   흔드는 동안에도 잡힘 쿨다운은 게임 관리 노드가 그대로 센다(Boo는 쿨다운에 손대지 않는다). 동작 중에는 주행 목표를 보내지 않고,
   게임 중단·이동 금지가 되면 동작을 멈춘다. 두리번거림은 수색 상태를 벗어나면 멈춘다.
+  ③ 레벨 3~5는 순찰 지점(control.yaml의 levelN.patrol_spin_indices)에 도착하면 한 바퀴 돈다(spin_angles_deg, 2026-10-14 도면 art-reference).
+- 웹캠 관측(2026-10-14 팀 확정): /tob/target/webcam_observation(source webcam1·webcam2)을 구독한다. Boo 카메라 관측이 유효하면 그것을 쓰고,
+  없을 때만 웹캠의 지도 좌표로 의심·추격·수색을 한다(웹캠 단독도 허용). Boo 카메라가 펌킨을 보는 동안 도착한 웹캠 메시지는 저장하지
+  않고 버려 처리 부담을 줄인다. 웹캠 관측은 거리를 주지 않으므로(distance_m=0) 잡힘 감시(capture_monitor)에는 쓰지 않고, 잡힘(HIT)은
+  게임 관리 노드가 Boo 카메라 관측만 보고 판정한다.
+- 돌진(Lv5, 개발팀장 확정 2026-10-14): levelN.dash_interval_s(Lv5는 30초)마다 펌킨이 보이지 않아도 그 순간 /tob/pumpkin/pose의 위치로 Nav2 이동한다.
+  도착하면 돌진이 끝나고 좌우로 두리번거린 뒤 순찰로 돌아간다(수색과 같은 동작). 이동 중 펌킨을 감지하면 기존 FSM(추격)으로 넘어간다.
+  속도는 그 레벨의 Boo 속도(Lv5 0.22 m/s)를 그대로 쓴다. 투명 망토 중인 펌킨에게도 정상 발동한다(실제 위치를 쓴다). 모래시계로 멈추면 돌진도 멈추고
+  풀리면 이어서 간다. 이미 의심·추격 중이면 돌진하지 않는다. 돌진 예고음은 robot_sound_node의 몫이다.
+- 레벨별 설정(SRD 부록 A, 설계 참고값): levelN.suspicion_fill_s(의심 게이지 시간), levelN.max_speed_mps(Boo 최고 속도)를 레벨이 바뀔 때 적용한다.
+  속도는 Nav2의 controller_server(FollowPath.max_vel_x·max_speed_xy)와 velocity_smoother(max_velocity·min_velocity)에 파라미터로 낸다.
 [범위]
 게임 승패 판정, 경로 계획, 최종 안전 속도 처리는 하지 않는다.
 """
@@ -57,7 +68,7 @@ from rclpy.qos import QoSDurabilityPolicy, QoSProfile, QoSReliabilityPolicy
 from std_msgs.msg import Bool
 from tob_interfaces.msg import BooState, GameEvent, GameState, SafetyState, TargetObservation
 
-from tob_control.boo_fsm import Behavior, BooFsm, CmdKind, FsmConfig, Point
+from tob_control.boo_fsm import Behavior, BooFsm, CmdKind, DashTimer, FsmConfig, Point
 from tob_control.capture_monitor import CaptureMonitor, load_capture_rule
 from tob_control.nav2_client import GestureClient, Nav2Client, Nav2State
 
@@ -130,6 +141,24 @@ class BooControllerNode(Node):
         self._patrol_default: List[Point] = points
         self._patrol_by_level: Dict[int, List[Point]] = {
             n: parse_points(p(f'level{n}.patrol_points_xy').value) for n in LEVELS_WITH_OWN_PATROL}
+        self._spin_by_level: Dict[int, List[int]] = {
+            n: [int(i) for i in p(f'level{n}.patrol_spin_indices').value if int(i) >= 0] for n in LEVELS_WITH_OWN_PATROL}
+        self._random_by_level: Dict[int, bool] = {n: bool(p(f'level{n}.patrol_random').value) for n in LEVELS_WITH_OWN_PATROL}
+        self._fill_by_level: Dict[int, float] = {n: float(p(f'level{n}.suspicion_fill_s').value) for n in LEVELS_WITH_OWN_PATROL}
+        self._speed_by_level: Dict[int, float] = {n: float(p(f'level{n}.max_speed_mps').value) for n in LEVELS_WITH_OWN_PATROL}
+        self._dash_by_level: Dict[int, float] = {n: float(p(f'level{n}.dash_interval_s').value) for n in LEVELS_WITH_OWN_PATROL}
+        self._dash_timer = DashTimer(0.0)
+        self._dash_goal: Optional[Point] = None        # 돌진 목표(펌킨의 그때 위치). Nav2에 보낼 때까지 매 주기 시도한다
+        self._dash_pose_age = float(p('dash_pose_max_age_s').value)
+        self._dash_retry = float(p('dash_retry_s').value)
+        self._pumpkin_xy: Optional[Point] = None       # /tob/pumpkin/pose의 펌킨 실제 위치(돌진에만 쓴다. 감지와는 무관)
+        self._pumpkin_xy_rx = None
+        self._base_speed = float(p('base_speed_mps').value)
+        self._speed_enabled = bool(p('level_speed_enabled').value)
+        self._speed_want: Optional[float] = None       # 지금 레벨에서 원하는 속도(m/s). 아직 모르면 None
+        self._speed_applied: Optional[float] = None    # Nav2에 내서 응답을 받은 속도
+        self._speed_try_at = None
+        self._speed_futures: list = []
         self._level = 0                      # 지금 적용한 레벨(GameState.level). 0이면 아직 모른다
         cfg = FsmConfig(
             suspicion_fill_s=p('suspicion_fill_s').value,
@@ -141,11 +170,16 @@ class BooControllerNode(Node):
             look_timeout_s=p('look_timeout_s').value,
             max_goal_failures=p('max_goal_failures').value,
             failure_hold_s=p('failure_hold_s').value,
-            suspect_hold=p('suspect_hold').value)
+            suspect_hold=p('suspect_hold').value,
+            patrol_spin_timeout_s=p('patrol_spin_timeout_s').value,
+            dash_timeout_s=p('dash_timeout_s').value)
         self._fsm = BooFsm(cfg, points)
+        self._fill_default = cfg.suspicion_fill_s      # 레벨 전용 값이 없을 때 쓰는 의심 게이지 시간
         self._nav = Nav2Client(self, p('nav2_action').value, self._frame, self._on_nav_result)
         # 제자리 동작: 각도 목록은 도(°) 단위로 받아 라디안으로 바꿔 둔다
         self._look_rad = [math.radians(a) for a in p('look_angles_deg').value]
+        self._spin_rad = [math.radians(a) for a in p('spin_angles_deg').value]
+        self._spin_pending = False      # 순찰 지점 한 바퀴 돌기를 하려는데 주행 목표가 아직 끝나지 않아 기다리는 중
         self._shake_rad = [math.radians(a) for a in p('shake_angles_deg').value] if p('shake_on_hit').value else []
         self._gesture = GestureClient(self, p('gesture_action').value, self._on_gesture_done,
                                       p('gesture_step_timeout_s').value)
@@ -201,11 +235,21 @@ class BooControllerNode(Node):
 
         self.create_subscription(TargetObservation, '/tob/target/observation',
                                  self._on_obs, STATE_QOS)
+        self._webcam_on = bool(p('webcam_enabled').value)
+        self._webcam_sources = list(p('webcam_sources').value)
+        self._webcam: Dict[str, tuple] = {}        # source -> (최신 TargetObservation, 받은 시각)
+        self._webcam_dropped = 0                   # Boo 카메라가 보는 동안 버린 웹캠 메시지 수(5초마다 알리고 0으로)
+        self._webcam_report_at = None
+        self._direct_seen_at = None                # Boo 카메라 관측이 마지막으로 유효했던 시각
+        self._seen_is_direct = False               # 이번 주기의 seen이 Boo 카메라 관측인가(웹캠이면 False)
+        if self._webcam_on:
+            self.create_subscription(TargetObservation, p('webcam_topic').value, self._on_webcam, STATE_QOS)
         self.create_subscription(GameState, '/tob/game/state', self._on_game, STATE_QOS)
         self.create_subscription(SafetyState, '/tob/boo/safety', self._on_safety, STATE_QOS)
         self.create_subscription(GameEvent, '/tob/game/event', self._on_event, STATE_QOS)
         self.create_subscription(PoseWithCovarianceStamped, 'amcl_pose', self._on_amcl, POSE_QOS)
         self.create_subscription(PoseStamped, '/tob/boo/pose', self._on_boo_pose, 10)
+        self.create_subscription(PoseStamped, '/tob/pumpkin/pose', self._on_pumpkin_pose, 10)
         self.create_subscription(Bool, 'start_ready', self._on_start_ready, POSE_QOS)
         self._obs_stat = {'n': 0, 'det': 0, 'ok': 0, 'why': {}}   # 최근 5초 관측 통계(감지·무시 이유)
         self._obs_report_at = None
@@ -238,6 +282,21 @@ class BooControllerNode(Node):
             'nav2_action': 'navigate_to_pose',
             'patrol_points_xy': [0.0, 0.0],
             **{f'level{n}.patrol_points_xy': [0.0] for n in LEVELS_WITH_OWN_PATROL},   # 길이 4 미만이면 "그 레벨 전용 경로 없음"
+            **{f'level{n}.patrol_spin_indices': [-1] for n in LEVELS_WITH_OWN_PATROL},  # 도착하면 한 바퀴 도는 지점 번호(0부터). -1은 없음
+            **{f'level{n}.patrol_random': False for n in LEVELS_WITH_OWN_PATROL},       # True이면 순찰 지점을 무작위 순서로 간다
+            **{f'level{n}.suspicion_fill_s': 0.0 for n in LEVELS_WITH_OWN_PATROL},      # 0이면 기본 suspicion_fill_s
+            **{f'level{n}.max_speed_mps': 0.0 for n in LEVELS_WITH_OWN_PATROL},         # 0이면 base_speed_mps
+            **{f'level{n}.dash_interval_s': 0.0 for n in LEVELS_WITH_OWN_PATROL},       # 0이면 돌진 없음
+            'dash_timeout_s': 45.0,
+            'dash_pose_max_age_s': 1.0,
+            'dash_retry_s': 5.0,
+            'base_speed_mps': 0.12,                  # Lv1 속도. nav2.yaml의 max_vel_x와 같아야 한다
+            'level_speed_enabled': True,             # False이면 레벨별 속도를 Nav2에 내지 않는다
+            'spin_angles_deg': [180.0, 180.0],       # 순찰 지점의 한 바퀴 돌기(합 360°)
+            'patrol_spin_timeout_s': 20.0,
+            'webcam_enabled': True,
+            'webcam_topic': '/tob/target/webcam_observation',
+            'webcam_sources': ['webcam1', 'webcam2'],
             'suspicion_fill_s': 3.0,
             'suspicion_decay_s': 3.0,
             'lost_timeout_s': 1.0,
@@ -284,6 +343,16 @@ class BooControllerNode(Node):
                 st['why'][reason] = st['why'].get(reason, 0) + 1
             else:
                 st['ok'] += 1
+
+    def _on_webcam(self, msg: TargetObservation) -> None:
+        """웹캠 관측을 받는다. Boo 카메라가 펌킨을 보고 있으면 저장하지 않고 버린다(Boo 카메라 우선, 처리 부담 절감)."""
+        if msg.source not in self._webcam_sources:
+            return
+        now = self.get_clock().now()
+        if self._direct_seen_at is not None and (now - self._direct_seen_at).nanoseconds / 1e9 < self._obs_timeout:
+            self._webcam_dropped += 1
+            return
+        self._webcam[msg.source] = (msg, now)
 
     def _low_confidence(self, obs: TargetObservation) -> bool:
         """신뢰도가 기준보다 낮은가. 신뢰도가 채워지지 않은(0 이하) 관측은 모르는 값이라 거르지 않는다."""
@@ -364,10 +433,22 @@ class BooControllerNode(Node):
         points = pick_patrol(level, self._patrol_by_level, self._patrol_default)
         own = points is not self._patrol_default
         self._level = level
-        self._fsm.set_patrol_points(points)
+        spin = self._spin_by_level.get(level, []) if own else []
+        rand = self._random_by_level.get(level, False) if own else False
+        self._fsm.set_patrol_points(points, spin_indices=spin, random_order=rand)
         self.get_logger().info(
-            f'레벨 {level}: 순찰 경로 {len(points)}개 지점 적용({"레벨 전용" if own else "기본 경로"}): '
-            + ' → '.join(f'({x:.2f}, {y:.2f})' for x, y in points))
+            f'레벨 {level}: 순찰 경로 {len(points)}개 지점 적용({"레벨 전용" if own else "기본 경로"}'
+            f'{", 무작위 순서" if rand else ""}): '
+            + ' → '.join(f'({x:.2f}, {y:.2f})' + ('⟳' if i in spin else '') for i, (x, y) in enumerate(points)))
+        fill = self._fill_by_level.get(level, 0.0)
+        self._fsm.cfg.suspicion_fill_s = fill if fill > 0.0 else self._fill_default
+        self._dash_timer.set_interval(self._dash_by_level.get(level, 0.0))
+        speed = self._speed_by_level.get(level, 0.0)
+        self._speed_want = speed if speed > 0.0 else self._base_speed
+        self.get_logger().info(
+            f'레벨 {level}: 의심 게이지 {self._fsm.cfg.suspicion_fill_s:.1f} s, Boo 속도 {self._speed_want:.2f} m/s'
+            + ('' if self._speed_enabled else '(속도는 Nav2에 내지 않는다: level_speed_enabled=false)')
+            + (f', {self._dash_timer.interval_s:.0f} s마다 돌진' if self._dash_timer.interval_s > 0 else ''))
 
     def _set_cloak(self, active: bool, blocks_webcams: bool) -> None:
         """게임 권위 상태를 감지·목표 선택 경계에 적용한다. 안전 허가나 원시 인식은 건드리지 않는다."""
@@ -455,6 +536,8 @@ class BooControllerNode(Node):
         self._cap_hold_wait, self._cap_out_s = None, 0.0
         self._prev_behavior = Behavior.IDLE
         self._round_start = self.get_clock().now()
+        self._dash_timer.reset()
+        self._dash_goal = None
 
     def _on_safety(self, msg: SafetyState) -> None:
         """SafetyState를 받아 최신 메시지와 받은 시각을 저장한다."""
@@ -476,6 +559,11 @@ class BooControllerNode(Node):
         """Boo의 위치(PoseStamped)에서 x, y를 저장하고 받은 시각을 기록한다."""
         self._boo_xy = (msg.pose.position.x, msg.pose.position.y)
         self._boo_xy_rx = self.get_clock().now()
+
+    def _on_pumpkin_pose(self, msg: PoseStamped) -> None:
+        """펌킨의 실제 위치(PoseStamped)에서 x, y를 저장하고 받은 시각을 기록한다. 돌진 목표에만 쓴다(펌킨을 '발견'한 것으로 치지 않는다)."""
+        self._pumpkin_xy = (msg.pose.position.x, msg.pose.position.y)
+        self._pumpkin_xy_rx = self.get_clock().now()
 
     def _on_amcl(self, msg: PoseWithCovarianceStamped) -> None:
         """AMCL 위치를 저장한다(정지 중 펌킨과의 거리 계산용)."""
@@ -515,7 +603,49 @@ class BooControllerNode(Node):
         return age
 
     def _seen_point(self) -> Optional[Point]:
-        """유효한 직접 관측이면 펌킨의 지도 좌표 (x, y), 아니면 None.
+        """FSM에 넣을 펌킨 위치. Boo 카메라 관측이 유효하면 그것을, 없으면 유효한 웹캠 관측을, 둘 다 없으면 None."""
+        direct = self._direct_point()
+        self._seen_is_direct = direct is not None
+        if direct is not None:
+            self._direct_seen_at = self.get_clock().now()
+            return direct
+        return self._webcam_point()
+
+    def _webcam_point(self) -> Optional[Point]:
+        """유효한 웹캠 관측 중 가장 최근 것의 지도 좌표 (x, y), 없으면 None.
+
+        유효 조건은 Boo 카메라와 같다(detected·map_valid, map 프레임, 유한한 좌표, obs_timeout_s 안에 받음, 라운드 시작 이후,
+        망토 정책). 웹캠 출처는 webcam_sources로 허용하고, 망토가 cloak_blocks_webcams이면 막는다.
+        """
+        if not getattr(self, '_webcam_on', False) or not getattr(self, '_webcam', None):
+            return None      # 웹캠을 끄거나 아직 받은 것이 없다(__init__을 거치지 않은 최소 객체도 안전)
+        best = None
+        for source, (obs, rx) in self._webcam.items():
+            if not (obs.detected and obs.map_valid) or self._low_confidence(obs) or self._cloak_blocks_source(source):
+                continue
+            frame = obs.target_position.header.frame_id
+            if frame and frame != self._frame:
+                continue
+            x, y = obs.target_position.point.x, obs.target_position.point.y
+            if not (math.isfinite(x) and math.isfinite(y)):
+                continue
+            if self._age_s(rx, obs.header.stamp) > self._obs_timeout:
+                continue
+            if obs.header.stamp.sec or obs.header.stamp.nanosec:
+                stamp = rclpy.time.Time.from_msg(obs.header.stamp)
+                if stamp < self._round_start:
+                    continue
+                after = getattr(self, '_observations_after_cloak', None)
+                if after is not None and (rx <= after or stamp <= after or stamp > self.get_clock().now()):
+                    continue
+            elif getattr(self, '_observations_after_cloak', None) is not None:
+                continue
+            if best is None or rx > best[0]:
+                best = (rx, (x, y))
+        return best[1] if best else None
+
+    def _direct_point(self) -> Optional[Point]:
+        """유효한 직접(Boo 카메라) 관측이면 펌킨의 지도 좌표 (x, y), 아니면 None.
 
         유효 조건: ① detected와 map_valid가 참 ② 허용한 출처(boo_camera) ③ map 프레임
         ④ 좌표가 유한한 수 ⑤ obs_timeout_s 안에 받음. 거리는 조건이 아니다.
@@ -612,6 +742,8 @@ class BooControllerNode(Node):
             self._maybe_send(cmd.target)
         elif cmd.kind == CmdKind.LOOK:
             self._start_look()
+        elif cmd.kind == CmdKind.SPIN:
+            self._start_patrol_spin()
         if self._resume_after_freeze:
             # SEARCH and a briefly unseen CHASE can return NONE while retaining
             # a target. Restore only that interrupted action, never a stopped
@@ -624,12 +756,14 @@ class BooControllerNode(Node):
             self._resume_after_freeze = False
             self._frozen_target = self._frozen_hold = self._frozen_behavior = None
             self._frozen_look = False
+        self._dash_tick(dt, enabled)
         self._gesture_tick()
         if self._fsm.behavior != Behavior.CHASE:
             self._standoff_now = self._standoff      # 추격이 아니면 정지 거리를 원래대로
             self._cap_out_s = 0.0
         self._check_standoff()
-        self._capture_tick(dt, seen)
+        self._capture_tick(dt, seen if getattr(self, '_seen_is_direct', False) else None)   # 웹캠 관측은 거리가 없어 잡힘 감시에 쓰지 않는다
+        self._speed_tick(now)
 
         if self._fsm.behavior != self._prev_behavior:
             self.get_logger().info(
@@ -649,6 +783,116 @@ class BooControllerNode(Node):
             return
         self.get_logger().info('수색 지점에서 두리번거림 시작')
 
+    def _dash_tick(self, dt: float, enabled: bool) -> None:
+        """돌진 주기를 세고, 때가 되면 펌킨의 그때 위치로 돌진을 시작하며, 돌진 목표를 Nav2에 보낼 때까지 매 주기 시도한다."""
+        timer = getattr(self, '_dash_timer', None)
+        if timer is None:
+            return       # __init__을 거치지 않은 최소 객체(시험)
+        if self._dash_goal is not None and not self._fsm.dash_active:
+            self._dash_goal = None           # 돌진이 끝났다(도착·순찰 복귀·펌킨 발견으로 추격)
+        timer.tick(dt, enabled)
+        if enabled and timer.due():
+            self._try_dash()
+        if self._dash_goal is not None and self._last_target != self._dash_goal:
+            self._maybe_send(self._dash_goal)
+
+    def _try_dash(self) -> None:
+        """돌진을 시도한다. 이미 의심·추격 중이면 하지 않고(주기를 처음부터 센다), 펌킨 위치가 낡았으면 잠시 뒤 다시 시도한다."""
+        if not self._fsm.can_dash():
+            self._dash_timer.reset()
+            return
+        now = self.get_clock().now()
+        if (self._pumpkin_xy is None or self._pumpkin_xy_rx is None
+                or (now - self._pumpkin_xy_rx).nanoseconds / 1e9 > self._dash_pose_age):
+            self.get_logger().warn(f'돌진 시각이지만 /tob/pumpkin/pose가 {self._dash_pose_age:.1f} s 안에 오지 않았다: {self._dash_retry:.0f} s 뒤 다시 시도한다')
+            self._dash_timer.retry_in(self._dash_retry)
+            return
+        if self._shake_pending:
+            self._dash_timer.retry_in(1.0)   # 피격 흔들기가 끝난 뒤에 한다
+            return
+        target = self._pumpkin_xy
+        if self._gesture.active:
+            self._gesture.cancel()           # 순찰 지점 한 바퀴 돌기·두리번거림 중이면 멈추고 돌진한다
+        self._look_pending = self._spin_pending = False
+        self._fsm.start_dash(target)
+        self._dash_goal = target
+        self._last_target, self._last_send, self._hold = None, None, None
+        self._dash_timer.reset()
+        self.get_logger().info(f'돌진: 펌킨의 지금 위치 ({target[0]:.2f}, {target[1]:.2f})로 Nav2 이동(속도는 레벨 속도 그대로)')
+
+    def _speed_tick(self, now) -> None:
+        """레벨이 정한 속도를 Nav2에 낸다(controller_server·velocity_smoother 파라미터). 응답을 받을 때까지 2초마다 다시 시도하고,
+        실패해도 노드는 멈추지 않는다. 웹캠 메시지를 버린 횟수도 5초마다 알린다."""
+        if not hasattr(self, '_speed_enabled'):
+            return       # __init__을 거치지 않은 최소 객체(시험)에서는 하지 않는다
+        dropped = getattr(self, '_webcam_dropped', 0)
+        if dropped and (self._webcam_report_at is None or (now - self._webcam_report_at).nanoseconds / 1e9 >= 5.0):
+            self._webcam_report_at = now
+            self.get_logger().info(f'[웹캠] Boo 카메라가 펌킨을 보는 동안 웹캠 메시지 {dropped}개를 버렸다(Boo 카메라 우선)')
+            self._webcam_dropped = 0
+        want = self._speed_want
+        if not self._speed_enabled or want is None or want == self._speed_applied:
+            return
+        if self._speed_applied is None and abs(want - self._base_speed) < 1e-6:
+            self._speed_applied = want     # nav2.yaml의 기본 속도와 같으면 따로 내지 않는다
+            return
+        if self._speed_try_at is not None and (now - self._speed_try_at).nanoseconds / 1e9 < 2.0:
+            return
+        self._speed_try_at = now
+        self._send_speed(want)
+
+    def _send_speed(self, mps: float) -> None:
+        """controller_server와 velocity_smoother에 속도 파라미터를 낸다. 둘 다 성공 응답을 받으면 적용된 것으로 기록한다."""
+        try:
+            from rclpy.parameter import Parameter
+            from rclpy.parameter_client import AsyncParameterClient
+            ns = self.get_namespace().rstrip('/')
+            if not hasattr(self, '_param_clients'):
+                self._param_clients = {
+                    'controller_server': AsyncParameterClient(self, f'{ns}/controller_server'),
+                    'velocity_smoother': AsyncParameterClient(self, f'{ns}/velocity_smoother')}
+            jobs = {
+                'controller_server': [Parameter('FollowPath.max_vel_x', Parameter.Type.DOUBLE, mps).to_parameter_msg(),
+                                      Parameter('FollowPath.max_speed_xy', Parameter.Type.DOUBLE, mps).to_parameter_msg()],
+                'velocity_smoother': [Parameter('max_velocity', Parameter.Type.DOUBLE_ARRAY, [mps, 0.0, 1.0]).to_parameter_msg(),
+                                      Parameter('min_velocity', Parameter.Type.DOUBLE_ARRAY, [-mps, 0.0, -1.0]).to_parameter_msg()]}
+            results = {}
+            for name, client in self._param_clients.items():
+                if not client.services_are_ready():
+                    self.get_logger().warn(f'속도 설정: {name}의 파라미터 서비스가 아직 준비되지 않았다. 2초 뒤 다시 시도한다')
+                    return
+            for name, client in self._param_clients.items():
+                fut = client.set_parameters(jobs[name])
+                fut.add_done_callback(lambda f, n=name: self._on_speed_result(n, mps, f, results))
+        except Exception as exc:    # 속도 설정 실패가 Boo의 순찰·추격을 멈추면 안 된다
+            self.get_logger().warn(f'속도 설정 실패({exc}). 2초 뒤 다시 시도한다')
+
+    def _on_speed_result(self, name: str, mps: float, fut, results: dict) -> None:
+        """속도 파라미터 설정 응답. 두 노드가 모두 성공하면 적용된 속도로 기록한다."""
+        try:
+            ok = all(r.successful for r in fut.result().results)
+            reasons = [r.reason for r in fut.result().results if not r.successful]
+        except Exception as exc:
+            ok, reasons = False, [str(exc)]
+        results[name] = ok
+        if not ok:
+            self.get_logger().warn(f'속도 설정 거부: {name}: {reasons}')
+        if len(results) == 2 and all(results.values()):
+            self._speed_applied = mps
+            self.get_logger().info(f'Boo 속도 {mps:.2f} m/s를 Nav2(controller_server·velocity_smoother)에 적용했다')
+
+    def _start_patrol_spin(self) -> None:
+        """순찰 지점에서 한 바퀴 돌기를 시작한다. 할 수 없으면(서버 없음 등) 바로 끝난 것으로 FSM에 알려 순찰이 멈추지 않게 한다."""
+        if self._nav.busy:
+            self._spin_pending = True    # 도착 직후 주행 목표가 아직 끝나지 않았다: 끝나면 시작한다
+            return
+        self._spin_pending = False
+        if self._gesture.active or not self._gesture.start('patrol_spin', self._spin_rad):
+            self.get_logger().warn('순찰 지점 한 바퀴 돌기를 시작하지 못했다(다른 동작 중이거나 spin 서버가 없음) → 건너뛴다')
+            self._fsm.on_patrol_spin_done()
+            return
+        self.get_logger().info('순찰 지점에서 한 바퀴 돈다')
+
     def _gesture_tick(self) -> None:
         """제자리 동작의 시작 시점과 중단 조건을 주기마다 확인한다."""
         if self._fsm.behavior != Behavior.SEARCH:
@@ -658,9 +902,16 @@ class BooControllerNode(Node):
             self._gesture.cancel()    # 수색을 벗어났다(펌킨을 다시 봤다 등): 두리번거림을 멈추고 주행을 이어간다
             self.get_logger().info('두리번거림 중단: 수색 상태가 끝났다')
         # 취소한 주행 목표가 끝난 바로 그 주기에는 회전을 시작하지 않고 한 주기 쉰다(BooState.goal_active가 거짓으로 나간 뒤 시작)
+        if self._fsm.behavior != Behavior.PATROL:
+            self._spin_pending = False
+            if self._gesture.active and self._gesture.name == 'patrol_spin':
+                self._gesture.cancel()    # 순찰을 벗어났다(펌킨을 봤다 등): 한 바퀴 돌기를 멈춘다
+                self.get_logger().info('순찰 지점 한 바퀴 돌기 중단: 순찰 상태가 끝났다')
         self._nav_idle_ticks = 0 if self._nav.busy else self._nav_idle_ticks + 1
         if self._look_pending and self._nav_idle_ticks >= 2:
             self._start_look()
+        if getattr(self, '_spin_pending', False) and self._nav_idle_ticks >= 2:
+            self._start_patrol_spin()
         if not self._shake_pending or self._nav.busy:
             return
         self._shake_pending = False
@@ -677,6 +928,8 @@ class BooControllerNode(Node):
         self.get_logger().info(f'제자리 동작 끝: {name} ({"성공" if ok else "중단됨(충돌 위험 등)"})')
         if name == 'look':
             self._fsm.on_look_done()
+        elif name == 'patrol_spin':
+            self._fsm.on_patrol_spin_done()
 
     def _maybe_send(self, target: Point) -> None:
         """목표를 Nav2에 보낼지 판단하고 보낸다. 같은 목표를 매 주기 보내지 않도록 거른다.
