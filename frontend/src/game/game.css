@@ -216,7 +216,10 @@
 .pr-button.secondary { background: #4a3a5c; color: #f1e6ff; }
 .pr-countdown { margin-top: 1.5rem; font-size: 6rem; font-weight: 800; color: #ffb347;
                 text-shadow: 0 0 30px rgba(255,140,0,.7); }
-/* 시작 준비 안내: 펌킨·부우가 모두 start_ready가 되면 사라지고 카운트다운이 시작된다 */
+/* 펌킨·부우가 모두 준비되면 나오는 시작 버튼. 누르거나 Enter면 카운트다운 */
+.pr-button.pr-start { margin-top: 1.8rem; padding: 16px 40px; font-size: 1.5rem; font-weight: 800;
+                      box-shadow: 0 0 24px rgba(255, 140, 0, .55); }
+/* 시작 준비 안내: 펌킨·부우가 모두 start_ready가 되면 사라지고 시작 버튼이 나온다 */
 .pr-ready-wait { margin-top: 1.5rem; padding: .8rem 1.2rem; border-radius: 10px; font-size: 1.4rem; font-weight: 700;
                 color: #ffd27a; background: rgba(255, 140, 0, .14); border: 2px solid rgba(255, 179, 71, .7); }
 

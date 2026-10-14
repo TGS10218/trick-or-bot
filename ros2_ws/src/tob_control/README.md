@@ -26,7 +26,17 @@ Nav2가 길찾기와 주행을 하고, 이 패키지는 어디로 갈지 판단�
 - `return_home_node`는 시작 때 TurtleBot4 표준 순서(도크 확인 → 초기 위치 알림 → 언도킹 → AMCL 위치 검증)를 거쳐 `start_ready`를 `true`로 낸다. 초기 위치(`initialpose`)는 이 노드만 발행한다.
 - 게임이 끝나면(CLEARED·FAILED) 같은 주기에 `start_ready`를 `false`로 내리고, 도크 앞까지 Nav2로 이동해 Dock 액션을 호출한다. Pumpkin이 탈출존 안이면 +y로 0.5 m 먼저 빠져나온다.
 - 도킹이 끝나면 Boo와 Pumpkin이 모두 도킹 상태로 3초 이어지는지 확인한 뒤에만 언도킹하고, 위치 검증을 통과하면 `start_ready`를 다시 `true`로 낸다. 웹은 두 로봇의 `start_ready`가 모두 `true`일 때만 시작 버튼을 허용한다(`docs/interfaces.md` §9.8).
-- 레벨은 `/tob/game/state`의 `level`로 정해지고, Lv2에서는 `control.yaml`의 `level2.patrol_points_xy` 순찰 경로 9개 지점을 쓴다.
+- 레벨은 `/tob/game/state`의 `level`로 정해지고, 레벨마다 `control.yaml`의 `levelN` 블록(순찰 지점 `patrol_points_xy`, 도착하면 한 바퀴 도는 지점 `patrol_spin_indices`,
+  무작위 순서 `patrol_random`, 의심 게이지 `suspicion_fill_s`, 속도 `max_speed_mps`)을 적용한다. Lv2는 9개 지점, Lv3는 외곽 루프 10개 지점(3곳에서 한 바퀴),
+  Lv4·Lv5는 제자리 회전 5곳을 무작위 순서로 찾아가 한 바퀴씩 돈다(도면: `docs/art-reference/layouts/level-0N-layout.png`). 속도는 레벨이 바뀔 때 Nav2의
+  `controller_server`와 `velocity_smoother`에 파라미터로 내며, `level_speed_enabled: false`로 끌 수 있다.
+- Lv5는 30초마다 **돌진**한다(`level5.dash_interval_s`). 펌킨이 보이지 않아도 그 순간 `/tob/pumpkin/pose`의 위치로 Nav2 이동하고, 도착하면 좌우로 두리번거린 뒤
+  순찰로 돌아간다(수색과 같은 동작). 이동 중 펌킨을 감지하면 기존 추격으로 넘어간다. 속도는 레벨 속도(0.22 m/s) 그대로이고, 투명 망토 중인 펌킨에게도 발동하며,
+  모래시계로 멈추면 돌진도 멈췄다가 이어서 간다. 예고음은 `robot_sound_node`가 맡는다.
+- 웹캠 관측(`/tob/target/webcam_observation`, source `webcam1`·`webcam2`)도 구독한다. Boo 카메라 관측이 유효하면 그것을 쓰고(웹캠 메시지는 버린다), 없을 때만 웹캠 좌표로
+  의심·추격·수색을 한다. 웹캠은 거리를 주지 않으므로 잡힘 감시에는 쓰지 않는다.
+  받을 웹캠은 레벨마다 `control.yaml`의 `levelN.webcam_sources`로 정한다(Lv2 `webcam2`, Lv3~5 `webcam1`·`webcam2`, 항목이 없는 Lv1은 없음).
+  전역 `webcam_sources`가 상한이고, 레벨 목록에 없는 웹캠 메시지는 저장하지 않는다. 실물에서는 레벨에 맞는 웹캠 노드만 실행해 함께 맞춘다.
 
 ## 환경과 빌드
 
