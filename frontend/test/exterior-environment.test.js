@@ -1,3 +1,5 @@
+// 맵 바깥 장식이 지도·플레이 영역·시야를 침범하지 않고 공유 인스턴스를 쓰는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';

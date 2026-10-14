@@ -1,3 +1,5 @@
+# 환경변수(MOCK, ROBOT_CONFIG, ADMIN_ID/PASSWORD)와 경로 상수, 로봇 설정 YAML(config/robot*.yaml) 로드.
+
 import os
 from pathlib import Path
 

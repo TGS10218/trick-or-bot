@@ -1,3 +1,5 @@
+# 펌킨(플레이어 로봇) 지도 메타데이터. 이미지는 holloween_pumpkin.pgm. 게임 화면과 mock 이 이 지도를 읽는다.
+
 # Pumpkin (감자 로봇)이 사용하는 map 파일
 # Pumpkin은 Candy Gate 영역을 진입할 수 있도록 설정되어 있습니다.
 

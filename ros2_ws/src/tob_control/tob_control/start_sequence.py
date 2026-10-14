@@ -35,6 +35,7 @@ Pose = Tuple[float, float, float]   # (x[m], y[m], 방향[rad])
 
 
 class StartPhase(str, Enum):
+    """시작 절차가 지금 어느 단계에 있는지를 나타낸다."""
     WAIT_STATUS = 'WAIT_STATUS'            # dock_status를 기다리는 중
     SET_DOCK_POSE = 'SET_DOCK_POSE'        # 도크 자리를 알리고 AMCL 확인을 기다리는 중
     UNDOCK = 'UNDOCK'                      # 언도킹 요청을 보낼 차례
@@ -47,6 +48,7 @@ class StartPhase(str, Enum):
 
 
 class StartAct(str, Enum):
+    """tick()이 호출자(return_home_node)에게 요청하는 행동의 종류."""
     NONE = 'NONE'
     PUBLISH_DOCK_POSE = 'PUBLISH_DOCK_POSE'
     PUBLISH_START_POSE = 'PUBLISH_START_POSE'
@@ -55,6 +57,7 @@ class StartAct(str, Enum):
 
 @dataclass
 class StartConfig:
+    """시작 절차의 입력 자세·동작 켜고 끄기·시간 제한·허용 오차 설정."""
     dock_pose: Optional[Pose] = None       # 도크 위 로봇 중심 자세. 없으면 언도킹을 먼저 한다
     start_pose: Optional[Pose] = None      # 언도킹을 끝낸 로봇이 서는 자세
     do_pose: bool = True                   # 초기 위치를 알린다
@@ -71,6 +74,7 @@ class StartConfig:
 
 
 def wrap_angle(a: float) -> float:
+    """각도를 [-pi, pi] 범위로 정규화해 돌려준다."""
     return math.atan2(math.sin(a), math.cos(a))
 
 
@@ -83,6 +87,7 @@ class StartSequence:
     """시작 절차의 단계와 시간 제한을 관리한다."""
 
     def __init__(self, cfg: StartConfig, born_s: float) -> None:
+        """설정과 시작 시각을 받아 WAIT_STATUS 단계로 초기화한다."""
         self.cfg = cfg
         self.born = born_s
         self.phase = StartPhase.WAIT_STATUS
@@ -111,6 +116,7 @@ class StartSequence:
 
     @property
     def done(self) -> bool:
+        """시작 절차가 끝났는지(READY 또는 FAILED) 돌려준다."""
         return self.phase in (StartPhase.READY, StartPhase.FAILED)
 
     # ---- 주기 호출 ----
@@ -153,6 +159,7 @@ class StartSequence:
 
     # ---- 단계별 처리 ----
     def _wait_status(self, now_s: float, docked: Optional[bool], pose_seen_before: bool, busy: bool) -> StartAct:
+        """dock_status를 기다리는 단계를 처리한다. 도크 위·밖과 설정에 따라 다음 단계를 고르고, dock_status를 status_timeout_s 안에 못 받으면 require_status에 따라 FAILED로 끝내거나 도크 밖으로 본다."""
         c = self.cfg
         if busy:
             self._go(StartPhase.READY, '게임 진행 또는 복귀 중이라 시작 절차를 건너뛴다', now_s)
@@ -191,6 +198,10 @@ class StartSequence:
 
     def _set_pose(self, now_s: float, pose_after_pub: Optional[Pose], target: Optional[Pose], act: StartAct,
                   after_dock: bool) -> StartAct:
+        """초기 위치를 알리고 AMCL이 target 자세로 확인하기를 기다리는 단계를 처리한다.
+
+        확인되면 다음 단계(언도킹 또는 READY)로 가고, retry_s마다 act를 다시 요청하며, confirm_timeout_s를 넘기면 FAILED로 끝낸다.
+        """
         c = self.cfg
         if target is None:
             self._go(StartPhase.FAILED, '알릴 위치 설정이 없다', now_s)
@@ -214,6 +225,7 @@ class StartSequence:
         return StartAct.NONE
 
     def _verify(self, now_s: float, latest_pose: Optional[Pose]) -> StartAct:
+        """언도킹 뒤 최신 AMCL 위치를 start_pose와 비교한다. 맞으면 READY, 처음 어긋나면 start_pose를 다시 알리는 단계로 가고, 다시 알린 뒤에도 어긋나면 FAILED로 끝낸다."""
         c = self.cfg
         if c.start_pose is None or latest_pose is None:
             self._go(StartPhase.READY, '검증할 위치가 없어 그대로 준비 완료로 본다', now_s)
@@ -233,8 +245,61 @@ class StartSequence:
         return StartAct.NONE
 
     def _go(self, phase: StartPhase, reason: str, now_s: float) -> None:
+        """단계와 사유를 바꾸고 단계 시작 시각을 기록한다. 위치를 알리는 단계로 들어갈 때는 마지막 발행 시각을 지워 바로 발행하게 한다."""
         self.phase = phase
         self.reason = reason
         self._phase_since = now_s
         if phase in (StartPhase.SET_DOCK_POSE, StartPhase.SET_START_POSE):
             self._last_pub = None
+
+
+class PairState(str, Enum):
+    """DockPairGate의 판정 상태."""
+    WAIT = 'WAIT'          # 두 로봇의 도킹을 확인하는 중
+    OK = 'OK'              # 두 로봇이 hold_s 동안 계속 도킹 상태
+    FAILED = 'FAILED'      # timeout_s 안에 확인하지 못함
+
+
+class DockPairGate:
+    """다음 레벨 시작 준비를 해도 되는지 "두 로봇이 잘 도킹됐는가"로 가르는 관문(ROS 의존 없음).
+
+    [역할]
+    회차(레벨)가 끝나 두 로봇이 도크로 돌아간 뒤, 다음 레벨의 시작 절차(언도킹 → 위치 검증)를 열기 전에
+    이 로봇과 상대 로봇이 모두 도킹 상태(dock_status.is_docked)로 hold_s 동안 유지되는지 본다.
+    [입력] tick(now_s, own_docked, peer_docked): 값이 None이면 아직 못 받은 것이다(도킹 아님으로 센다).
+    [출력] PairState와 reason. 한 번 OK나 FAILED가 되면 바뀌지 않는다(새 회차마다 새로 만든다).
+    [실패 처리] timeout_s 안에 OK가 안 되면 FAILED와 어느 로봇이 도킹 확인이 안 됐는지 reason에 적는다.
+    need_peer가 거짓이면 상대 로봇은 보지 않는다(상대 dock_status 토픽을 설정하지 않은 경우).
+    """
+
+    def __init__(self, now_s: float, hold_s: float = 3.0, timeout_s: float = 90.0, need_peer: bool = True) -> None:
+        """확인 시작 시각과 유지 시간·제한 시간·상대 로봇 확인 여부를 받아 WAIT 상태로 초기화한다."""
+        self.hold_s, self.timeout_s, self.need_peer = hold_s, timeout_s, need_peer
+        self._t0 = now_s
+        self._ok_since: Optional[float] = None
+        self.state = PairState.WAIT
+        self.reason = '두 로봇의 도킹 상태를 확인하는 중'
+
+    def tick(self, now_s: float, own_docked: Optional[bool], peer_docked: Optional[bool]) -> PairState:
+        """현재 도킹 상태를 넣어 판정을 갱신하고 PairState를 돌려준다. 필요한 로봇이 모두 hold_s 동안 도킹이면 OK, 그러지 못한 채 timeout_s를 넘기면 FAILED가 된다."""
+        if self.state != PairState.WAIT:
+            return self.state
+        missing = []
+        if own_docked is not True:
+            missing.append('이 로봇')
+        if self.need_peer and peer_docked is not True:
+            missing.append('상대 로봇')
+        if not missing:
+            if self._ok_since is None:
+                self._ok_since = now_s
+            if now_s - self._ok_since >= self.hold_s:
+                self.state = PairState.OK
+                self.reason = '두 로봇 모두 도킹 상태가 ' + f'{self.hold_s:g} s 이어졌다' if self.need_peer \
+                    else f'이 로봇의 도킹 상태가 {self.hold_s:g} s 이어졌다'
+            return self.state
+        self._ok_since = None
+        self.reason = ', '.join(missing) + '의 도킹 확인이 안 됐다'
+        if now_s - self._t0 > self.timeout_s:
+            self.state = PairState.FAILED
+            self.reason = f'{self.timeout_s:g} s 안에 도킹을 확인하지 못했다: ' + ', '.join(missing)
+        return self.state

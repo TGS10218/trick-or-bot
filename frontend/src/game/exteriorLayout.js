@@ -1,3 +1,5 @@
+// 맵 바깥 장식의 배치 계획. 지도 영역과 기능 오브젝트 자리는 보호하고, 군집은 결정적으로 만든다.
+
 // Exterior art is deliberately independent of occupancy, gameplay and ROS. The
 // entire PGM rectangle is protected: openings in its irregular wall perimeter
 // must never be mistaken for an invitation to decorate an internal passage.

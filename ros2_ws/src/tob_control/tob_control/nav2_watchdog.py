@@ -33,6 +33,7 @@ from std_srvs.srv import Trigger
 
 
 class Phase(str, Enum):
+    """Nav2Watchdog가 지금 무엇을 하는 중인지를 나타내는 단계."""
     CHECK = 'CHECK'        # 주기적으로 is_active를 묻는다
     RESETTING = 'RESETTING'    # RESET 응답을 기다리는 중
     COOLING = 'COOLING'    # RESET 뒤 retry_wait_s 대기 중
@@ -49,6 +50,7 @@ class WatchdogLogic:
 
     def __init__(self, born_s: float, startup_grace_s: float = 60.0, grace_s: float = 40.0,
                  max_retries: int = 5) -> None:
+        """기다리는 시간과 재시도 횟수를 받아 판단 상태를 초기화한다. born_s부터 active가 아닌 상태로 센다."""
         self.startup_grace = startup_grace_s
         self.grace = grace_s
         self.max_retries = max_retries
@@ -81,6 +83,7 @@ class Nav2Watchdog(Node):
     """lifecycle manager 상태를 감시하고 필요하면 RESET → STARTUP을 요청한다."""
 
     def __init__(self) -> None:
+        """parameter를 선언해 읽고, lifecycle manager의 is_active·manage_nodes 서비스 client와 주기 timer를 만든다."""
         super().__init__('nav2_watchdog')
         defaults = {
             'manager': 'lifecycle_manager_navigation',
@@ -113,9 +116,11 @@ class Nav2Watchdog(Node):
             f'최대 {int(p("max_retries").value)}번 다시 요청한다')
 
     def _now(self) -> float:
+        """node clock의 현재 시각을 초 단위 float로 돌려준다."""
         return self.get_clock().now().nanoseconds / 1e9
 
     def _tick(self) -> None:
+        """check_period_s마다 불리는 timer 처리. 진행 중인 서비스 요청이 있으면 응답을 확인하고, 쉬는 중이면 STARTUP을 보내며, 아니면 is_active를 묻는다."""
         now = self._now()
         if self._phase == Phase.GAVE_UP:
             return
@@ -136,6 +141,7 @@ class Nav2Watchdog(Node):
         self._future_at = now
 
     def _poll_future(self, now: float) -> None:
+        """진행 중인 서비스 요청의 응답을 확인한다. 응답이 service_timeout_s 안에 안 오거나 호출이 오류면 경고를 남기고 재시작 요청은 실패로 센다. 응답이 오면 RESET·STARTUP·is_active 중 해당하는 것을 처리한다."""
         fut = self._future
         if not fut.done():
             if now - self._future_at > self._svc_timeout:
@@ -172,6 +178,7 @@ class Nav2Watchdog(Node):
         self._maybe_restart(active, now)
 
     def _maybe_restart(self, active: bool, now: float) -> None:
+        """is_active 결과를 WatchdogLogic에 넣고, 횟수를 다 썼으면 오류 로그와 함께 GAVE_UP으로 멈추며, 다시 시작해야 하면 RESET을 요청한다."""
         action = self._logic.on_active_result(active, now)
         if action == WatchdogLogic.GIVE_UP:
             self.get_logger().error(
@@ -184,6 +191,7 @@ class Nav2Watchdog(Node):
             self._send_manage(ManageLifecycleNodes.Request.RESET, Phase.RESETTING, now)
 
     def _send_manage(self, command: int, phase: Phase, now: float) -> None:
+        """manage_nodes에 command(RESET 또는 STARTUP) 요청을 비동기로 보낸다. 서비스가 안 보이면 요청하지 않고 경고만 남기며 다음 확인 때 다시 한다."""
         if not self._manage.service_is_ready():
             self.get_logger().warn('manage_nodes 서비스가 안 보여 이번에는 요청하지 못했다. 다음 확인 때 다시 한다')
             self._phase = Phase.CHECK if phase == Phase.RESETTING else Phase.COOLING
@@ -196,6 +204,7 @@ class Nav2Watchdog(Node):
 
 
 def main(args=None) -> None:
+    """rclpy를 초기화하고 Nav2Watchdog node를 spin하며, 끝나면 node를 정리하고 종료한다."""
     rclpy.init(args=args)
     node = Nav2Watchdog()
     try:

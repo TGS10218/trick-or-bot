@@ -6,6 +6,9 @@ extends: level4.yaml
 level: 5
 name: "최후의 밤"
 
+rules:
+  time_limit_s: 120.0
+
 layout:
   # 기존 레벨 5는 레벨 1의 목록을 상속해 c1이 상단에 있어 Lv5 도면과 달랐다.
   # c1만 실제 PGM 자유 셀 row69,col41로 제안 이동한다. 실물 측량 좌표가 아니다.

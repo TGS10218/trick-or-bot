@@ -1,3 +1,5 @@
+// 포즈 보간의 연속성, 시간 지터, 정지, ±π 회전 처리를 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPoseInterpolator } from '../src/game/poseInterpolation.js';

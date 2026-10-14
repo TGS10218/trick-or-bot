@@ -1,3 +1,6 @@
+// 관리자 로봇 제어 화면(/ws/admin). 상태 수신, 도킹·언도킹, 한 대씩 강제 회수(키보드·화면 패드),
+// 두 로봇 비상 정지, 카메라 영상과 미니맵을 보여 준다.
+
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import RobotFeed from '../admin/RobotFeed.jsx';
 import AdminMinimap from '../admin/AdminMinimap.jsx';

@@ -48,13 +48,16 @@ from rclpy.qos import (
 from tob_interfaces.msg import TargetObservation
 
 
+# ROS 타임스탬프의 초와 나노초를 하나의 나노초 값으로 변환한다.
 def _stamp_ns(stamp):
     return stamp.sec * 1_000_000_000 + stamp.nanosec
 
 
+# 탐지 시각에 가까운 두 로봇의 자세를 결합해 펌킨 위치와 평면 거리를 발행한다.
 class TargetLocalizerNode(Node):
     """Compute map observations only when a fresh detection is received."""
 
+    # 시간 제한과 자세 버퍼를 설정하고 두 로봇의 자세 및 탐지 결과를 구독한다.
     def __init__(self):
         """Configure fixed-size pose histories and three input subscriptions."""
         super().__init__('target_localizer_node')
@@ -129,6 +132,7 @@ class TargetLocalizerNode(Node):
             self.destroy_node()
             raise
 
+    # 현재 ROS 시각을 반환하고 시각이 역행하면 자세 이력과 마지막 탐지 시각을 초기화한다.
     def _now_ns(self):
         now = self.get_clock().now().nanoseconds
         if self._last_clock_ns is not None and now < self._last_clock_ns:
@@ -138,9 +142,11 @@ class TargetLocalizerNode(Node):
         self._last_clock_ns = now
         return now
 
+    # 타임스탬프가 양수이고 미래 허용 범위와 유효 시간 안에 있는지 확인한다.
     def _fresh(self, stamp, now, timeout):
         return stamp > 0 and -self._limits['future_tolerance_s'] <= now - stamp <= timeout
 
+    # 자세의 좌표계가 지정된 지도 프레임이고 위치·회전 값이 모두 유한한지 확인한다.
     def _valid_pose(self, pose):
         point = pose.pose.position
         rotation = pose.pose.orientation
@@ -151,6 +157,7 @@ class TargetLocalizerNode(Node):
             )
         )
 
+    # 촬영 시각 또는 수신 후 경과 시간이 보관 기간을 넘은 자세 샘플을 제거한다.
     def _prune(self, robot, now, received):
         buffer = self._poses[robot]
         duration = self._limits['pose_buffer_duration_s']
@@ -160,6 +167,7 @@ class TargetLocalizerNode(Node):
         buffer.clear()
         buffer.extend(kept)
 
+    # 유효한 새 자세를 로봇별 버퍼에 저장하고 잘못된 입력이면 해당 이력을 비운다.
     def _pose_callback(self, robot, message):
         now = self._now_ns()
         received = monotonic_ns()
@@ -176,6 +184,7 @@ class TargetLocalizerNode(Node):
             return  # Repeated stamps must not refresh receipt-based validity.
         buffer.append((stamp, received, deepcopy(message)))
 
+    # 최신성과 시각 차이 조건을 만족하는 자세 중 탐지 시각에 가장 가까운 샘플을 선택한다.
     def _select_pose(self, robot, detection_stamp, now, received):
         self._prune(robot, now, received)
         eligible = [sample for sample in self._poses[robot] if (
@@ -190,6 +199,7 @@ class TargetLocalizerNode(Node):
             abs(sample[0] - detection_stamp), sample[0] > detection_stamp
         ))
 
+    # 새로운 탐지에 두 자세를 결합하고 조건을 만족하면 펌킨 지도 위치와 거리를 발행한다.
     def _detection_callback(self, message):
         now = self._now_ns()
         received = monotonic_ns()
@@ -225,6 +235,7 @@ class TargetLocalizerNode(Node):
         self._publisher.publish(output)
 
 
+# ROS 위치 결합 노드를 구동하고 종료 시 자원을 정리하며 종료 코드를 반환한다.
 def main(args=None):
     """Run the localizer without a periodic observation publishing timer."""
     rclpy.init(args=args)

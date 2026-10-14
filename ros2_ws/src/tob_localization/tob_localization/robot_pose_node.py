@@ -46,9 +46,11 @@ from rclpy.time import Time
 from tf2_ros import Buffer, TransformException, TransformListener
 
 
+# 로봇의 TF에서 지도 기준 위치와 방향을 조회해 시각이 포함된 자세를 발행한다.
 class RobotPoseNode(Node):
     """Query map-to-base TF at a configurable rate without waiting for TF."""
 
+    # 시작 설정을 검증하고 TF 버퍼·리스너, 자세 발행기와 조회 타이머를 준비한다.
     def __init__(self):
         """Validate startup settings and create an independent TF buffer."""
         super().__init__('robot_pose_node')
@@ -112,6 +114,7 @@ class RobotPoseNode(Node):
             self.destroy_node()
             raise
 
+    # TF의 시각과 좌표·회전을 검증하고 새로운 유효 자세만 원본 시각으로 발행한다.
     def _publish_pose(self):
         """Publish only fresh, finite TF poses with a new original timestamp."""
         now_ns = self.get_clock().now().nanoseconds
@@ -152,6 +155,7 @@ class RobotPoseNode(Node):
         except (TransformException, ValueError) as exc:
             self.get_logger().warning(f'Pose unavailable: {exc}', throttle_duration_sec=5.0)
 
+    # TF 리스너의 구독을 해제한 뒤 ROS 노드 자원을 정리한다.
     def destroy_node(self):
         """Release TF subscriptions along with the node's own entities."""
         if self._listener is not None:
@@ -160,6 +164,7 @@ class RobotPoseNode(Node):
         return super().destroy_node()
 
 
+# ROS 자세 노드를 구동하고 종료 시 자원을 정리하며 종료 코드를 반환한다.
 def main(args=None):
     """Run one pose process using namespace and TF remappings from ROS args."""
     rclpy.init(args=args)

@@ -87,6 +87,7 @@ class BooFsm:
     """Boo 행동 상태기계. step()을 주기적으로 부르고, 이동이 끝나면 on_nav_result()를 부른다."""
 
     def __init__(self, config: FsmConfig, patrol_points: List[Point]):
+        """설정과 순찰 지점 목록을 받아 IDLE 상태로 초기화한다."""
         self.cfg = config
         self.patrol_points = list(patrol_points)
         self.behavior = Behavior.IDLE
@@ -115,6 +116,12 @@ class BooFsm:
             self.suspicion = 0.0
             self.last_seen = None
             self._failures = 0
+
+    def set_patrol_points(self, points: List[Point]) -> None:
+        """순찰 지점 목록을 바꾸고 처음 지점부터 다시 간다(레벨이 바뀔 때). 목록이 비어 있으면 바꾸지 않는다."""
+        if points:
+            self.patrol_points = list(points)
+            self._patrol_index = 0
 
     def reset(self) -> None:
         """새 라운드를 위해 모든 기억과 타이머를 지우고 IDLE로 돌아간다(순찰 지점 목록과 설정은 그대로).
@@ -200,6 +207,7 @@ class BooFsm:
 
     # ---- 상태별 처리 ----
     def _patrol(self, seen: Optional[Point]) -> Command:
+        """PATROL 처리. 펌킨이 보이면 SUSPECT로 가고(설정에 따라 STOP), 순찰 목표가 연속 실패했으면 정지했다가 재시도하며, 아니면 다음 순찰 지점으로 GOTO를 요청한다."""
         if seen is not None:
             # 거리와 상관없이 보이면 곧바로 의심한다. 멈춰서 관찰하는 설정이면 진행 중인 순찰 이동을 취소한다.
             self._go(Behavior.SUSPECT, '펌킨 발견')
@@ -217,6 +225,7 @@ class BooFsm:
         return Command(CmdKind.GOTO, self.patrol_points[self._patrol_index], '순찰')
 
     def _suspect(self, dt: float, seen: Optional[Point]) -> Command:
+        """SUSPECT 처리. 보이면 의심 게이지를 올려 가득 차면 CHASE로, 안 보이면 줄여 0이 되면 PATROL로 간다."""
         if seen is not None:
             # 보이는 동안 dt/suspicion_fill_s씩 올라 3초(기본)면 1이 된다. 1이 되는 순간 추격을 시작한다.
             self.suspicion = min(1.0, self.suspicion + dt / self.cfg.suspicion_fill_s)
@@ -232,6 +241,7 @@ class BooFsm:
         return Command(CmdKind.NONE)
 
     def _chase(self, seen: Optional[Point]) -> Command:
+        """CHASE 처리. 보이면 그 좌표로 GOTO를 갱신하고, lost_timeout_s 이상 못 보면 마지막으로 본 곳을 수색하는 SEARCH로 간다."""
         if seen is not None:
             self._arrived = False   # 목표를 계속 새 위치로 갱신한다(너무 자주 보내지 않는 것은 컨트롤러가 거른다)
             return Command(CmdKind.GOTO, seen, '추격')
@@ -242,6 +252,7 @@ class BooFsm:
         return Command(CmdKind.NONE)
 
     def _search(self, seen: Optional[Point]) -> Command:
+        """SEARCH 처리. 보이면 CHASE로 돌아가고, 도착하면 두리번거리기(LOOK)를 요청하며, 수색이 끝났거나 시간이 넘으면 PATROL로 돌아간다."""
         if seen is not None:
             self._go(Behavior.CHASE, '수색 중 재발견')
             return Command(CmdKind.GOTO, seen, self.reason)

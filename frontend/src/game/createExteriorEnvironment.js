@@ -1,3 +1,5 @@
+// 맵 바깥 마을·숲 장식과 바닥을 장면에 배치한다. 안개는 장식 재질에만 적용한다.
+
 import * as THREE from 'three';
 import { createExteriorModelKit } from './exteriorModels.js';
 import { planExterior } from './exteriorLayout.js';

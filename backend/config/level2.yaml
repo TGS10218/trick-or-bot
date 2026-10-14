@@ -1,5 +1,6 @@
-# 레벨 2 표시 설정. 두 상대경로는 이 파일의 부모 기준이다.
-# 게임 규칙·배치는 공통 YAML에서만 읽는다. 레벨 1과 같되 제한시간만 210초다.
+# 레벨 2 표시 설정: 게임 규칙에 영향을 주지 않는 웹 표시 용 조건들만 정리되어 있음 - 영상 fps, 두근두근 반경, CCTV, 탈출문 방향, mock 부우 순찰선, 지도·공통 규칙 파일 경로.
+# 게임 규칙·배치는 level_config_path에 있음
+
 level_config_path: ../../ros2_ws/src/tob_game/config/levels/level2.yaml
 map_yaml: ../maps/holloween_pumpkin.yaml
 
@@ -8,7 +9,7 @@ heartbeat_radius_m: 2.0
 cctv: []
 gate_yaw_rad: 1.57
 
-# mock 전용 순찰선. 실물 Boo FSM·Nav2 설정과 별개이며 기존 값을 유지한다.
+# mock 전용 순찰선
 # 점이 3개 이상이면 순서대로 돌다가 마지막 점에서 첫 점으로 돌아간다.
 boo_patrol:
   - {x: -3.11, y: 0.895}  # 지도 기준으로 중간에 사탕 있는 곳

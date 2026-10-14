@@ -1,3 +1,5 @@
+// 다섯 테마가 실제 지도의 벽과 빈 통로를 그대로 보존하는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { existsSync, readFileSync } from 'node:fs';
@@ -112,10 +114,10 @@ function instanceFootprints(group, name) {
   return result;
 }
 
-function verifyOpening(map, replacements) {
+function verifyOpening(map, replacements, theme = LEVEL_THEMES[4]) {
   const before = JSON.stringify(map), occupied = extractMapLayout(map).occupied;
-  const original = createMapEnvironment(map, LEVEL_THEMES[4]);
-  const opened = createMapEnvironment(map, LEVEL_THEMES[4], { wallReplacements: replacements });
+  const original = createMapEnvironment(map, theme);
+  const opened = createMapEnvironment(map, theme, { wallReplacements: replacements });
   try {
     const { wallRenderFootprints: kept, wallRemovedFootprints: removed } = opened.userData;
     assert.ok(removed.length > 0, 'opening removes actual occupied wall geometry');
@@ -153,26 +155,36 @@ test('visual wall replacement cuts real geometry while retaining exact occupied-
     minZ: -map.oy - .5, maxZ: -map.oy - .45 }]);
 });
 
-test('only level 4 left cottage occupies the opened fence, with clear pad and unchanged map', {
+for (const levelNumber of [4, 5]) test(`level ${levelNumber} keeps the original fence opening and pad independent of the house visual offset`, {
   skip: !existsSync(previewPath) && 'Generate the offline preview session first.',
 }, () => {
   const payload = JSON.parse(readFileSync(previewPath, 'utf8'));
-  const session = payload.levels.find(level => level.session.lv === 4).session;
+  const session = payload.levels.find(level => level.session.lv === levelNumber).session;
   const before = JSON.stringify(session);
-  const art = createInteractionEnvironment(session, LEVEL_THEMES[4], { labels: false });
+  const theme = LEVEL_THEMES[levelNumber];
+  const art = createInteractionEnvironment(session, theme, { labels: false });
+  const mountTheme = structuredClone(theme);
+  delete mountTheme.interactions.treatById['treat-4-2'].houseVisualOffset;
+  const mountedArt = createInteractionEnvironment(session, mountTheme, { labels: false });
   try {
     assert.equal(art.wallReplacements.length, 1);
-    const removed = verifyOpening(session.map, art.wallReplacements);
+    assert.deepEqual(art.wallReplacements, mountedArt.wallReplacements,
+      'moving the displayed house must not move, widen or close the existing fence cut');
+    const removed = verifyOpening(session.map, art.wallReplacements, LEVEL_THEMES[levelNumber]);
     art.group.updateMatrixWorld(true);
+    mountedArt.group.updateMatrixWorld(true);
     const house = art.treats.get('treat-4-2');
-    const stem = house.house.getObjectByName('reference-cottage-broad-cream-stem');
+    const core = mountedArt.treats.get('treat-4-2').house.getObjectByName(levelNumber === 4
+      ? 'reference-cottage-broad-cream-stem' : 'reference-fortress-solid-quilt-core');
+    assert.ok(core, 'the original wall mount must have a solid house body');
     const raycaster = new THREE.Raycaster();
-    // Raycast the stem alone, excluding the roof: a high overhang cannot hide
-    // an empty/blocked hole. Sample the center and ends of every removed strip.
+    // The original mount fills the cut. The subsequent user-directed visual
+    // translation intentionally keeps the cut/occupancy fixed and may expose it;
+    // do not silently recut walls or rotate/resize the house to hide that gap.
     for (const cut of removed) for (const fx of [.05, .25, .5, .75, .95]) for (const fz of [.05, .5, .95]) {
       const x = cut.minX + (cut.maxX - cut.minX) * fx, z = cut.minZ + (cut.maxZ - cut.minZ) * fz;
       raycaster.set(new THREE.Vector3(x, .60, z), new THREE.Vector3(0, -1, 0));
-      assert.ok(raycaster.intersectObject(stem, false).length > 0, `house body leaves a gap at ${x}, ${z}`);
+      assert.ok(raycaster.intersectObject(core, false).length > 0, `house body leaves a gap at ${x}, ${z}`);
     }
     const pad = house.pad.getWorldPosition(new THREE.Vector3());
     const rule = session.treatZones.find(zone => zone.id === 't2');
@@ -187,8 +199,8 @@ test('only level 4 left cottage occupies the opened fence, with clear pad and un
       assert.ok(Math.hypot(dx, dz) > rule.r, `${node.name} covers the fixed pad`);
     });
     assert.equal(JSON.stringify(session), before);
-  } finally { disposeScene(art.group); }
-  for (const level of payload.levels.filter(level => level.session.lv !== 4)) {
+  } finally { disposeScene(art.group); disposeScene(mountedArt.group); }
+  for (const level of payload.levels.filter(level => ![4, 5].includes(level.session.lv))) {
     const other = createInteractionEnvironment(level.session, LEVEL_THEMES[level.session.lv], { labels: false });
     assert.deepEqual(other.wallReplacements, [], `level ${level.session.lv} must keep its fences`);
     disposeScene(other.group);

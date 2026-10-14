@@ -1,3 +1,7 @@
+# 게임 서버 진입점(FastAPI). 시작할 때 레벨 설정·브리지·게임을 만들고, REST API(/api/levels, /api/session,
+# /api/game/*, /api/records, /api/leaderboard)와 WebSocket 라우터를 연결한다.
+# 빌드된 프런트엔드(frontend/dist)는 /, 백엔드 단독 시험 화면은 /proto 로 제공한다.
+
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -24,6 +28,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(m
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    """서버 시작 때 객체를 만들고 백그라운드 루프를 띄운다. 종료 때는 로봇을 멈추고 정리한다."""
     app.state.level_configs = load_levels()
     level = app.state.level_configs[1]
     bridge = create_bridge(MOCK, level)
@@ -103,6 +108,7 @@ async def reset_game():
 
 
 class RecordIn(BaseModel):
+    """기록 저장 요청 본문 (닉네임 1~12자)."""
     nickname: str = Field(min_length=1, max_length=12)
 
 
@@ -123,6 +129,7 @@ def save_record(body: RecordIn):
 
 
 class HudPreview(BaseModel):
+    """mock HUD 미리보기 값."""
     sg: float | None = None     # 의심 게이지 0~1
     bs: str | None = None       # 부우 상태
     cc: int | None = None       # CCTV 감지 0/1
@@ -145,10 +152,12 @@ async def debug_hud(body: HudPreview):
 
 @app.get("/api/leaderboard")
 def leaderboard(lv: int = 1, limit: int = 10):
+    """레벨별 빠른 순 기록 (limit은 1~100)."""
     return {"lv": lv, "records": app.state.records.top(lv, max(1, min(limit, 100)))}
 
 
 class WebcamPreview(BaseModel):
+    """mock 웹캠 감지 입력."""
     round: str
     id: str
     detected: bool
@@ -157,7 +166,7 @@ class WebcamPreview(BaseModel):
 
 @app.post('/api/debug/webcam')
 async def debug_webcam(body: WebcamPreview):
-    """ID-keyed mock inputs; a target is the observed pumpkin, never the camera."""
+    """mock 전용: 웹캠 ID별 감지 결과를 넣는다. target은 카메라 위치가 아니라 감지한 펌킨의 지도 좌표다."""
     if not MOCK:
         raise HTTPException(403, 'mock 모드에서만 쓸 수 있습니다')
     game = app.state.game

@@ -1,3 +1,5 @@
+// GameEngine 의 서버 메시지 처리(일시정지·HUD·펌킨 걸음·아이템 키 1·2·토스트)를 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
@@ -460,6 +462,12 @@ test('gamepad left stick and d-pad become the same W/A/S/D bits as the keyboard 
   engine.pollPad();
   assert.equal(engine.pad, 'Wireless Controller');
   pad.axes = [0, -0.9, 0, 0]; engine.pollPad();
+  assert.equal(engine.mask, 0);                     // 시작 카운트다운(ready) 중에는 움직이지 않는다
+  engine.onKeyDown({ code: 'KeyW', repeat: false, target: {}, preventDefault() {} });
+  assert.equal(engine.mask, 0);                     // 키보드도 마찬가지
+  engine.onKeyUp({ code: 'KeyW' });
+  engine.game.s = 'run';                            // 게임이 시작되면 움직인다
+  engine.pollPad();
   assert.equal(engine.mask, 1);                     // 스틱 위 = W
   pad.axes = [0.8, -0.9, 0, 0]; engine.pollPad();
   assert.equal(engine.mask, 1 | 8);                 // 위 + 오른쪽 = W + D

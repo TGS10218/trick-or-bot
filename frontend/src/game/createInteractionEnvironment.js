@@ -1,3 +1,6 @@
+// 트릿 집·웹캠 파수꾼·아이템 모델을 서버 상태(획득·진행 단계)에 맞춰 보여 준다.
+// 화면 표시만 하며 충돌·감지·보상 판정은 하지 않는다.
+
 import * as THREE from 'three';
 import { createTreatHouseModel, createWatcherModel, createHourglassModel, createCloakModel } from './interactionModels.js';
 import { createTreatEventTracker } from './treatZone.js';
@@ -78,6 +81,16 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
       const x = zone.position.x + hx + ox, z = -zone.position.y + hz + oz;
       wallReplacements.push({ id: zone.id, minX: x - width / 2, maxX: x + width / 2,
         minZ: z - depth / 2, maxZ: z + depth / 2 });
+    }
+    // A final art-only ground translation preserves the established doorway
+    // rotation and fence opening. Pad, webcam and rule roots never receive it.
+    if (appearance.houseVisualOffset) {
+      const offset = appearance.houseVisualOffset;
+      if (!(Array.isArray(offset) && offset.length === 2 && offset.every(Number.isFinite))) {
+        throw new TypeError('House visual offset needs two finite world X/Z values.');
+      }
+      model.house.position.x += offset[0];
+      model.house.position.z += offset[1];
     }
     group.add(model.group); treats.set(zone.id, model); treatRules.set(zone.id, zone.rule_id ?? zone.id);
     marker(zone, '#83cdff', 'TREAT PAD');

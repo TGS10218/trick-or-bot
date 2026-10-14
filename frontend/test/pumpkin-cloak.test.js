@@ -1,3 +1,5 @@
+// 망토 페이드가 펌킨 모든 부위에 적용되고 공유 부우 재질은 건드리지 않는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';

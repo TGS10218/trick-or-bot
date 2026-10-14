@@ -1,3 +1,5 @@
+// 펌킨 GLB 의 애니메이션 클립(대기·걷기·획득·피격 등) 재생 컨트롤러. 이벤트 번호는 ROS GameEvent 와 별개다.
+
 import { AnimationMixer, LoopOnce, LoopRepeat } from 'three';
 
 // Animation-only IDs from the supplied asset package. These are NOT the ROS

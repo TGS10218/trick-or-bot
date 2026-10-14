@@ -1,3 +1,5 @@
+// 펌킨 이벤트 묶음을 한 번씩만 재생하고 재접속·숨김·정지 상태를 올바르게 복원하는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AnimationClip, Group } from 'three';

@@ -1,3 +1,6 @@
+# Bridge 추상 인터페이스. 게임 서버가 로봇·ROS 정보에 접근하는 유일한 통로이며,
+# mock 과 ROS 구현이 같은 규칙(메서드)을 따른다.
+
 from abc import ABC, abstractmethod
 from typing import Protocol
 
@@ -5,9 +8,16 @@ from ..protocol import Pose7
 
 
 class VideoSink(Protocol):
-    def want_frame(self) -> bool: ...
-    def has_viewers(self) -> bool: ...
-    def push(self, stamp: float, pose: Pose7 | None, jpeg: bytes) -> None: ...
+    """영상을 받는 쪽(VideoHub)이 갖춰야 할 메서드."""
+
+    def want_frame(self) -> bool:
+        """지금 프레임을 받을지 (보는 화면이 있고 fps 간격이 지났는지)."""
+
+    def has_viewers(self) -> bool:
+        """보는 화면이 하나라도 있는지."""
+
+    def push(self, stamp: float, pose: Pose7 | None, jpeg: bytes) -> None:
+        """프레임 하나를 넘긴다 (촬영 시각, 카메라 자세 또는 None, JPEG)."""
 
 
 class Bridge(ABC):
@@ -17,9 +27,11 @@ class Bridge(ABC):
     remote_game = False
 
     def start(self) -> None:
+        """로봇 연결을 시작한다 (노드·카메라 스레드 실행)."""
         pass
 
     def stop(self) -> None:
+        """로봇을 정지시키고 연결을 닫는다."""
         pass
 
     @abstractmethod
@@ -64,10 +76,10 @@ class Bridge(ABC):
         """mock의 다음 회차 표시·지도 스냅샷 갱신. 실물에는 위치 명령을 보내지 않는다."""
 
     def set_boo_frozen(self, frozen: bool) -> None:
-        """Mock movement freeze. Real Boo uses authoritative GameState directly."""
+        """mock 부우를 멈추거나 풀어 준다 (모래시계). 실물 부우는 GameState를 직접 따른다."""
 
     def set_pumpkin_cloaked(self, cloaked: bool) -> None:
-        """Mock usable-observation gate; real control reads GameState."""
+        """mock 펌킨의 망토 상태를 정한다. 실물 제어 노드는 GameState를 읽는다."""
 
     def pumpkin_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 펌킨 위치 (x, y, yaw). 아직 모르면 None."""

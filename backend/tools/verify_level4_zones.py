@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 레벨 4 배치(트릿 집·웹캠·아이템)를 지도(PGM)와 3D 모델에 대조하는 오프라인 점검 도구.
+
 """Offline Lv4 placement audit using source YAML, the actual PGM and Three models.
 
 Run from any directory: python3 backend/tools/verify_level4_zones.py

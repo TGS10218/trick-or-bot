@@ -1,3 +1,5 @@
+# 다섯 레벨이 지도·규칙을 공유하고, 레벨 선택은 명시적 START 에서만 일어나는지 검사.
+
 """Five visual levels share rules/layout; selection happens only at explicit START."""
 import asyncio
 from copy import deepcopy

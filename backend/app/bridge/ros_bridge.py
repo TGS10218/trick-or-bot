@@ -1,3 +1,6 @@
+# 실제 ROS 2 브리지(rclpy). 카메라·TF·부우 상태·GameState를 구독하고,
+# 이동 요청과 GameCommand(시작·일시정지·재개·초기화·아이템 사용), 도킹 액션을 보낸다.
+
 import asyncio
 import math
 import threading
@@ -65,6 +68,7 @@ class RosBridge(Bridge):
     remote_game = True
 
     def __init__(self):
+        """노드·구독·발행·TF 리스너·도킹 액션 클라이언트를 만든다. spin은 start()에서 시작한다."""
         cfg = ROBOT["pumpkin"]
         self._map_frame = cfg["map_frame"]
         self._base_frame = cfg["base_frame"]
@@ -144,11 +148,13 @@ class RosBridge(Bridge):
         self._thread = threading.Thread(target=self._spin, daemon=True)
 
     def _cmd_vel_pub(self, robot: str, topic: str, msg_type: str):
+        """robot.yaml에 적힌 타입(Twist 또는 TwistStamped)으로 cmd_vel 발행자를 만든다."""
         if msg_type not in ("Twist", "TwistStamped"):
             raise ValueError(f"{robot} cmd_vel 타입 {msg_type} 는 Twist 또는 TwistStamped여야 합니다 (robot.yaml)")
         return self._node.create_publisher(TwistStamped if msg_type == "TwistStamped" else Twist, topic, 10)
 
     def _publish_twist(self, pub, frame: str, lin: float, ang: float) -> None:
+        """발행자 타입에 맞춰 Twist 또는 TwistStamped로 속도를 보낸다."""
         if pub.msg_type is TwistStamped:
             msg = TwistStamped()
             msg.header.stamp = self._node.get_clock().now().to_msg()
@@ -162,18 +168,21 @@ class RosBridge(Bridge):
 
     @staticmethod
     def _make_tf(name: str, cfg: dict):
+        """로봇 하나의 TF만 받는 전용 노드와 버퍼. /tf를 로봇 네임스페이스 토픽으로 리매핑한다."""
         node = Node(name, cli_args=[
             "--ros-args", "-r", f"/tf:={cfg['tf_topic']}", "-r", f"/tf_static:={cfg['tf_static_topic']}"])
         buffer = Buffer()
         return buffer, node, TransformListener(buffer, node, spin_thread=True)
 
     def _spin(self) -> None:
+        """executor 스레드 본체. 종료 중에 나는 예외는 무시한다."""
         try:
             self._executor.spin()
         except ExternalShutdownException:
             pass
 
     def start(self) -> None:
+        """executor 스레드를 시작하고, 이전 서버가 남긴 부우 회수 신호를 지운다."""
         self._thread.start()
         cfg = ROBOT["pumpkin"]
         self._node.get_logger().info(
@@ -184,6 +193,7 @@ class RosBridge(Bridge):
             self._node.get_logger().warning("irobot_create_msgs가 없어 도킹 기능을 끕니다")
 
     def stop(self) -> None:
+        """로봇에 정지 명령을 보낸 뒤 노드를 정리하고 rclpy를 닫는다."""
         self.send_cmd(0.0, 0.0)
         if self._boo_override:
             self.send_boo_cmd(0.0, 0.0)
@@ -195,21 +205,26 @@ class RosBridge(Bridge):
         rclpy.try_shutdown()
 
     def set_video_sink(self, sink: VideoSink) -> None:
+        """펌킨 영상을 받을 곳을 정한다."""
         self._sink = sink
 
     def set_boo_video_sink(self, sink: VideoSink) -> None:
+        """부우 영상을 받을 곳을 정한다."""
         self._boo_sink = sink
 
     def camera_info(self) -> dict:
+        """camera_info를 받았으면 그 값, 아직이면 robot.yaml의 자리표시 값."""
         return dict(self._cam) if self._cam else dict(ROBOT["camera_placeholder"])
 
     def _on_camera_info(self, msg: CameraInfo) -> None:
+        """카메라 내부 파라미터를 저장한다. 처음 받을 때만 로그를 남긴다."""
         if self._cam is None:
             self._node.get_logger().info(f"camera_info 수신: {msg.width}×{msg.height}, fx={msg.k[0]:.1f}, frame={msg.header.frame_id}")
         self._cam = {"w": msg.width, "h": msg.height, "fx": msg.k[0], "fy": msg.k[4], "cx": msg.k[2], "cy": msg.k[5],
                      "frame": msg.header.frame_id, "src": "camera_info"}
 
     def send_cmd(self, lin: float, ang: float) -> None:
+        """펌킨 이동 요청을 발행한다. 전진이면 벽 안내 판단에 쓰려고 시각을 기록한다."""
         msg = TwistStamped()
         msg.header.stamp = self._node.get_clock().now().to_msg()
         msg.header.frame_id = self._base_frame
@@ -220,38 +235,48 @@ class RosBridge(Bridge):
             self._forward_at = time.monotonic()
 
     def _on_collision_state(self, msg) -> None:
+        """Collision Monitor가 펌킨을 막고 있는지 기록한다."""
         # 라이다가 끊기면 polygon_name이 "invalid source"로 온다. 그때는 벽이 아니므로 안내하지 않는다
         self._cm_wall = (msg.action_type != CollisionMonitorState.DO_NOTHING
                          and msg.polygon_name not in ("", "invalid source"))
 
     def pumpkin_blocked(self) -> bool:
+        """막힌 상태이고, 최근 BLOCKED_HOLD_S 안에 전진을 요청했을 때만 True."""
         return self._cm_wall and time.monotonic() - self._forward_at < BLOCKED_HOLD_S
 
     # ---- 관리자 제어 ----
     def send_pumpkin_admin_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수: 펌킨 cmd_vel에 직접 발행한다."""
         self._publish_twist(self._pumpkin_admin_pub, self._base_frame, lin, ang)
 
     def send_boo_cmd(self, lin: float, ang: float) -> None:
+        """관리자 회수: 부우 cmd_vel에 직접 발행한다."""
         self._publish_twist(self._boo_cmd_pub, self._boo_base, lin, ang)
 
     def set_boo_override(self, on: bool) -> None:
+        """부우 자율 이동 정지 신호를 발행한다 (래치 QoS라 늦게 뜬 노드도 받는다)."""
         self._boo_override = on
         self._override_pub.publish(Bool(data=on))
 
     def robot_status(self, robot: str) -> dict:
+        """로봇 하나의 배터리·도킹·시작 준비 상태 (사본)."""
         return dict(self._status[robot])
 
     def _on_battery(self, robot: str, msg: BatteryState) -> None:
+        """배터리 비율(0~1)을 저장한다. 값이 이상하면 None."""
         p = float(msg.percentage)
         self._status[robot]["battery"] = min(1.0, max(0.0, p)) if math.isfinite(p) else None
 
     def _on_start_ready(self, robot: str, msg: Bool) -> None:
+        """return_home_node가 보낸 시작 준비 값을 저장한다."""
         self._status[robot]["start_ready"] = bool(msg.data)
 
     def _on_dock_status(self, robot: str, msg) -> None:
+        """도킹 여부를 저장한다."""
         self._status[robot]["docked"] = bool(msg.is_docked)
 
     async def dock(self, robot: str, undock: bool = False) -> str | None:
+        """도킹·언도킹 액션 목표를 보낸다. 받아들여지면 None, 아니면 실패 사유."""
         if robot not in self._status:
             return f"알 수 없는 로봇: {robot}"
         if Dock is None:
@@ -272,6 +297,7 @@ class RosBridge(Bridge):
         return None
 
     def _dock_done(self, robot: str, kind: str, future) -> None:
+        """액션 결과가 오면 로그를 남기고 진행 중 표시를 지운다."""
         try:
             result = future.result()
             self._node.get_logger().info(f"{robot} {kind} 종료: status={result.status}")
@@ -291,6 +317,7 @@ class RosBridge(Bridge):
             return None
 
     def _on_game_state(self, msg: GameState) -> None:
+        """GameState를 화면용 dict로 바꿔 저장한다. 회차·단계·망토가 바뀌면 이전 감지 결과를 버린다."""
         # executor 스레드에서 dict 하나로 바꿔 끼운다. 게임 루프(asyncio)는 game_state()로 읽기만 한다
         previous = self._game_state
         cloaked = bool(getattr(msg, 'pumpkin_cloaked', False))
@@ -298,9 +325,8 @@ class RosBridge(Bridge):
                     or previous.get('pumpkin_cloaked', False) != cloaked
                     or previous['phase'] != msg.phase)
         if boundary:
-            # Effective observations need both a new receipt and a capture
-            # stamp after this boundary; queued cloak-era images cannot flash
-            # a detection box/CHASE HUD when the effect expires.
+            # 이 경계 뒤에 받고, 이 경계 뒤에 촬영된 관측만 쓴다.
+            # 망토 중에 밀려 있던 영상 때문에 효과가 끝나는 순간 감지 상자나 추격 HUD가 깜빡이지 않게 하기 위함
             self._detection_after_ns = max(self._node.get_clock().now().nanoseconds,
                                            msg.stamp.sec * 1_000_000_000 + msg.stamp.nanosec)
             self._boo_det = None
@@ -312,7 +338,7 @@ class RosBridge(Bridge):
             "collected": list(msg.collected_candy_ids), "exit_enabled": msg.exit_enabled,
             "treat_total": getattr(msg, 'treat_total', 0), "treats": list(getattr(msg, 'completed_treat_ids', [])),
             "reason": msg.reason,
-            # Old installed interfaces are explicitly unlinked until rebuilt.
+            # 옛 tob_interfaces로 빌드돼 필드가 없으면 아이템 연동을 끈다 (다시 빌드하면 켜진다)
             "interactions_linked": all(hasattr(msg, key) for key in
                                        ('treat_zone_ids', 'treat_elapsed_ms', 'collected_item_ids',
                                         'held_item_ids', 'boo_frozen', 'freeze_remaining_s',
@@ -328,9 +354,11 @@ class RosBridge(Bridge):
         }
 
     def game_state(self) -> dict | None:
+        """마지막 GameState (dict). 아직 못 받았으면 None."""
         return self._game_state
 
     def _on_boo_state(self, msg: BooState) -> None:
+        """BooState를 화면 값으로 바꿔 저장한다. 다른 회차, 경계 이전, 망토 중 추격·의심 값은 버린다."""
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
         if (self._game_state is None or msg.round_id != self._game_state['round_id']
                 or stamp <= self._detection_after_ns):
@@ -343,8 +371,8 @@ class RosBridge(Bridge):
         self._boo_state = (state, time.monotonic())
 
     def _on_boo_detection(self, msg: TargetObservation) -> None:
-        # This topic is Boo's DIRECT camera. Fixed-camera inputs have their
-        # own IDs and never bypass the source-specific cloak policy here.
+        """부우 카메라의 펌킨 감지 상자를 저장한다. 진행 중이 아니거나, 망토 중이거나, 오래된 값이면 지운다."""
+        # 부우 자체 카메라의 관측만 받는다. 고정 웹캠은 다른 source로 오고 망토 규칙도 따로 적용한다
         if msg.source != 'boo_camera':
             return
         stamp = msg.header.stamp.sec * 1_000_000_000 + msg.header.stamp.nanosec
@@ -362,6 +390,7 @@ class RosBridge(Bridge):
         self._boo_det = ([round(min(1.0, max(0.0, float(v))), 3) for v in box], time.monotonic())
 
     def boo_detection(self) -> list[float] | None:
+        """최근 DETECTION_TIMEOUT_S 안의 감지 상자. 없으면 None."""
         if (self._boo_det is None or self._game_state is None or self._game_state['phase'] != 1
                 or self._game_state.get('pumpkin_cloaked', False)):
             return None
@@ -369,28 +398,35 @@ class RosBridge(Bridge):
         return box if time.monotonic() - rx < DETECTION_TIMEOUT_S else None
 
     def boo_state(self, active: bool) -> dict | None:
+        """최근 BOO_STATE_TIMEOUT_S 안의 부우 상태. 끊겼으면 None."""
         if self._boo_state is None:
             return None
         state, rx = self._boo_state
         return state if time.monotonic() - rx < BOO_STATE_TIMEOUT_S else None
 
     async def request_start(self, level: int) -> tuple[bool, str]:
+        """game_manager에 START(레벨 지정)를 요청한다."""
         return await self._game_command(GameCommand.Request.START, level, "")
 
     async def request_reset(self, round_id: str) -> tuple[bool, str]:
+        """game_manager에 RESET을 요청한다."""
         return await self._game_command(GameCommand.Request.RESET, 0, round_id)
 
     async def request_pause(self, round_id: str) -> tuple[bool, str]:
+        """game_manager에 PAUSE를 요청한다."""
         return await self._game_command(GameCommand.Request.PAUSE, 0, round_id)
 
     async def request_resume(self, round_id: str) -> tuple[bool, str]:
+        """game_manager에 RESUME을 요청한다."""
         return await self._game_command(GameCommand.Request.RESUME, 0, round_id)
 
     async def request_use_item(self, round_id: str, kind: str = "hourglass") -> tuple[bool, str]:
+        """game_manager에 아이템 사용(모래시계 USE_ITEM, 망토 USE_CLOAK)을 요청한다."""
         command = GameCommand.Request.USE_CLOAK if kind == "cloak" else GameCommand.Request.USE_ITEM
         return await self._game_command(command, 0, round_id)
 
     async def _game_command(self, command: int, level: int, round_id: str) -> tuple[bool, str]:
+        """GameCommand 서비스를 호출하고 COMMAND_TIMEOUT_S까지 기다린다. (수락 여부, 메시지)를 돌려준다."""
         name = {GameCommand.Request.START: "START", GameCommand.Request.PAUSE: "PAUSE",
                 GameCommand.Request.RESUME: "RESUME", GameCommand.Request.RESET: "RESET",
                 GameCommand.Request.USE_ITEM: "USE_ITEM",
@@ -427,9 +463,11 @@ class RosBridge(Bridge):
         return t.x, t.y, yaw
 
     def pumpkin_pose(self):
+        """펌킨의 최신 map 위치 (x, y, yaw)."""
         return self._latest_pose(self._tf_buffer, self._map_frame, self._base_frame)
 
     def boo_pose(self):
+        """부우의 최신 map 위치 (x, y, yaw)."""
         return self._latest_pose(self._boo_tf, self._boo_map, self._boo_base)
 
     # ---- 영상 ----
@@ -449,6 +487,7 @@ class RosBridge(Bridge):
             self._node.get_logger().info("관리자 화면 닫힘: 부우 영상 구독 중지")
 
     def _on_boo_image(self, msg: CompressedImage) -> None:
+        """부우 영상을 포즈 없이 관리자 화면 허브로 넘긴다."""
         sink = self._boo_sink
         if sink is None or not sink.want_frame():
             return
@@ -456,6 +495,7 @@ class RosBridge(Bridge):
         sink.push(stamp.sec + stamp.nanosec * 1e-9, None, bytes(msg.data))  # 관리자 화면용, AR 없음
 
     def _on_image(self, msg: CompressedImage) -> None:
+        """펌킨 영상에 촬영 시점의 카메라 자세를 붙여 플레이어 화면 허브로 넘긴다."""
         sink = self._sink
         if sink is None or not sink.want_frame():
             return  # fps 제한·시청자 없음: TF 조회도 하지 않고 버린다

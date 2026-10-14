@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 레벨 2 장식 배치 좌표를 지도(PGM)와 대조하는 읽기 전용 점검 도구. 이미지와 JSON 보고서를 만든다.
+
 """Read-only level 2 decoration placement audit. Never starts a robot bridge.
 
   python3 backend/tools/verify_level2_zones.py

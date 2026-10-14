@@ -1,3 +1,5 @@
+/* 아트 미리보기 화면(사이드바·캔버스) 스타일. */
+
 .art-studio { height:100dvh; overflow:hidden; background:#10111b; color:#ebe4da; display:grid; grid-template-columns:282px minmax(0,1fr); font-family:system-ui,sans-serif; }
 .art-studio button, .art-studio select { font:inherit; }
 .art-studio__sidebar { padding:30px 22px; border-right:1px solid #ffffff12; background:#171722; overflow:auto; }

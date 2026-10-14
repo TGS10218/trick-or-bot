@@ -1,3 +1,5 @@
+// 집·파수꾼·모래시계·망토 모델이 명시된 시각 상태만 보여 주고 판정을 추측하지 않는지 검사.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';

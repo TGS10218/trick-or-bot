@@ -1,3 +1,5 @@
+// 로봇·서버 연결 없이 레벨별 3D 아트를 점검하는 개발용 미리보기(?artPreview).
+
 import React, { useEffect, useRef, useState } from 'react';
 import QuarterView from './QuarterView.jsx';
 import ArtPropPreview from './ArtPropPreview.jsx';

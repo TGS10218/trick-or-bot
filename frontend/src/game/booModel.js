@@ -1,3 +1,5 @@
+// 부우 GLB 모델 로드와 크기·바닥 높이 맞춤.
+
 import * as THREE from 'three';
 import { clone } from 'three/addons/utils/SkeletonUtils.js';
 import { createBooAnimation } from './booAnimation.js';

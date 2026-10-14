@@ -1,9 +1,10 @@
-# 동일한 PGM과 기존 240초·시작·사탕·탈출 배치를 유지한다.
-# 목록은 병합되지 않고 교체되므로 아래 두 트릿존·두 웹캠을 모두 명시한다.
 # extends는 이 파일의 부모 기준이며 실행 시 공통 로더가 검증한다.
 extends: level1.yaml
 level: 4
 name: "예측 불가"
+
+rules:
+  time_limit_s: 150.0
 
 layout:
   treat_zones:

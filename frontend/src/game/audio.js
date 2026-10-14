@@ -1,4 +1,7 @@
-// 효과음은 파일 없이 Web Audio로 합성한다. 브라우저 정책상 사용자 입력(클릭·키) 뒤에 unlock()을 불러야 소리가 난다.
+// 게임 소리. 효과음·목소리·배경음(mp3, public/assets/sounds)과 합성음(심장박동·부우·땡)을 Web Audio 로 재생하고
+// 음량·음소거를 관리한다.
+
+// 브라우저 정책상 사용자 입력(클릭·키) 뒤에 unlockAudio()를 불러야 소리가 난다.
 let ctx = null;
 let muted = false;
 

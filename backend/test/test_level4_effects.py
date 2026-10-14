@@ -1,3 +1,5 @@
+# 레벨 4 모래시계·망토 효과(보관 후 사용, 독립 시계, 웹캠 차단, 만료 뒤 새 관측 요구)를 검사.
+
 """Effect fixtures are deliberately distinct from operational level coordinates.
 
 No robot, camera thread, network, or client-authoritative pickup is used.

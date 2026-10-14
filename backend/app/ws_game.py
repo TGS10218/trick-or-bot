@@ -1,3 +1,6 @@
+# /ws/game WebSocket. 플레이·관전 화면과 게임 서버 사이의 메시지를 처리한다
+# (키 입력, 시작·일시정지·재개, 아이템 사용 `use`, 하트비트)와 조작권 이전을 관리한다.
+
 import asyncio
 import json
 import logging
@@ -12,6 +15,7 @@ POSE_PERIOD = 0.2  # 5 Hz
 
 
 def _short(pose):
+    """위치를 소수 둘째 자리로 줄인다 (전송량 절약)."""
     return [round(pose[0], 2), round(pose[1], 2), round(pose[2], 2)]
 
 
@@ -55,6 +59,7 @@ async def _send_pose(ws: WebSocket, bridge) -> None:
 
 
 async def _notify(ws: WebSocket, text: str) -> None:
+    """끊겼을 수도 있는 연결에 보낸다. 실패는 무시한다."""
     try:
         await ws.send_text(text)
     except Exception:
@@ -63,6 +68,7 @@ async def _notify(ws: WebSocket, text: str) -> None:
 
 @router.websocket("/ws/game")
 async def ws_game(ws: WebSocket):
+    """/ws/game: 접속하면 상태 스냅샷을 보내고 화면 메시지를 처리한다. 끊기면 조작권을 풀고 정지한다."""
     await ws.accept()
     teleop = ws.app.state.teleop
     game = ws.app.state.game
@@ -89,8 +95,8 @@ async def ws_game(ws: WebSocket):
                     teleop.halt("다른 탭이 조작권을 가져감")
                     await _notify(prev, '{"t":"busy"}')
                 await ws.send_text('{"t":"own"}')
-            if t == "k" and game.state in ("clear", "over", "paused"):
-                t = "k-ignored"  # 일시정지 중이거나 회차가 끝나면 로봇을 움직이지 않는다
+            if t == "k" and game.state != "run":
+                t = "k-ignored"  # 시작 카운트다운·일시정지·회차 종료 때는 로봇을 움직이지 않는다
             if ws is teleop.owner:
                 if t == "k":
                     teleop.on_keys(int(msg.get("b", 0)) & 0xF)

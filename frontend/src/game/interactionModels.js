@@ -1,7 +1,10 @@
+// 트릿 집·웹캠 파수꾼·모래시계·망토의 절차적 3D 모델. 모양만 그리고 위치·판정은 호출하는 쪽이 정한다.
+
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { createMushroomWatchpostHouse } from './mushroomWatchpost.js';
 import { createMushroomWatchpostCat } from './mushroomWatchpostCat.js';
+import { createBlanketWatchpostHouse } from './blanketWatchpost.js';
 
 // Art only: the caller supplies authoritative zone dimensions and visual state.
 // Model offsets never become game positions, collision geometry or detection tests.
@@ -142,12 +145,16 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
     progressLights = 'roof-lamps',
   } = appearance;
   const referenceCottage = themeLevel === 4 && appearance.houseStyle === 'mushroom-watchpost';
-  const integratedLights = referenceCottage || progressLights === 'window-door-lantern';
+  const referenceFortress = themeLevel === 5 && appearance.houseStyle === 'blanket-watchpost';
+  const referenceHouse = referenceCottage || referenceFortress;
+  const integratedLights = referenceHouse || progressLights === 'window-door-lantern';
   if (!(Array.isArray(houseOffset) && houseOffset.length === 2 && houseOffset.every(Number.isFinite)
     && Number.isFinite(houseYawRad) && Number.isFinite(houseScale) && houseScale > 0)) {
     throw new TypeError('Treat house appearance needs a finite offset, yaw and positive scale.');
   }
-  const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit({ plush: referenceCottage });
+  const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit({ plush: referenceHouse });
+  // A more detailed house skin must not change the existing level 5 pad art.
+  const padKit = referenceFortress ? kit() : k;
   const group = new THREE.Group();
   group.name = 'treat-house-art';
   const pad = new THREE.Group();
@@ -161,9 +168,9 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   padFill.name = 'authoritative-treat-pad';
   ring(pad, 0x75caff, padRadius, Math.min(0.025, padRadius * 0.08), 0.024);
   ring(pad, 0x4a94ff, padRadius * 0.91, padRadius * 0.018, 0.025, 0.55);
-  const glow = k.material(0x9bddff, { emissive: 0x408bff, emissiveIntensity: 2 });
+  const glow = padKit.material(0x9bddff, { emissive: 0x408bff, emissiveIntensity: 2 });
   for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
-    k.ball(pad, glow, [Math.sin(angle) * padRadius * 0.69, 0.029, Math.cos(angle) * padRadius * 0.69],
+    padKit.ball(pad, glow, [Math.sin(angle) * padRadius * 0.69, 0.029, Math.cos(angle) * padRadius * 0.69],
       [padRadius * 0.065, 0.005, padRadius * 0.065]);
   }
 
@@ -176,8 +183,9 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   const wall = k.material(p.wall), roof = k.material(p.roof), trim = k.material(p.trim), ivory = k.material(0xf5e7c6);
   let door, window, roofPerch = null, progressGlows = [];
   const lamps = [];
-  if (referenceCottage) {
-    const artwork = createMushroomWatchpostHouse({ k, house });
+  if (referenceHouse) {
+    const artwork = referenceFortress ? createBlanketWatchpostHouse({ k, house })
+      : createMushroomWatchpostHouse({ k, house });
     ({ door, window, roofPerch, progressGlows = [] } = artwork); lamps.push(...artwork.lamps);
   } else {
     if (themeLevel === 4) {
@@ -386,8 +394,8 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   const setVisualState = ({ stage = 0, enabled = true } = {}) => {
     const steps = enabled ? Math.max(0, Math.min(3, Math.trunc(stage) || 0)) : 0;
     for (let i = 0; i < lamps.length; i++) {
-      lamps[i].material.color.setHex(i < steps ? (referenceCottage ? 0xffcf52 : 0xffd677) : 0x293247);
-      lamps[i].material.emissiveIntensity = i < steps ? (referenceCottage ? 1.4 : 1.8) : 0;
+      lamps[i].material.color.setHex(i < steps ? (referenceHouse ? 0xffcf52 : 0xffd677) : 0x293247);
+      lamps[i].material.emissiveIntensity = i < steps ? (referenceHouse ? 1.4 : 1.8) : 0;
       if (progressGlows[i]) progressGlows[i].visible = i < steps;
     }
     if (!integratedLights) {
@@ -449,7 +457,8 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   }
   const { modelScale = 1, pedestal = true } = appearance;
   if (!(Number.isFinite(modelScale) && modelScale > 0)) throw new TypeError('Watcher appearance needs a positive model scale.');
-  const referenceCat = themeLevel === 4 && appearance.figureStyle === 'cottage-cat';
+  const blanketCat = themeLevel === 5 && appearance.figureStyle === 'blanket-cat';
+  const referenceCat = (themeLevel === 4 && appearance.figureStyle === 'cottage-cat') || blanketCat;
   const p = PALETTES[themeLevel] ?? PALETTES[1], k = kit({ plush: referenceCat }), group = new THREE.Group();
   group.name = 'watcher-art';
   const body = new THREE.Group(); body.name = pedestal ? 'watcher-pedestal-and-figure' : 'watcher-rooftop-figure';
@@ -481,7 +490,8 @@ export function createWatcherModel({ themeLevel = 1, fanRadius, fanAngleRad, app
   }
   let bell = null, alertWing = null;
   if (referenceCat) {
-    ({ bell } = createMushroomWatchpostCat({ k, figure, body }));
+    ({ bell } = createMushroomWatchpostCat({ k, figure, body,
+      variant: blanketCat ? 'blanket' : 'mushroom' }));
   } else if (themeLevel === 2) {
     const feathers = k.material(0x605b85), featherEdge = k.material(0x8e81ab);
     const beak = k.material(0xddaa57);

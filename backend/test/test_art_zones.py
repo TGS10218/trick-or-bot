@@ -1,3 +1,5 @@
+# 장식용 구역(웹캠·트릿 아트 배치)이 게임 규칙을 바꾸지 않고, 잘못된 좌표는 거절되는지 검사.
+
 """Visual placements cross the shared config boundary without activating rules."""
 
 from copy import deepcopy

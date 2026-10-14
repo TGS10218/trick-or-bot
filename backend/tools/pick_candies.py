@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# 지도 이미지 위를 클릭해 사탕·펌킨 시작 위치·탈출문을 찍고 레벨 YAML에 저장하는 좌표 편집 도구(Tkinter).
+
 """맵 이미지 위를 클릭해 사탕·펌킨 시작 위치·탈출문을 찍고 레벨 yaml에 저장한다.
 
   python3 tools/pick_candies.py                       # config/level1.yaml
