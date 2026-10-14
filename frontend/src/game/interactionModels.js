@@ -164,13 +164,56 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   padFill.position.y = 0.018;
   pad.add(padFill);
   padFill.name = 'authoritative-treat-pad';
-  ring(pad, 0x75caff, padRadius, Math.min(0.025, padRadius * 0.08), 0.024);
-  ring(pad, 0x4a94ff, padRadius * 0.91, padRadius * 0.018, 0.025, 0.55);
+  const padRim = ring(pad, 0x75caff, padRadius, Math.min(0.025, padRadius * 0.08), 0.024);
+  const padInnerRim = ring(pad, 0x4a94ff, padRadius * 0.91, padRadius * 0.018, 0.025, 0.55);
   const glow = padKit.material(0x9bddff, { emissive: 0x408bff, emissiveIntensity: 2 });
   for (const angle of [0, Math.PI * 2 / 3, Math.PI * 4 / 3]) {
     padKit.ball(pad, glow, [Math.sin(angle) * padRadius * 0.69, 0.029, Math.cos(angle) * padRadius * 0.69],
       [padRadius * 0.065, 0.005, padRadius * 0.065]);
   }
+
+  // Display-only light, rooted at the authoritative pad (never the house offset).
+  // Allocate once; low-opacity shells, rings and fine rays leave Pumpkin readable.
+  const risingLight = new THREE.Group();
+  risingLight.name = 'treat-pad-rising-light'; risingLight.visible = false;
+  pad.add(risingLight);
+  const lightHeight = padRadius * 1.4;
+  const lightMaterial = (opacity) => new THREE.MeshBasicMaterial({ color: 0x75ffaa,
+    transparent: true, opacity, depthWrite: false, side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending, toneMapped: false });
+  const shell = new THREE.Mesh(new THREE.CylinderGeometry(padRadius * .91, padRadius * .91,
+    lightHeight, 32, 1, true), lightMaterial(.035));
+  shell.position.y = .03 + lightHeight / 2; risingLight.add(shell);
+  const risingRings = [];
+  const bandGeometry = new THREE.RingGeometry(padRadius * .86, padRadius * .90, 48);
+  for (let i = 0; i < 3; i++) {
+    const band = new THREE.Mesh(bandGeometry, lightMaterial(0));
+    band.rotation.x = -Math.PI / 2; risingLight.add(band); risingRings.push(band);
+  }
+  const risingRays = [];
+  const rayGeometry = new THREE.PlaneGeometry(padRadius * .025, lightHeight * .28);
+  for (let i = 0; i < 6; i++) {
+    const a = i * Math.PI / 3;
+    const ray = new THREE.Mesh(rayGeometry, lightMaterial(0));
+    ray.position.set(Math.sin(a) * padRadius * .75, 0, Math.cos(a) * padRadius * .75);
+    ray.rotation.y = a; risingLight.add(ray); risingRays.push(ray);
+  }
+  let padLightTime = 0, padActive = false;
+  const updatePadLight = () => {
+    const phase = padLightTime / 2.4;
+    for (let i = 0; i < risingRings.length; i++) {
+      const t = (phase + i / risingRings.length) % 1, band = risingRings[i];
+      band.position.y = .035 + t * lightHeight;
+      band.scale.setScalar(.90 + .10 * t);
+      band.material.opacity = Math.sin(t * Math.PI) * .18;
+    }
+    for (let i = 0; i < risingRays.length; i++) {
+      const t = (phase + i / risingRays.length) % 1, ray = risingRays[i];
+      ray.position.y = .035 + lightHeight * (.14 + t * .72);
+      ray.material.opacity = Math.sin(t * Math.PI) * .24;
+    }
+  };
+  updatePadLight();
 
   const house = new THREE.Group();
   house.name = 'decorative-house-offset';
@@ -389,8 +432,8 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
     k.box(fenceGroup, trim, [(minX + maxX) / 2, height * 0.48, z],
       [maxX - minX, Math.min(0.035, height * 0.3), 0.033]);
   }
-  const setVisualState = ({ stage = 0, enabled = true } = {}) => {
-    const steps = enabled ? Math.max(0, Math.min(3, Math.trunc(stage) || 0)) : 0;
+  const setVisualState = ({ stage = 0, enabled = true, occupied = false, completed = false } = {}) => {
+    const steps = enabled ? (completed ? 3 : Math.max(0, Math.min(3, Math.trunc(stage) || 0))) : 0;
     for (let i = 0; i < lamps.length; i++) {
       lamps[i].material.color.setHex(i < steps ? (referenceHouse ? 0xffcf52 : 0xffd677) : 0x293247);
       lamps[i].material.emissiveIntensity = i < steps ? (referenceHouse ? 1.4 : 1.8) : 0;
@@ -401,7 +444,21 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
       window.material.emissiveIntensity = steps === 3 ? 1.4 : 0;
     }
     pad.visible = enabled;
+    const active = enabled && !completed && occupied;
+    if (active !== padActive) { padLightTime = 0; updatePadLight(); }
+    padActive = active; risingLight.visible = active;
+    padFill.material.color.setHex(completed ? 0x737c85 : active ? 0x35ff79 : 0x2773ff);
+    padFill.material.opacity = completed ? .40 : active ? .58 : .28;
+    padRim.material.color.setHex(completed ? 0x9aa4a8 : active ? 0xa2ffce : 0x75caff);
+    padRim.material.transparent = completed;
+    padRim.material.opacity = completed ? .70 : 1;
+    padInnerRim.material.color.setHex(completed ? 0x737c85 : active ? 0x56ee93 : 0x4a94ff);
+    padInnerRim.material.opacity = completed ? .28 : active ? .75 : .55;
+    glow.color.setHex(completed ? 0x9aa4a8 : active ? 0xb6ffd1 : 0x9bddff);
+    glow.emissive.setHex(completed ? 0x737c85 : active ? 0x35ff79 : 0x408bff);
+    glow.emissiveIntensity = completed ? .08 : 2;
     group.userData.visualStage = steps;
+    group.userData.padState = completed ? 'completed' : active ? 'occupied' : 'idle';
   };
 
   // Caller triggers this only for an authoritative completion transition. This
@@ -426,8 +483,13 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
     for (const sparkle of sparkles) sparkle.position.set(0, 1.38, 0);
   };
   const update = (deltaSeconds = 0) => {
+    const dt = Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
+    if (padActive && dt > 0) {
+      padLightTime = (padLightTime + dt) % 2.4;
+      updatePadLight();
+    }
     if (!celebration.visible) return;
-    celebrationTime += Math.max(0, Number.isFinite(deltaSeconds) ? deltaSeconds : 0);
+    celebrationTime += dt;
     const progress = Math.min(1, celebrationTime / 1.2);
     for (let i = 0; i < sparkles.length; i++) {
       const a = i * Math.PI * 2 / sparkles.length, reach = progress * (0.34 + (i % 3) * 0.035);
@@ -440,7 +502,7 @@ export function createTreatHouseModel({ themeLevel = 1, padRadius = 0.38, appear
   setVisualState();
   group.updateMatrixWorld(true);
   const bounds = new THREE.Box3().setFromObject(group);
-  return { group, pad, house, door, fence: fenceGroup, lamps, window, roofPerch, progressGlows, bounds, padRadius,
+  return { group, pad, padFill, padRim, padInnerRim, risingLight, house, door, fence: fenceGroup, lamps, window, roofPerch, progressGlows, bounds, padRadius,
     celebration, celebrate, resetCelebration, update, setVisualState };
 }
 

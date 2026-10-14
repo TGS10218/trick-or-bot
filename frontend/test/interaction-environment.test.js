@@ -167,8 +167,12 @@ for (const level of [4, 5]) test(`only the level ${level} left house uses window
     assert.deepEqual(left.lamps.map(lamp => lamp.userData.progressPart), ['window', 'door', 'roof-lantern']);
     assert.deepEqual(left.lamps.map(lamp => lamp.userData.progressStage), [1, 2, 3]);
     assert.equal(new Set(left.lamps.map(lamp => lamp.material)).size, 3);
+    let lightRound = 0, previousStage = 0;
     for (const stage of [0, 1, 2, 3, 3, 2, 0]) {
-      art.setPreviewState({ round: 'lights', status: 'authoritative',
+      // Progress only falls after a new round; completed houses stay complete.
+      if (stage < previousStage) lightRound++;
+      previousStage = stage;
+      art.setPreviewState({ round: `lights-${lightRound}`, status: 'authoritative',
         treat: [{ id: 't1', stage: 1 }, { id: 't2', stage, completed: stage === 3 }] });
       assert.deepEqual(left.lamps.map(lamp => lamp.material.emissiveIntensity > 0),
         [stage > 0, stage > 1, stage > 2]);

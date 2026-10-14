@@ -5,6 +5,7 @@
 import { cameraToPixel, makeOccluded, mapToCamera, unpackOcc } from './geometry.js';
 import { BODY, GH, GW, SPRITE, candySprite, gateOpenness, renderGate } from './sprites.js';
 import { booStateFromHud } from './booAnimation.js';
+import { createGameClearTracker } from './gameClear.js';
 
 const KEY_BITS = { KeyW: 1, KeyA: 2, KeyS: 4, KeyD: 8 };  // e.code라 한글 입력 상태에서도 동작
 // 먹어 둔 아이템 사용: 1 = 모래시계, 2 = 투명망토. e.code라 한글 입력 상태에서도 동작
@@ -69,6 +70,9 @@ export class GameEngine {
     this.pumpkinItemBaselinePending = true;
     this.pumpkinItemRound = undefined;
     this.game = { s: 'ready', t0: null, dur: 0, r: null, el: null };
+    this.clearTracker = createGameClearTracker();
+    this.clearSnapshotPending = true;
+    this.exitClear = { round: undefined, cleared: false, startedAt: null };
     this.collected = new Set();
     this.treatDone = new Set();        // 서버가 완료를 알린 트릿존 (미니맵 표시용)
     this.treatEvents = new Set();    // completed event IDs, separate from display snapshots
@@ -167,6 +171,7 @@ export class GameEngine {
   snapshot() {
     return {
       error: this.error, session: this.session, game: { ...this.game }, gate: { ...this.gate },
+      exitClear: this.exitClear,
       collected: [...this.collected], treats: [...this.treatDone], busy: this.busy, spectator: this.spectator, pad: this.pad, connected: this.connected, mask: this.mask,
       debug: this.debug, toast: this.toast, notReady: this.notReady, pick: this.pick, stats: this.stats, statsBad: !!this.statsBad,
       hasVideo: !!this.lastFrame, hud: { ...this.hud }, hit: this.hit, treatHit: this.treatHit,
@@ -314,6 +319,7 @@ export class GameEngine {
     clearTimeout(this.gameReconnect); this.gameReconnect = null;
     const ws = new WebSocket(wsUrl('/ws/game'));
     this.ws = ws;
+    this.clearSnapshotPending = true;
     ws.onopen = () => {
       if (this.stopped || this.ws !== ws) { ws.close(); return; }
       this.busy = false; this.connected = true; this.booState = null;
@@ -323,6 +329,7 @@ export class GameEngine {
     const disconnect = () => {
       if (this.ws !== ws) return;
       this.ws = null;
+      this.clearSnapshotPending = true;
       this.interactionSnapshotPending = true;
       this.clearWebcamWarnings();
       this.resetPumpkinAnimation();
@@ -391,6 +398,8 @@ export class GameEngine {
         this.sawState = true;
         if (m.s !== this.game.s || m.round !== this.game.round) this.resetPumpkinMotion();
         this.game = { s: m.s, t0: m.t0 ?? null, dur: m.dur, r: m.r ?? null, el: m.el ?? null, round: m.round, frozen: m.frozen === true };
+        this.exitClear = this.clearTracker.observe(this.game, { initial: this.clearSnapshotPending });
+        this.clearSnapshotPending = false;
         if (m.s !== 'run') this.setMask(0);
         break;
       case 'gt': {

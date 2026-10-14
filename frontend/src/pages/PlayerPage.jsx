@@ -27,6 +27,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
   const [muted, setMutedState] = useState(isMuted());
   const [view, setView] = useState(loadView);  // 'quarter' | 'camera'
   const [pumpkinClip, setPumpkinClip] = useState('IDLE');  // 3D 펌킨이 지금 하는 애니메이션 (초상 표정)
+  const [completedClearRound, setCompletedClearRound] = useState(null);
   const showingResult = snap?.game?.s === 'clear' || snap?.game?.s === 'over';
   const displayedView = showingResult ? 'quarter' : view;
   const viewRef = useRef(displayedView);
@@ -96,8 +97,10 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
         <QuarterView
           session={session} pose={s?.pose} boo={s?.boo} booState={s?.booState} booRound={game.round}
           pumpkinAnimation={s?.pumpkinAnimation} pumpkinGame={game}
+          exitClear={s?.exitClear}
           collected={s?.collected} gate={s?.gate} artZonePreview={s?.interactions} frozen={game.s === 'paused' || displayedView === 'camera'}
           onPumpkinClip={setPumpkinClip}
+          onExitClearComplete={setCompletedClearRound}
         />
       )}
       {/* 펌킨 카메라 영상 + 사탕 · 탈출문 AR (GameEngine이 그린다). 쿼터뷰일 때는 숨김 */}
@@ -174,6 +177,7 @@ export default function PlayerPage({ selectedLevel, onRestart, onLeaderboard }) 
       <Overlay
         snap={s} engine={engine} total={total} collected={collected.size} watching={watching}
         onRestart={onRestart} onLeaderboard={onLeaderboard}
+        clearComplete={completedClearRound === game.round}
       />
     </div>
   );
@@ -486,12 +490,30 @@ function Toast({ toast }) {
   return shown ? <div key={shown.n} className="pr-toast">{shown.text}</div> : null;
 }
 
-function Overlay({ snap, engine, total, collected, watching, onRestart, onLeaderboard }) {
+function Overlay({ snap, engine, total, collected, watching, onRestart, onLeaderboard, clearComplete }) {
   const [nickname, setNickname] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
+  const [savedRecord, setSavedRecord] = useState(null);
   const game = snap?.game ?? { s: 'ready' };
   const session = snap?.session;
+  const resultContextRef = useRef(null), resultAliveRef = useRef(true);
+  resultContextRef.current = { engine, round: game.round, state: game.s };
+  useEffect(() => {
+    resultAliveRef.current = true;
+    return () => { resultAliveRef.current = false; };
+  }, []);
+  useEffect(() => {
+    setSavedRecord(null); setSaving(false); setSaveError(null);
+  }, [engine, game.round]);
+  useEffect(() => {
+    if (!savedRecord || savedRecord.engine !== engine || savedRecord.round !== game.round || game.s !== 'clear') return;
+    if (!clearComplete && snap?.exitClear?.startedAt != null) return;
+    // The record was already saved. Only navigation waits for the final visual
+    // frame; recovered results have no transient celebration to wait for.
+    setSavedRecord(null);
+    onLeaderboard({ lv: savedRecord.lv, id: savedRecord.id });
+  }, [savedRecord, engine, game.round, game.s, clearComplete, snap?.exitClear?.startedAt, onLeaderboard]);
     // 연결되면 3 → 2 → 1 → 시작
   const [count, setCount] = useState(null);
   // 펌킨·부우가 모두 시작 준비(start_ready)를 마쳤다고 서버가 알려 줘야(notReady === null) 카운트다운을 시작한다
@@ -611,6 +633,9 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
       e.preventDefault();
       const name = nickname.trim();
       if (!name) return;
+      const submission = { engine, round: game.round };
+      const current = () => resultAliveRef.current && resultContextRef.current?.engine === submission.engine
+        && resultContextRef.current.round === submission.round && resultContextRef.current.state === 'clear';
       setSaving(true); setSaveError(null);
       try {
         const r = await fetch('/api/records', {
@@ -618,8 +643,9 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
         });
         const body = await r.json();
         if (!r.ok) throw new Error(body.detail ?? `저장 실패 (${r.status})`);
-        onLeaderboard({ lv: body.lv, id: body.id });
+        if (current()) setSavedRecord({ ...submission, lv: body.lv, id: body.id });
       } catch (err) {
+        if (!current()) return;
         setSaveError(err.message);
         setSaving(false);
       }
@@ -638,6 +664,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
             <button type="submit" className="pr-button" disabled={saving || !nickname.trim()}>기록 저장</button>
           </form>
           {saveError && <p className="pr-error">{saveError}</p>}
+          {savedRecord && <p className="pr-small">기록 저장 완료 · 축하 연출을 마무리하고 있어요</p>}
         </div>
       </div>
     );

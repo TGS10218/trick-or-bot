@@ -132,20 +132,35 @@ export function createInteractionEnvironment(session, theme, { labels = true } =
     marker(item, item.kind === 'cloak' ? '#b4e8ff' : '#ffeab2', item.kind.toUpperCase());
   }
   markers.visible = false; group.add(markers);
-  function setPreviewState(state, debug = false) {
+  const completedTreats = new Set();
+  const ruleZones = new Map((session.treatZones ?? []).map(zone => [zone.id, zone]));
+  function setPreviewState(state, debug = false, pumpkinPose = null) {
+    const roundChanged = state != null && state.round !== lastRound;
+    if (roundChanged) completedTreats.clear();
     const treatStates = new Map((state?.treat ?? []).map(item => [item.id, item]));
     const webcamStates = new Map((state?.webcams ?? state?.webcam ?? []).map(item => [item.id, item]));
     const itemStates = new Map((state?.items ?? []).map(item => [item.id, item]));
     const completions = new Set(tracker.update(state).filter(event => event.completed).map(event => event.id));
     for (const [id, model] of treats) {
       const ruleId = treatRules.get(id), item = treatStates.get(ruleId) ?? treatStates.get(id);
-      model.setVisualState({ stage: item?.stage ?? 0 });
-      if (state?.round !== lastRound || !item?.stage) model.resetCelebration();
+      if (state?.status !== 'unlinked' && item?.completed === true) completedTreats.add(ruleId);
+      const completed = completedTreats.has(ruleId), rule = ruleZones.get(ruleId);
+      // The API exposes no server occupancy field. Use the received map pose
+      // only for pad art, and the rule radius rather than building/art offsets.
+      const validPose = Array.isArray(pumpkinPose) && pumpkinPose.length >= 2
+        && Number.isFinite(pumpkinPose[0]) && Number.isFinite(pumpkinPose[1]);
+      const occupied = validPose && rule && [rule.x, rule.y, rule.r].every(Number.isFinite)
+        && rule.r > 0 && Math.hypot(pumpkinPose[0] - rule.x, pumpkinPose[1] - rule.y)
+          <= rule.r + Number.EPSILON * Math.max(1, Math.abs(rule.x), Math.abs(rule.y)) * 4;
+      const stage = roundChanged ? item?.stage ?? 0 : item?.stage ?? model.group.userData.visualStage;
+      model.setVisualState({ stage, completed, occupied: Boolean(occupied) });
+      if (roundChanged || !stage) model.resetCelebration();
       if (theme.interactions?.treat?.celebration !== false && (completions.has(ruleId) || completions.has(id))) model.celebrate();
     }
     for (const [id, model] of webcams) model.setVisualState({ detected: webcamStates.get(id)?.detected === true });
     for (const [id, model] of items) model.setVisualState({ visible: itemStates.get(id)?.collected !== true });
-    lastRound = state?.round; markers.visible = debug;
+    if (state != null) lastRound = state.round;
+    markers.visible = debug;
   }
   function update(dt) {
     for (const model of treats.values()) model.update(dt);
