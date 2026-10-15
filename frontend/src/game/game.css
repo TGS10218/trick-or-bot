@@ -94,8 +94,9 @@
 
 /* ---- 중앙 하단 의심 게이지 (0이면 숨김): 둥근 바가 차오르고 부우 얼굴이 채움 끝을 따라온다 ----
    의심은 노랑 → 주황, 추적 중은 보라 줄무늬가 흐르며 빛난다
-   가운데에 두되 왼쪽 아래 아이템 칸(오른쪽 끝 약 540px)과 안 겹치게 750px 보다 왼쪽으로는 안 간다 */
-.pr-gauge { position: absolute; left: max(50%, 750px); bottom: 34px; width: 380px; margin-left: -190px; padding-top: 42px;
+   가운데에 두되 왼쪽 아래 아이템 칸(오른쪽 끝 약 540px)과 안 겹치게 750px 보다 왼쪽으로는 안 간다
+   위쪽 여백(padding-top 54px)은 라벨과 부우 얼굴 사이를 14px 띄우는 값 (42px일 때 2px라 겹쳐 보였다) */
+.pr-gauge { position: absolute; left: max(50%, 750px); bottom: 34px; width: 380px; margin-left: -190px; padding-top: 54px;
             opacity: 0; transform: translateY(14px); pointer-events: none; transition: opacity .4s, transform .4s; --c1: #ffe066; --c2: #ffd23f; }
 .pr-gauge.show { opacity: 1; transform: none; }
 .pr-gauge.mid { --c1: #ffc53d; --c2: #ff9a1f; }
@@ -180,7 +181,8 @@
             border: 1px solid rgba(185, 128, 255, .7); color: #e9dcff; font-weight: 700; font-size: 14px; }
 
 /* 알림 */
-.pr-wall { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); padding: 9px 20px; border-radius: 12px;
+/* 벽 안내: 의심 게이지(라벨 위 끝이 아래에서 약 114px)보다 위에, 게이지와 같은 중심선에 둔다 (아이템 칸과도 안 겹친다) */
+.pr-wall { position: absolute; left: max(50%, 750px); bottom: 128px; transform: translateX(-50%); padding: 9px 20px; border-radius: 12px;
            background: rgba(30, 12, 48, .88); border: 1px solid rgba(255, 136, 46, .7); color: #ffe2c4; font-weight: 800;
            box-shadow: 0 0 18px rgba(255, 136, 46, .35); white-space: nowrap; animation: pr-wobble .45s ease-out; }
 @keyframes pr-wobble {

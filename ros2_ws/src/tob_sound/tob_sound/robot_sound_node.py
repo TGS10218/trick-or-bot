@@ -114,6 +114,9 @@ DUO_GAME_OVER = (
 #   Lv1은 웹캠을 쓰지 않는다
 CCTV_SOURCES = {2: ['webcam2'], 3: ['webcam1', 'webcam2'], 4: ['webcam1', 'webcam2'], 5: ['webcam1', 'webcam2']}
 CCTV_COOLDOWN_S = 3.0  # 인식이 깜빡이면 들킴·안 들킴을 오가서, 들킴 소리는 3초에 한 번만
+STATE_SOUND_GAP_S = 1.5  # 부우 상태 소리(의심·추적·수색)는 부우가 소리 내는 중이거나 끝난 뒤 1.5초 안이면 내지 않는다
+#   실물에서 인식이 깜빡이면 상태가 짧게 오가서 같은 소리가 계속 반복됐다
+PHEW_COOLDOWN_S = 3.0  # 펌킨 "휴우~"도 깜빡임 때문에 반복되지 않게 3초에 한 번만
 HUH_COOLDOWN_S = 3.0  # 인식이 깜빡이면 순찰·의심을 오가서, 웹과 같이 의심 소리는 3초에 한 번만
 DASH_REASON = '돌진'             # 부우 제어 노드는 돌진할 때 BooState를 수색(SEARCH)으로 두고 reason을 "돌진: ..."으로 보낸다
 TIMEOUT_REASON = '제한시간 초과'  # game_manager가 시간 초과로 끝날 때 보내는 이유 글 (잡혀서 끝나면 '하트 소진')
@@ -214,6 +217,8 @@ class RobotSoundNode(Node):
         self.dashing = False
         self.wall = False
         self.last_huh = 0.0
+        self.last_phew = 0.0
+        self.pumpkin_busy_until = 0.0   # 펌킨 소리가 끝나는 시각 (두근두근은 빼고)
 
         # 두근두근: 두 로봇 위치로 거리를 재고, 가까울수록 빨리 뛴다
         self.boo_xy = None
@@ -233,12 +238,21 @@ class RobotSoundNode(Node):
         self.song_on = False
         self.boo_busy_until = time.monotonic() + length(notes)
 
+    # 부우 상태가 바뀔 때 내는 소리 (의심·추적·수색). 내면 True
+    #   부우 소리가 나는 중이거나 끝난 지 STATE_SOUND_GAP_S 안이면 내지 않는다 (산왕의 궁전 노래는 막지 않는다)
+    def play_boo_state(self, notes):
+        if time.monotonic() < self.boo_busy_until + STATE_SOUND_GAP_S:
+            return False
+        self.play_boo(notes)
+        return True
+
     def play_pumpkin(self, notes):
         self.pumpkin_pub.publish(make_msg(notes))
         # 이 소리가 끝날 때까지 두근두근을 쉰다 (새 소리가 오면 로봇이 앞 소리를 끊어서)
         sound_end = time.monotonic() + length(notes)
         if self.next_beat < sound_end:
             self.next_beat = sound_end
+        self.pumpkin_busy_until = sound_end
 
     def play_duo(self, duo):
         boo_notes, pumpkin_notes = duo
@@ -325,15 +339,19 @@ class RobotSoundNode(Node):
 
         if after == BooState.SUSPECT and before == BooState.PATROL:
             now = time.monotonic()
-            if now - self.last_huh > HUH_COOLDOWN_S:
-                self.play_boo(BOO_HUH)
+            if now - self.last_huh > HUH_COOLDOWN_S and self.play_boo_state(BOO_HUH):
                 self.last_huh = now
         elif after == BooState.CHASE:
-            self.play_boo(BOO_CHASE)
+            self.play_boo_state(BOO_CHASE)
         elif after == BooState.SEARCH:
-            self.play_boo(BOO_HMM)
+            self.play_boo_state(BOO_HMM)
         elif after == BooState.PATROL and before in (BooState.CHASE, BooState.SEARCH):
-            self.play_pumpkin(PUMPKIN_PHEW)
+            # 따돌림 "휴우~": 펌킨 소리가 나는 중이거나 끝난 지 STATE_SOUND_GAP_S 안이면, 또는 3초 안에 이미 냈으면 내지 않는다
+            now = time.monotonic()
+            quiet = now >= self.pumpkin_busy_until + STATE_SOUND_GAP_S
+            if quiet and now - self.last_phew > PHEW_COOLDOWN_S:
+                self.play_pumpkin(PUMPKIN_PHEW)
+                self.last_phew = now
 
     # CCTV(웹캠)에 들킨 순간: 이 레벨에서 쓰는 웹캠 중 하나라도 펌킨을 보기 시작하면 펌킨이 "삑! 킥킥"
     #   투명망토가 웹캠을 막는 동안은 들키지 않는다 (웹 화면의 CCTV 표시와 같은 기준)

@@ -288,6 +288,15 @@ function useGameSounds(s, remaining) {
 
   // 조금 뒤에 낼 소리 예약 (게임이 끝나거나 화면을 나가면 취소)
   const timers = useRef([]);
+  // 부우 상태 소리(의심·추적·수색)와 펌킨 "휴우~"는 3초에 한 번만 (소리 길이 약 1.5초 + 쉬는 시간 1.5초)
+  //   실물에서 인식이 깜빡이면 상태가 짧게 오가서 같은 소리가 계속 반복됐다. 배경음 바꾸기는 막지 않는다
+  const stateSoundAt = useRef(-Infinity);
+  const stateSoundOk = () => {
+    const now = performance.now();
+    if (now - stateSoundAt.current < 3000) return false;
+    stateSoundAt.current = now;
+    return true;
+  };
   const later = (ms, play) => timers.current.push(setTimeout(play, ms));
   const stopAll = () => {
     timers.current.forEach(clearTimeout);
@@ -355,21 +364,27 @@ function useGameSounds(s, remaining) {
     if (game === 'run') {
       // 부우 상태가 바뀔 때
       if (bs !== p.bs) {
-        if (bs === 'suspect' && p.bs === 'patrol') playVoice('boo_huh', 3);  // 인식이 깜빡이면 순찰·의심을 오갈 수 있어 3초 쿨타임
+        if (bs === 'suspect' && p.bs === 'patrol' && stateSoundOk()) playVoice('boo_huh');
         if (bs === 'chase') {
-          playSfx('chase_alert');
-          // 부우 "뿌우우우우"와 "먹지말라고" 중 하나를 무작위로
-          later(300, () => playVoice(Math.random() < 0.5 ? 'boo_angry' : 'boo_chase'));
+          if (stateSoundOk()) {
+            playSfx('chase_alert');
+            // 추적 대사 4가지 중 하나를 무작위로: 0 = "뿌우우우우"(boo_angry), 1~3 = 먹지말라고 · 돌진 녹음 2 · 돌진 녹음 4(boo_chase_1~3)
+            const pick = Math.floor(Math.random() * 4);
+            later(300, () => {
+              if (pick === 0) playVoice('boo_angry');
+              else playVoice('boo_chase', 0, pick);  // pick 번째 파일 (boo_chase_1~3)
+            });
+          }
           playBgm(chaseBgm(lv));  // 의심 게이지가 차서 쫓아오는 동안
         }
-        if (bs === 'search' && !dash) playVoice('boo_hmm');  // 돌진으로 시작한 수색은 아래 돌진 소리만
+        if (bs === 'search' && !dash && stateSoundOk()) playVoice('boo_hmm');  // 돌진으로 시작한 수색은 아래 돌진 소리만
         // 따돌림: 추적·수색이 끝나고 복귀(return)나 순찰로 돌아갈 때
         if ((bs === 'patrol' || bs === 'return') && (p.bs === 'chase' || p.bs === 'search')) {
-          playVoice('pumpkin_phew');
+          if (stateSoundOk()) playVoice('pumpkin_phew');
           playBgm('patrol_sneaky', patrolSpeed(lv));
         }
       }
-      // 돌진이 시작된 순간: "빠라바라바라밤" + 대사 (녹음 5개 중 하나)
+      // 돌진이 시작된 순간: "빠라바라바라밤" + 대사 (녹음 3개 중 하나)
       if (dash && !p.dash) playVoice('boo_dash');
       // 감시 호박등(CCTV)에 들킨 순간 (계속 비추는 동안은 다시 울리지 않음)
       if (cctv && !p.cctv) playSfx('cctv_alert');
@@ -454,7 +469,7 @@ function Keys({ mask, pad }) {
   const key = (bit, label) => <span className={mask & bit ? 'on' : ''}>{label}</span>;
   return (
     <div className="pr-keys" title={pad ? `${pad} 연결됨` : undefined}>
-      {pad ? <b>🎮</b> : <i />}{key(1, 'W')}<i />{key(2, 'A')}{key(4, 'S')}{key(8, 'D')}
+      {pad ? <b>🎮</b> : <i />}{key(1, 'W')}<i />{key(2, 'A')}<i />{key(8, 'D')}  {/* 후진(S)은 안내하지 않는다 */}
     </div>
   );
 }

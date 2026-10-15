@@ -32,7 +32,7 @@ export function ReadyOverlay({ session, total, count, status, onStart }) {
         <p><Candy /><span>달빛 사탕 <b>{total}개</b>{session?.treatZones?.length
           ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고 탈출하세요`
           : '를 모아 탈출하세요'}</span></p>
-        <div><span><kbd>W</kbd>{!session?.mock && <kbd>S</kbd>} {session?.mock ? '전진' : '전진·후진'}</span><span><kbd>A</kbd><kbd>D</kbd> 회전</span><i /><span>부우에게 3번 잡히면 끝</span></div>
+        <div><span><kbd>W</kbd> 전진</span><span><kbd>A</kbd><kbd>D</kbd> 회전</span><i /><span>부우에게 3번 잡히면 끝</span></div>
         <small>게임패드 · 왼쪽 스틱 / 방향키</small>
       </div>
     </div>
