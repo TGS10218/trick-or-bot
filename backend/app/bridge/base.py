@@ -2,9 +2,25 @@
 # mock 과 ROS 구현이 같은 규칙(메서드)을 따른다.
 
 from abc import ABC, abstractmethod
+import math
 from typing import Protocol
 
 from ..protocol import Pose7
+
+
+def pose_age_s(stamp_ns: int, now_ns: int) -> float | None:
+    """위치(TF)의 나이 [초] = 지금 − 위치 시각. 음수는 미래 시각이다. 시각이 0 이하(정적 TF만 있는 사슬 등)면 나이를 알 수 없어 None."""
+    return None if stamp_ns <= 0 else (now_ns - stamp_ns) / 1e9
+
+
+def pose_from_tf(tf, now_ns: int) -> tuple[float, float, float, float] | None:
+    """TF 변환(geometry_msgs/TransformStamped 모양) 하나를 (x, y, yaw, 나이_초)로 바꾼다. 시각을 모르거나 값이 유한하지 않으면 None."""
+    stamp, t, q = tf.header.stamp, tf.transform.translation, tf.transform.rotation
+    age = pose_age_s(stamp.sec * 1_000_000_000 + stamp.nanosec, now_ns)
+    yaw = math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z))  # _latest_pose와 같은 식
+    if age is None or not all(math.isfinite(v) for v in (t.x, t.y, yaw)):
+        return None
+    return t.x, t.y, yaw, age
 
 
 class VideoSink(Protocol):
@@ -88,6 +104,19 @@ class Bridge(ABC):
     def boo_pose(self) -> tuple[float, float, float] | None:
         """map 프레임 부우 위치 (x, y, yaw). 아직 모르면 None."""
         return None
+
+    pose_from_tf = staticmethod(pose_from_tf)  # ros_bridge가 임포트를 바꾸지 않고 Bridge.pose_from_tf로 쓴다 (병합 충돌 방지)
+
+    def pumpkin_pose_checked(self) -> tuple[float, float, float, float] | None:
+        """pumpkin_pose에 위치의 나이를 붙인 (x, y, yaw, age_s). 오래된 위치를 걸러야 하는 쪽(리플레이 기록 등)이 쓴다.
+        기본은 나이 0(항상 최신으로 본다). ROS는 TF 시각으로 계산하고, 시각을 모르면 None."""
+        pose = self.pumpkin_pose()
+        return None if pose is None else (*pose, 0.0)
+
+    def boo_pose_checked(self) -> tuple[float, float, float, float] | None:
+        """boo_pose에 위치의 나이를 붙인 (x, y, yaw, age_s). 기본은 나이 0."""
+        pose = self.boo_pose()
+        return None if pose is None else (*pose, 0.0)
 
     def boo_detection(self) -> list[float] | None:
         """부우 카메라에서 펌킨을 감지한 상자 [cx, cy, w, h] (원본 영상 기준 0~1). 감지 없으면 None."""

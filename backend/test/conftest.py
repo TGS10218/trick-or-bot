@@ -42,3 +42,12 @@ def config_files(tmp_path, monkeypatch):
                                       'origin': [-1.0, -2.0, 0.0]}), encoding='utf-8')
     map_path.with_suffix('.pgm').write_bytes(b'P5\n1 1\n255\n\xff')
     return display_path, common_path, common
+
+
+@pytest.fixture(autouse=True)
+def replay_dir(tmp_path_factory, monkeypatch):
+    """게임 시험이 운영 폴더(backend/data/replays)에 리플레이 파일을 만들지 않게 임시 폴더로 돌린다."""
+    from backend.app import settings
+    folder = tmp_path_factory.mktemp('replays')
+    monkeypatch.setattr(settings, 'REPLAY_DIR', folder)
+    return folder

@@ -17,6 +17,9 @@ from .bridge import create_bridge
 from .game import Game
 from .levels import load_levels, public_session
 from .records import Records
+from .replay_api import router as replay_router
+from .replay_api import with_replay_status
+from .replay_session import ReplayLog
 from .settings import BACKEND_DIR, MOCK, ROBOT, STATIC_DIR
 from .teleop import Teleop
 from .video import VideoHub
@@ -45,6 +48,7 @@ async def lifespan(app: FastAPI):
     admin_task = asyncio.create_task(admin.run())
     game.on_end = lambda: teleop.halt("회차 종료")
     game_task = asyncio.create_task(game.run())
+    app.state.replay_log = ReplayLog.start(game)  # 리플레이 기록: Game을 읽기만 한다. 꺼져 있으면 태스크 없음
     app.state.bridge, app.state.teleop, app.state.video, app.state.game = bridge, teleop, video, game
     app.state.video_boo, app.state.admin = video_boo, admin
     app.state.records = Records()
@@ -52,6 +56,7 @@ async def lifespan(app: FastAPI):
     yield
     app.state.admins.close()
     app.state.records.close()
+    app.state.replay_log.stop()
     game_task.cancel()
     admin.shutdown()
     admin_task.cancel()
@@ -64,6 +69,7 @@ app = FastAPI(title="Trick-or-Bot game server", lifespan=lifespan)
 app.include_router(ws_game_router)
 app.include_router(admin_router)
 app.include_router(video_router)
+app.include_router(replay_router)
 
 
 @app.get("/api/levels")
@@ -123,7 +129,12 @@ def save_record(body: RecordIn):
     nickname = body.nickname.strip()
     if not nickname:
         raise HTTPException(422, "닉네임을 입력하세요")
-    rid = app.state.records.add(clear["lv"], nickname, clear["time"])
+    # 리플레이가 저장된 판이면 기록에 판 번호와 리플레이 정보를 같이 남긴다 (T1). 리더보드가 이 값으로 재생 상태를 판정한다
+    round_id = app.state.game.round_id or None
+    replay = getattr(getattr(app.state, "replay_log", None), "saved", {}).get(round_id)
+    rid = app.state.records.add(clear["lv"], nickname, clear["time"], round_id if replay else None, replay)
+    if rid is None:
+        raise HTTPException(409, "이미 저장한 기록입니다")
     clear["saved"] = True
     return {"id": rid, "lv": clear["lv"], "time": clear["time"]}
 
@@ -151,9 +162,11 @@ async def debug_hud(body: HudPreview):
 
 
 @app.get("/api/leaderboard")
-def leaderboard(lv: int = 1, limit: int = 10):
-    """레벨별 빠른 순 기록 (limit은 1~100)."""
-    return {"lv": lv, "records": app.state.records.top(lv, max(1, min(limit, 100)))}
+def leaderboard(lv: int = 1, limit: int = 10, replay: bool = False):
+    """레벨별 빠른 순 기록 (limit은 1~100). replay=true면 줄마다 리플레이 상태(replay·mock)를 덧붙인다.
+    기본 응답은 예전 모양 그대로다 (rank, id, nickname, time)."""
+    rows = app.state.records.top(lv, max(1, min(limit, 100)))
+    return {"lv": lv, "records": with_replay_status(app, lv, rows) if replay else rows}
 
 
 class WebcamPreview(BaseModel):

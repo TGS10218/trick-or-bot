@@ -514,6 +514,23 @@ class RosBridge(Bridge):
         """부우의 최신 map 위치 (x, y, yaw)."""
         return self._latest_pose(self._boo_tf, self._boo_map, self._boo_base)
 
+    @staticmethod
+    def _checked_pose(buffer: Buffer, node: Node, map_frame: str, base_frame: str):
+        """_latest_pose와 같은 TF 조회에 위치의 나이를 붙인다 (x, y, yaw, age_s). 위치추정 전이거나 시각을 모르면 None."""
+        try:
+            tf = buffer.lookup_transform(map_frame, base_frame, Time())
+        except TransformException:
+            return None
+        return Bridge.pose_from_tf(tf, node.get_clock().now().nanoseconds)
+
+    def pumpkin_pose_checked(self):
+        """펌킨의 최신 map 위치와 나이 (x, y, yaw, age_s)."""
+        return self._checked_pose(self._tf_buffer, self._tf_node, self._map_frame, self._base_frame)
+
+    def boo_pose_checked(self):
+        """부우의 최신 map 위치와 나이 (x, y, yaw, age_s)."""
+        return self._checked_pose(self._boo_tf, self._boo_tf_node, self._boo_map, self._boo_base)
+
     # ---- 영상 ----
     def _update_boo_image_sub(self) -> None:
         """관리자 화면이 열리면 부우 영상을 구독하고, 모두 닫히면 끊는다. executor 스레드에서 1초마다 돈다."""
