@@ -465,6 +465,7 @@ class ReturnHomeNode(Node):
         self._reach_yaw_deg = p('stage_reach_yaw_deg').value
         self._pose_seen = False                       # 위치추정 값을 한 번이라도 받았는가
         self._manual = False                          # 명시적 요청이 들어와 있는가
+        self._quit_return = False                     # 진행·일시정지 중이던 게임이 웹의 '종료'(RESET → READY)로 끝났는가: 참이면 CLEARED·FAILED와 똑같이 자동 복귀한다
         self._latched = False                         # 복귀를 시작했는가: 참이면 RESET(READY)이 와도 끝날 때까지 계속한다
         self._want_since = None                       # 복귀 요청을 처음 본 시각
         self._round_id: Optional[str] = None
@@ -505,7 +506,14 @@ class ReturnHomeNode(Node):
     # ---- 구독·서비스 ----
     def _on_game(self, msg: GameState) -> None:
         """/tob/game/state 콜백: 최근 게임 상태와 받은 시각을 저장한다."""
+        prev = self._game
         self._game, self._game_rx = msg, self.get_clock().now()
+        # 웹의 일시정지 메뉴 '종료'는 RESET이라 phase가 CLEARED·FAILED 없이 READY로 바로 바뀐다. 진행·일시정지 중이던 게임이면 중도 종료로 보고 복귀한다
+        if msg.phase == GameState.READY and prev is not None and prev.phase in (GameState.RUNNING, GameState.PAUSED):
+            self._quit_return = True
+            self.get_logger().info(f'게임이 중도 종료됐다(이전 phase={prev.phase}, round_id={prev.round_id!r} → READY): 도크로 복귀한다')
+        elif msg.phase == GameState.RUNNING:
+            self._quit_return = False
 
     def _on_safety(self, msg: SafetyState) -> None:
         """safety topic 콜백: 최근 안전 상태(이동 허용 여부)와 받은 시각을 저장한다."""
@@ -566,7 +574,8 @@ class ReturnHomeNode(Node):
         if self._latched:
             return True      # 시작한 복귀는 새 게임(RUNNING)이 시작되기 전까지 RESET·라운드 변경과 상관없이 계속한다
         ended = (self._auto and self._game is not None and self._age_s(self._game_rx) <= self._game_timeout
-                 and self._game.phase in (GameState.CLEARED, GameState.FAILED))
+                 and (self._game.phase in (GameState.CLEARED, GameState.FAILED)
+                      or (self._quit_return and self._game.phase == GameState.READY)))
         if ended and self._rearm and self._game.round_id and self._game.round_id == self._returned_round:
             ended = False    # 이 회차는 이미 도크로 돌아왔다. 다음 시작을 위해 다시 언도킹한 뒤 안전 허가가 깜빡여도 또 복귀하지 않는다
         return ended or self._manual
@@ -588,9 +597,9 @@ class ReturnHomeNode(Node):
         self._startup_tick(now)
         self._pair_tick(now)
         round_id = self._game.round_id if self._game is not None else None
-        new_round = self._round_id is not None and round_id is not None and round_id != self._round_id
-        if round_id is not None:
-            self._round_id = round_id
+        new_round = self._round_id is not None and bool(round_id) and round_id != self._round_id
+        if round_id:
+            self._round_id = round_id     # RESET의 빈 값은 저장하지 않는다(복귀 중에도 마지막 회차 id를 유지)
         # RESET은 phase를 READY, round_id를 빈 값으로 바꾼다. 복귀를 시작한 뒤라면 그것만으로 끊지 않는다(새 게임 RUNNING만 끊는다)
         resume = self._latched and not self._game_running()
         if self._game_running() or (new_round and not resume):
@@ -645,6 +654,7 @@ class ReturnHomeNode(Node):
         if self._seq.phase in (DockPhase.DONE, DockPhase.FAILED):
             self._latched = False    # 끝났다: 이제부터는 게임 상태가 다시 종료(또는 새 게임)일 때만 움직인다
             self._exit_phase = ''    # 다음 복귀에서 다시 빠져나오기를 판단한다
+            self._quit_return = False
         self._check_timeouts(now)
         if self._todo == DockAct.NONE and now >= self._not_before:
             self._todo = self._seq.take_action()

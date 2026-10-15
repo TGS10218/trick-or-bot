@@ -79,7 +79,7 @@ def test_load_rule_from_team_level_file():
     here = os.path.dirname(__file__)
     path = os.path.join(here, '..', '..', 'tob_game', 'config', 'levels', 'level1.yaml')
     rule, problem = load_capture_rule(path)
-    assert problem == '' and (rule.distance_m, rule.hold_s, rule.cooldown_s) == (0.70, 2.0, 3.0)
+    assert problem == '' and (rule.distance_m, rule.hold_s, rule.cooldown_s) == (0.80, 2.0, 3.0)
 
 
 def test_load_rule_falls_back_to_default():

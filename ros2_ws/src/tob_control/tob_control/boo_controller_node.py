@@ -436,7 +436,7 @@ class BooControllerNode(Node):
                 self._round_cand, self._round_cand_n = msg.round_id, 1
             if self._round_cand_n < self._round_confirm:
                 self._game, self._game_rx = msg, self.get_clock().now()
-                self._set_hourglass(bool(getattr(msg, 'boo_frozen', False)))
+                self._set_hourglass(self._should_freeze(msg))
                 return
             self._round_cand, self._round_cand_n = None, 0
             self._reset_for_new_round(msg.round_id)
@@ -452,7 +452,7 @@ class BooControllerNode(Node):
         self._game, self._game_rx = msg, self.get_clock().now()
         self._set_cloak(bool(getattr(msg, 'pumpkin_cloaked', False)),
                         bool(getattr(msg, 'cloak_blocks_webcams', False)))
-        self._set_hourglass(bool(getattr(msg, 'boo_frozen', False)))
+        self._set_hourglass(self._should_freeze(msg))
         self._apply_level(int(getattr(msg, 'level', 0) or 0))
 
     def _apply_level(self, level: int) -> None:
@@ -522,6 +522,14 @@ class BooControllerNode(Node):
         return (getattr(self, '_cloak_active', False)
                 and (source == 'boo_camera' or self._cloak_blocks_webcams))
 
+    @staticmethod
+    def _should_freeze(msg: GameState) -> bool:
+        """Boo의 행동을 동결해야 하는가: 모래시계 효과(boo_frozen)이거나, 웹에서 일시정지(PAUSED)한 동안.
+
+        일시정지도 모래시계와 같은 동결로 다룬다. 그래야 재개했을 때 멈춘 시점의 추격·수색 목표, 의심 게이지, 순찰 지점이 그대로 이어진다
+        (PAUSED를 '이동 금지'로 두면 FSM이 IDLE로 돌아가며 의심 게이지·마지막 관측을 지운다. 2026-10-15)."""
+        return bool(getattr(msg, 'boo_frozen', False)) or getattr(msg, 'phase', None) == GameState.PAUSED
+
     def _set_hourglass(self, frozen: bool) -> None:
         """서버 효과의 전환만 적용한다. 취소된 액션의 늦은 성공도 순찰을 진행시키지 않는다."""
         if frozen == self._hourglass_active:
@@ -545,7 +553,7 @@ class BooControllerNode(Node):
         self._look_pending = self._shake_pending = False
         self._last_target = self._last_send = None
         self._hold = None
-        self.get_logger().info('모래시계: Boo 주행·회전 취소, 행동 시간 동결')
+        self.get_logger().info('동결(모래시계 또는 일시정지): Boo 주행·회전 취소, 행동 시간 동결')
 
     def _reset_for_new_round(self, new_round_id: str) -> None:
         """round_id가 바뀌었을 때 이전 라운드의 목표·기억을 모두 지우고 처음부터 시작할 준비를 한다.

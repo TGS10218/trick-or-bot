@@ -31,6 +31,7 @@ setup(
             'pumpkin_controller = tob_control.pumpkin_controller_node:main',
             'return_home_node = tob_control.return_home_node:main',
             'nav2_watchdog = tob_control.nav2_watchdog:main',
+            'peer_obstacle_node = tob_control.peer_obstacle_node:main',
         ],
     },
 )
