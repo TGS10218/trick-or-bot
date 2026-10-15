@@ -318,6 +318,9 @@ class ReturnHomeNode(Node):
             'exit_distance_m': 0.5,          # 빠져나오는 거리 [m]
             'exit_speed_mps': 0.08,          # 직진 속도 [m/s]
             'exit_zone_margin_m': 0.5,       # 탈출존 반경 + 이 값 안에 있을 때만 빠져나온다 [m]
+            'exit_align_enabled': False,     # True이면 빠져나오기 전에 먼저 map의 x = exit_align_x_m 쪽으로 /cmd_vel로 옮겨 좁은 통로의 가운데에 선다
+            'exit_align_x_m': 0.0,           # 먼저 맞출 map x 좌표 [m]
+            'exit_align_max_m': 0.4,         # x 맞추기에서 움직일 최대 거리 [m]. 위치추정이 크게 틀려도 이 이상은 가지 않는다
             'rearm_after_dock': False,       # 도킹이 끝나면 다음 회차 시작 절차(언도킹·위치 검증)를 다시 준비한다. Boo만 켠다(Lv1 종료 → Lv2 시작)
             'peer_dock_status_topic': '',    # 상대 로봇의 dock_status 토픽(예: /robot2/dock_status). 비우면 상대는 확인하지 않는다
             'pair_dock_hold_s': 3.0,         # 두 로봇이 이 시간[s] 계속 도킹 상태여야 다음 시작 절차를 연다
@@ -346,6 +349,12 @@ class ReturnHomeNode(Node):
         self._exit_dist = p('exit_distance_m').value
         self._exit_speed = p('exit_speed_mps').value
         self._exit_margin = p('exit_zone_margin_m').value
+        self._exit_align_on = bool(p('exit_align_enabled').value)
+        self._exit_align_x = p('exit_align_x_m').value
+        self._exit_align_max = p('exit_align_max_m').value
+        self._exit_legs: list = []               # 남은 구간 [(방향[rad], 거리[m]), ...]
+        self._exit_cur_heading = self._exit_heading
+        self._exit_cur_dist = self._exit_dist
         self._ip_wait = p('initial_pose_wait_s').value
         self._ip_retry = p('initial_pose_retry_s').value
         self._ns = self.get_namespace().strip('/')
@@ -417,7 +426,7 @@ class ReturnHomeNode(Node):
             except Exception as exc:
                 self._exit_on = False
                 self.get_logger().warn(f'탈출존을 읽지 못해 빠져나오기를 끈다 ({type(exc).__name__}: {exc})')
-        self._exit_phase = ''                    # '' 대기 / TURN 방향 맞추기 / MOVE 직진 / DONE 끝
+        self._exit_phase = ''                    # '' 대기 / TURN 방향 맞추기 / MOVE 직진(구간마다 반복) / DONE 끝
         self._exit_t0 = None
         self._exit_off = 0.0                     # map 방향 = odom 방향 + 이 값(시작할 때 AMCL과 odom의 차이)
         self._exit_xy0 = None
@@ -849,6 +858,16 @@ class ReturnHomeNode(Node):
             self._exit_phase = 'DONE'
             return
         self._exit_off = wrap_angle(self._pose[2] - self._odom[2])     # map 방향 = odom 방향 + off
+        self._exit_legs = []
+        if self._exit_align_on:
+            dx = self._exit_align_x - self._pose[0]
+            if abs(dx) >= 0.05:      # 5 cm 안이면 이미 가운데다
+                self._exit_legs.append((0.0 if dx > 0 else math.pi, min(abs(dx), self._exit_align_max)))
+                self.get_logger().info(
+                    f'통로 가운데(x={self._exit_align_x:.2f})에 서려고 먼저 현재 x={self._pose[0]:.2f}에서 '
+                    f'{"+x" if dx > 0 else "-x"} 쪽으로 {self._exit_legs[0][1]:.2f} m 옮긴다 (/cmd_vel 직접)')
+        self._exit_legs.append((self._exit_heading, self._exit_dist))
+        self._exit_cur_heading, self._exit_cur_dist = self._exit_legs.pop(0)
         self._exit_phase, self._exit_t0 = 'TURN', now
         cx, cy, _ = self._exit_zone
         self.get_logger().info(
@@ -856,7 +875,7 @@ class ReturnHomeNode(Node):
             f'{self._exit_dist:.2f} m 빠져나온다 (/cmd_vel 직접)')
 
     def _exit_tick(self) -> None:
-        """빠져나오기 동작(10 Hz): TURN(방향 맞추기) → MOVE(직진) → DONE. 허가가 꺼지거나 복귀가 중단되면 멈춘다."""
+        """빠져나오기 동작(10 Hz): [x 맞추기 구간 TURN → MOVE] → 빠져나오기 구간 TURN → MOVE → DONE. 허가가 꺼지거나 복귀가 중단되면 멈춘다."""
         if self._exit_phase not in ('TURN', 'MOVE'):
             return
         now = self.get_clock().now()
@@ -865,7 +884,7 @@ class ReturnHomeNode(Node):
             self._exit_phase = ''
             return
         t = (now - self._exit_t0).nanoseconds / 1e9
-        err = wrap_angle(self._exit_heading - (self._odom[2] + self._exit_off))
+        err = wrap_angle(self._exit_cur_heading - (self._odom[2] + self._exit_off))
         if self._exit_phase == 'TURN':
             if abs(err) < math.radians(8.0):
                 self._exit_phase, self._exit_t0, self._exit_xy0 = 'MOVE', now, (self._odom[0], self._odom[1])
@@ -880,11 +899,17 @@ class ReturnHomeNode(Node):
             self._exit_publish(0.0, ang)
             return
         moved = math.hypot(self._odom[0] - self._exit_xy0[0], self._odom[1] - self._exit_xy0[1])
-        limit = self._exit_dist / max(self._exit_speed, 0.01) * 2.0 + 3.0
-        if moved >= self._exit_dist or t > limit:
+        limit = self._exit_cur_dist / max(self._exit_speed, 0.01) * 2.0 + 3.0
+        if moved >= self._exit_cur_dist or t > limit:
             self._exit_publish(0.0, 0.0)
+            ok = '' if moved >= self._exit_cur_dist else '(시간 초과)'
+            if self._exit_legs:      # 다음 구간(x 맞추기 → +y 빠져나오기)
+                self._exit_cur_heading, self._exit_cur_dist = self._exit_legs.pop(0)
+                self._exit_phase, self._exit_t0 = 'TURN', now
+                self.get_logger().info(f'x 맞추기 끝: {moved:.2f} m 이동{ok}. 이어서 {math.degrees(self._exit_cur_heading):.0f}° 쪽으로 빠져나온다')
+                return
             self._exit_phase = 'DONE'
-            self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동' + ('' if moved >= self._exit_dist else '(시간 초과)'))
+            self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동{ok}')
             return
         self._exit_publish(self._exit_speed, max(-0.3, min(0.3, 0.8 * err)))
 

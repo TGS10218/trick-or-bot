@@ -24,7 +24,7 @@ Nav2가 길찾기와 주행을 하고, 이 패키지는 어디로 갈지 판단�
 
 - `boo_controller_node`는 `<ns>/start_ready`가 `true`이고, 게임이 RUNNING이며, 안전 허가가 있을 때만 움직인다.
 - `return_home_node`는 시작 때 TurtleBot4 표준 순서(도크 확인 → 초기 위치 알림 → 언도킹 → AMCL 위치 검증)를 거쳐 `start_ready`를 `true`로 낸다. 초기 위치(`initialpose`)는 이 노드만 발행한다.
-- 게임이 끝나면(CLEARED·FAILED) 같은 주기에 `start_ready`를 `false`로 내리고, 도크 앞까지 Nav2로 이동해 Dock 액션을 호출한다. Pumpkin이 탈출존 안이면 +y로 0.5 m 먼저 빠져나온다.
+- 게임이 끝나면(CLEARED·FAILED) 같은 주기에 `start_ready`를 `false`로 내리고, 도크 앞까지 Nav2로 이동해 Dock 액션을 호출한다. Pumpkin이 탈출존 안이면 먼저 통로 가운데(map x=-4.6)로 /cmd_vel로 옮긴 뒤(`exit_align_x_m`, 최대 0.4 m) +y로 1.0 m 빠져나온다. 통로는 폭 0.55 m라 벽에 붙은 채 나가면 Nav2가 계획을 못 세운다.
 - 도킹이 끝나면 Boo와 Pumpkin이 모두 도킹 상태로 3초 이어지는지 확인한 뒤에만 언도킹하고, 위치 검증을 통과하면 `start_ready`를 다시 `true`로 낸다. 웹은 두 로봇의 `start_ready`가 모두 `true`일 때만 시작 버튼을 허용한다(`docs/interfaces.md` §9.8).
 - 레벨은 `/tob/game/state`의 `level`로 정해지고, 레벨마다 `control.yaml`의 `levelN` 블록(순찰 지점 `patrol_points_xy`, 도착하면 한 바퀴 도는 지점 `patrol_spin_indices`,
   무작위 순서 `patrol_random`, 의심 게이지 `suspicion_fill_s`, 속도 `max_speed_mps`)을 적용한다. Lv2는 9개 지점, Lv3는 외곽 루프 10개 지점(3곳에서 한 바퀴),
