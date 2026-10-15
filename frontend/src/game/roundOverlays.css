@@ -66,7 +66,7 @@
 .pr-ready-layout[data-layout='rail'] { max-width: calc(2 * var(--pr-ready-card-width) + 24px); grid-template-areas: 'left right'; grid-template-columns: repeat(2, minmax(var(--pr-ready-card-min), 1fr)); }
 .pr-ready-scroll[data-layout='rail'] .pr-ready-content { align-content: start; }
 .pr-ready-layout[data-layout='rail'] .pr-ready-center { position: fixed; right: 14px; top: calc(var(--pr-ready-map-height) + 48px); width: 260px; gap: 20px; }
-.pr-ready-layout[data-layout='rail'] .pr-start { padding-inline: 26px; }
+.pr-ready-layout[data-layout='rail'] .pr-start-art { width: 260px; }
 .pr-ready-layout[data-layout='rail'] .pr-ready-card-copy { align-items: flex-start; }
 .pr-ready-layout[data-layout='column'] { max-width: var(--pr-ready-card-width); grid-template-areas: 'center' 'left' 'right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr); }
 /* Shorter copy panels can require a card wider than a small phone. Keep that
@@ -79,8 +79,17 @@
 .pr-ready-center .pr-round-title span { font-size: .8rem; letter-spacing: .2em; }
 .pr-ready-center .pr-round-title b { font-size: 1.9rem; }
 .pr-ready-center .pr-round-count { position: static; height: auto; }
-.pr-ready-center .pr-start { margin: 0; padding: 16px 40px; font-size: 1.5rem; white-space: nowrap; }
-.pr-ready-center .pr-start:focus-visible { outline: 3px solid #fff0d8; outline-offset: 5px; }
+/* The artwork includes its label and glow. Its transparent canvas can fill
+   the 24px gaps on either side of the desktop center column. */
+.pr-start.pr-start-art { display: grid; place-items: center; width: min(calc(17rem + 48px), calc(100vw - 32px)); aspect-ratio: 3 / 1; margin: 0; padding: 0; border: 0; border-radius: 24px; background: transparent; box-shadow: none; cursor: pointer; transition: filter .16s ease; }
+.pr-start-art img { display: block; width: 100%; height: auto; pointer-events: none; user-select: none; }
+.pr-start.pr-start-art:hover { filter: brightness(1.12); }
+.pr-start.pr-start-art:active { filter: brightness(.9); }
+.pr-start.pr-start-art:focus-visible { outline: 3px solid #fff0d8; outline-offset: 3px; }
+.pr-start.pr-start-art-fallback { aspect-ratio: auto; min-height: 64px; padding: 14px 20px; border: 2px solid #ffc855; background: #3d1164; color: #ffe09a; font: 700 1.2rem/1.4 'TOB Gmarket', sans-serif; }
+@media (prefers-reduced-motion: reduce) {
+  .pr-start.pr-start-art { transition: none; }
+}
 .pr-ready-content .pr-round-guide { position: static; margin: 0 auto; max-width: 100%; }
 .pr-ready-content .pr-round-guide p { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 0 12px; font-size: .9rem; line-height: 1.65; color: #e9d9ec; }
 .pr-ready-content .pr-round-candy { width: 26px; height: 18px; }

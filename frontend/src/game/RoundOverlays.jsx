@@ -16,6 +16,17 @@ function Wordmark({ start = false }) {
   </svg>;
 }
 
+function StartButton({ onStart }) {
+  const [imageFailed, setImageFailed] = useState(false);
+  return <button type="button" className={`pr-start pr-start-art${imageFailed ? ' pr-start-art-fallback' : ''}`}
+    aria-label="게임 시작 (Enter)" aria-keyshortcuts="Enter"
+    onClick={(event) => { event.currentTarget.blur(); onStart(); }}>
+    {imageFailed ? <span>게임 시작 (Enter)</span>
+      : <img src="/assets/ui/game-start-button.png" width="2172" height="724" alt="" draggable="false"
+        onError={() => setImageFailed(true)} />}
+  </button>;
+}
+
 // Fit real DOM copy, including font substitutions and enlarged text, instead
 // of shrinking fonts or clipping a fixed number of lines. Both cards share the
 // largest minimum and the row rearranges when its available space is smaller.
@@ -61,7 +72,7 @@ function PreparationLayout({ session, readySessionKey, title, guide, onStart }) 
       <div ref={layoutRef} className="pr-ready-layout" data-layout={fit.layout} style={{ '--pr-ready-card-min': `${fit.minimum || 304}px` }}>
         <div className="pr-ready-center">
           {title}
-          <div className="pr-round-count"><button type="button" className="pr-button pr-start" onClick={(e) => { e.currentTarget.blur(); onStart(); }}>게임 시작 (Enter)</button></div>
+          <div className="pr-round-count"><StartButton onStart={onStart} /></div>
         </div>
         <ReadyCards key={`${readySessionKey ?? ''}:${session.lv}`} level={session.lv} />
       </div>
@@ -96,7 +107,7 @@ export function ReadyOverlay({ session, total, count, status, onStart, readySess
       {title}
       <div className="pr-round-count" role="status">
         {status ? <p className="pr-round-wait">{status}</p>
-          : onStart ? <button type="button" className="pr-button pr-start" onClick={(e) => { e.currentTarget.blur(); onStart(); }}>게임 시작 (Enter)</button>
+          : onStart ? <StartButton onStart={onStart} />
           : started ? <strong className="pr-round-wordmark start" role="img" aria-label="START!"><Wordmark start /></strong>
             : <strong className="pr-round-number">{count ?? 3}</strong>}
       </div>
