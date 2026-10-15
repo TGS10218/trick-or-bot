@@ -433,4 +433,4 @@ npm run build
 
 ### 새 프레임 교체 후 검증
 
-교체 후 `npm test`의 19개 테스트 파일과 `npm run build`가 통과했습니다. 빌드는 96개 모듈을 처리했으며 기존 500KB 초과 번들 경고가 남아 있습니다. 새 프레임의 브라우저 레이아웃 검증은 진행 중입니다.
+교체 후 `npm test`의 19개 테스트 파일과 `npm run build`가 통과했습니다. 빌드는 96개 모듈을 처리했으며 기존 500KB 초과 번들 경고가 남아 있습니다. 새 프레임은 5개 레벨에서 1920×1080·1366×768·390×844·320×568 및 200% 글자 설정으로 그림 비율, 문구 안전 영역, 스크롤 접근성을 확인했습니다. API·소켓을 대체한 실제 `PlayerPage`에서도 시작 버튼과 HUD를 가리지 않는 것을 확인했습니다. [새 프레임 전체 화면](../artifacts/art-preview/ready-cards/ready-new-frames-desktop.png)과 [노트북 크기에서 문구를 스크롤한 화면](../artifacts/art-preview/ready-cards/ready-new-frames-laptop.png)을 남겼습니다. 큰 윗칸 때문에 낮은 화면에서는 설명 문구를 보려면 세로 스크롤이 필요합니다.
