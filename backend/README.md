@@ -38,6 +38,14 @@ ROS 콜백(별도 스레드): GameState·BooState·TF·start_ready를 받아 값
 → 위치는 화면마다 5 Hz {t:"p"}, 영상은 /ws/video로 최신 1장씩
 ```
 
+**④ 리플레이 기록 → 재생**
+```
+ReplayLog(0.1초): Game 상태·두 로봇 위치(나이 포함)를 읽기만 함 → ReplayRecorder가 길·의심 게이지·사건을 쌓음
+→ clear면 data/replays/{round_id}.json을 원자적으로 확정 / over·리셋이면 버림
+→ GET /api/leaderboard?lv&replay=1 (줄마다 ready·none·missing·legacy, 파일은 열지 않고 존재만 확인) → GET /api/replays/{record_id}
+→ 프론트: 리더보드 "보기" → 재생 화면 (파일 형식은 `replay_recorder.py` 머리 주석, 전체 설명은 [docs/replay/README.md](../docs/replay/README.md))
+```
+
 ## 3. 설계 결정
 
 | 결정 | 이유 |
@@ -56,6 +64,14 @@ ROS 콜백(별도 스레드): GameState·BooState·TF·start_ready를 받아 값
 | 영상은 JPEG 그대로 + 포즈 헤더, 화면마다 최신 1장 | CPU 절약, 지연이 쌓이지 않음, AR이 영상과 맞음 |
 | 부우 영상은 관리자 화면이 열려 있을 때만 구독 | 로봇 Wi-Fi 송신량 절약 |
 | rclpy는 별도 스레드, 게임은 asyncio | ROS 콜백이 게임 루프를 막지 않음 |
+| 리플레이는 `Game`을 읽기만 하는 관찰 태스크가 남김 | `game.py`를 고치지 않고, 기록 오류가 판정·점수 저장을 막지 않음 |
+| 판 하나 = 파일 하나, 한 번 만들면 바꾸지 않음 | 쓰는 도중 죽어도 반쪽 파일이 남지 않고, 기록과 파일을 판 번호 하나로 이음 |
+| 위치는 나이(age)를 붙여 읽고 0.5초 넘으면 "위치 없음" | 끊긴 위치로 사건 위치를 적지 않음 (`game_manager`와 같은 기준) |
+| 리플레이 시계는 진행 시간(일시정지 제외), 리더보드 시간은 카운트다운 시간 | 모래시계로 부우를 얼린 시간이 두 시계에서 다르게 흐름 |
+| 리더보드 기본 응답은 그대로, 재생 상태는 `replay=1`일 때만 | 예전 화면·시험이 보는 응답 모양을 바꾸지 않음 |
+| 리더보드는 파일을 열지 않고 `records`의 연결 열로 판정 | 줄이 많아도 가볍고, 옛 버전 판정은 저장 시점의 값(T1)으로 함 |
+| 길·사건이 상한에 닿으면 그 판의 리플레이는 저장하지 않음 | 점수 기록은 정상 저장, 잘리거나 성긴 반쪽 리플레이를 남기지 않음 |
+| 재생 데이터는 오래 캐시하고 오류 응답은 `no-store` | 파일은 바뀌지 않지만, 분실·옛 버전 오류가 복구된 뒤에도 캐시되면 안 열림 |
 
 ## 4. 단위 테스트
 
@@ -67,6 +83,7 @@ ROS 콜백(별도 스레드): GameState·BooState·TF·start_ready를 받아 값
 | 게임 진행·아이템 | `test_level3_interactions`, `test_level4_effects`, `test_pause`, `test_start_ready` |
 | ROS 연동 | `test_game_manager_levels`, `test_level4_ros_bridge`, `test_launch_config` |
 | mock·도구 | `test_mock_camera`, `test_mock_patrol`, `test_art_preview` |
+| 리플레이 | `test_replay_recorder`, `test_replay_session`, `test_replay_api`, `test_bridge_pose_checked` |
 
 ```bash
 source /opt/ros/jazzy/setup.bash && source ../ros2_ws/install/setup.bash
@@ -100,8 +117,11 @@ backend/
 | `app/protocol.py` | 영상 프레임 형식 (44바이트 헤더 + JPEG) |
 | `app/admin.py` | 관리자 로그인, 회수·비상 정지·도킹 (`/ws/admin`) |
 | `app/accounts.py` | 관리자 계정 (SQLite, PBKDF2) |
-| `app/records.py` | 클리어 기록·리더보드 (SQLite) |
-| `app/bridge/base.py` | Bridge 인터페이스 |
+| `app/records.py` | 클리어 기록·리더보드 (SQLite). 판 번호(`round_id`) 열이 있으면 리플레이와 이음 |
+| `app/replay_session.py` | 리플레이 기록 관찰자: `Game`을 읽기만 하고 클리어한 판을 파일로 남김 (`REPLAY_LOG=0`이면 끔) |
+| `app/replay_recorder.py` | 길·의심 게이지·사건을 모으는 기록기, 파일 형식 설명, 레벨 지문 (게임·ROS와 무관한 순수 로직) |
+| `app/replay_api.py` | `GET /api/replays/{record_id}`, 리더보드의 재생 상태 |
+| `app/bridge/base.py` | Bridge 인터페이스 (위치의 나이를 붙이는 `*_pose_checked` 포함) |
 | `app/bridge/ros_bridge.py` | 실제 ROS 2 연동 (구독·발행·서비스·액션) |
 | `app/bridge/mock_bridge.py` | 가짜 로봇 (이동·영상·부우·도킹) |
 | `config/level*.yaml` | 레벨별 화면 설정 (규칙은 `ros2_ws/src/tob_game/config/levels/`) |
@@ -110,4 +130,17 @@ backend/
 
 ---
 
-**실행:** `MOCK=1 .venv/bin/python -m uvicorn app.main:app --port 8000` (실물은 ROS를 source하고 `MOCK` 없이 실행, Gazebo는 `ROBOT_CONFIG=robot_sim.yaml`)
+**실행:** `MOCK=1 .venv/bin/python -m uvicorn app.main:app --port 8000` (실물은 ROS를 source하고 `MOCK` 없이 실행, Gazebo는 `ROBOT_CONFIG=robot_sim.yaml`, 리플레이 파일 폴더는 `TOB_REPLAY_DIR`, 기록을 끄려면 `REPLAY_LOG=0`)
+
+### 리플레이 연동 (T1이 채워야 하는 `records` 열)
+리더보드의 재생 상태(`replay`·`mock`)는 `records`의 아래 열로만 판정한다. 기록을 저장할 때(T1) 같이 남겨야 하며, 이 저장소의 `Records`는 이 열을 만들지 않는다.
+
+| 열 | 값 | 없으면 |
+|---|---|---|
+| `round_id` | 판 번호(uuid). 리플레이 파일 이름 `{round_id}.json` | 그 줄은 "리플레이 없음"(`none`) |
+| `replay_fmt` | 리플레이 형식 버전 (`replay_recorder.FMT`) | 형식을 비교하지 않음 |
+| `replay_level_fp` | 저장 시점의 레벨 지문 (`replay_recorder.level_fp`, 파일 `meta.level_fp`와 같은 값) | 레벨 변경을 비교하지 않음 |
+| `replay_mock` | 시험(mock) 기록이면 1 | 시험 표시를 못 함(`mock: null`) |
+
+- 형식·지문 값이 있고 현재와 다르면 `legacy`(옛 버전)이고, 파일이 없으면 `missing`이다. 값이 없으면 "있음"으로 보며, 그런 기록은 `GET /api/replays/{id}`가 열 때 파일의 `meta`로 한 번 더 확인해 옛 버전이면 409를 준다.
+
