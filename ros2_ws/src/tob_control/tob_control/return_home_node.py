@@ -64,7 +64,7 @@ RESET(READY, round_id 빈 값)이나 새 round_id만으로는 취소하지 않�
 계속한다(팀 결정 2026-10-12: 종료 직후 운영자가 RESET을 눌러도 복귀를 끝까지 수행). 이동 허용이 꺼졌다 다시 켜져도 이어서 다시 한다.
 비상정지를 임의로 풀지 않는다.
 [실패 처리]
-이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(무한 재시도 없음). Nav2가 nav2_ready_timeout_s 안에 준비되지
+이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(한 번의 복귀 안에서는 무한 재시도 없음). 단 rearm_after_dock일 때는 FAILED 뒤 return_retry_wait_s마다 도크 앞 이동부터 복귀를 return_retry_max번까지 다시 시도해, 한 번 실패로 start_ready가 꺼진 채 멈추지 않게 한다. Nav2가 nav2_ready_timeout_s 안에 준비되지
 않으면 이동 실패로 세어, 준비되지 않은 로봇은 움직이지 않는다.
 복귀용 Nav2(켜 둔 것이든 manage_nav2로 켠 것이든)는 생명주기 관리자가 "모두 활성"이라고 답한 뒤에만 이동 목표를 보낸다(켜진 직후 보내면 거절되고 그 응답마저
 유실돼 노드가 영원히 기다린 적이 있다). 이동 목표의 수락·거절 응답이 goal_accept_timeout_s(10 s) 안에 안 오거나 이동이 nav_timeout_s를
@@ -318,10 +318,16 @@ class ReturnHomeNode(Node):
             'exit_distance_m': 0.5,          # 빠져나오는 거리 [m]
             'exit_speed_mps': 0.08,          # 직진 속도 [m/s]
             'exit_zone_margin_m': 0.5,       # 탈출존 반경 + 이 값 안에 있을 때만 빠져나온다 [m]
+            'exit_align_enabled': False,     # True이면 빠져나오기 전에 먼저 map의 x = exit_align_x_m 쪽으로 /cmd_vel로 옮겨 좁은 통로의 가운데에 선다
+            'exit_align_x_m': 0.0,           # 먼저 맞출 map x 좌표 [m]
+            'exit_align_max_m': 0.4,         # x 맞추기에서 움직일 최대 거리 [m]. 위치추정이 크게 틀려도 이 이상은 가지 않는다
+            'exit_shift_x_m': 0.0,           # 0이 아니면 위치추정 값과 상관없이 현재 자리에서 map +x(음수면 -x)로 이만큼 먼저 옮긴다 [m]. 이 값이 있으면 exit_align_*은 쓰지 않는다
             'rearm_after_dock': False,       # 도킹이 끝나면 다음 회차 시작 절차(언도킹·위치 검증)를 다시 준비한다. Boo만 켠다(Lv1 종료 → Lv2 시작)
             'peer_dock_status_topic': '',    # 상대 로봇의 dock_status 토픽(예: /robot2/dock_status). 비우면 상대는 확인하지 않는다
             'pair_dock_hold_s': 3.0,         # 두 로봇이 이 시간[s] 계속 도킹 상태여야 다음 시작 절차를 연다
             'pair_dock_timeout_s': 90.0,     # 이 시간[s] 안에 두 로봇의 도킹을 확인하지 못하면 다음 시작 절차를 열지 않는다(FAILED)
+            'return_retry_wait_s': 5.0,      # 도킹이 최종 실패하면 이 시간[s] 뒤 도크 앞 이동부터 복귀를 다시 한다(rearm_after_dock일 때)
+            'return_retry_max': 5,           # 복귀 재시도 최대 횟수(0이면 게임이 다시 시작되기 전까지 계속)
             'goal_accept_timeout_s': 10.0,   # 이동 목표를 보낸 뒤 수락·거절 응답이 이 시간[s] 안에 안 오면 목표를 버리고 다시 보낸다(응답 유실 대비)
         }
         for name, value in defaults.items():
@@ -344,6 +350,13 @@ class ReturnHomeNode(Node):
         self._exit_dist = p('exit_distance_m').value
         self._exit_speed = p('exit_speed_mps').value
         self._exit_margin = p('exit_zone_margin_m').value
+        self._exit_align_on = bool(p('exit_align_enabled').value)
+        self._exit_align_x = p('exit_align_x_m').value
+        self._exit_align_max = p('exit_align_max_m').value
+        self._exit_shift_x = p('exit_shift_x_m').value
+        self._exit_legs: list = []               # 남은 구간 [(방향[rad], 거리[m]), ...]
+        self._exit_cur_heading = self._exit_heading
+        self._exit_cur_dist = self._exit_dist
         self._ip_wait = p('initial_pose_wait_s').value
         self._ip_retry = p('initial_pose_retry_s').value
         self._ns = self.get_namespace().strip('/')
@@ -394,6 +407,11 @@ class ReturnHomeNode(Node):
         self._peer_topic = str(p('peer_dock_status_topic').value)
         self._pair_hold = float(p('pair_dock_hold_s').value)
         self._pair_timeout = float(p('pair_dock_timeout_s').value)
+        self._retry_wait_s = float(p('return_retry_wait_s').value)
+        self._retry_max = int(p('return_retry_max').value)
+        self._retry_n = 0                        # 이번 종료에서 복귀를 다시 시도한 횟수
+        self._force_nav = False                  # 재시도 때 도크 앞에 서 있어도 이동 목표를 다시 보낸다
+        self._retry_at = None                    # 다음 복귀 재시도 시각(도킹이 최종 실패했을 때만 정한다)
         self._peer_docked: Optional[bool] = None
         self._peer_rx = None                     # 상대 dock_status를 마지막으로 받은 시각
         self._pair_gate: Optional[DockPairGate] = None
@@ -410,7 +428,7 @@ class ReturnHomeNode(Node):
             except Exception as exc:
                 self._exit_on = False
                 self.get_logger().warn(f'탈출존을 읽지 못해 빠져나오기를 끈다 ({type(exc).__name__}: {exc})')
-        self._exit_phase = ''                    # '' 대기 / TURN 방향 맞추기 / MOVE 직진 / DONE 끝
+        self._exit_phase = ''                    # '' 대기 / TURN 방향 맞추기 / MOVE 직진(구간마다 반복) / DONE 끝
         self._exit_t0 = None
         self._exit_off = 0.0                     # map 방향 = odom 방향 + 이 값(시작할 때 AMCL과 odom의 차이)
         self._exit_xy0 = None
@@ -598,12 +616,13 @@ class ReturnHomeNode(Node):
             elif self._exit_phase == '' and not self._at_stage() and self._exit_needed():
                 self._exit_start(now)         # 좁은 탈출존에서 Nav2 코스트맵에 갇히지 않게 먼저 빠져나온다
                 return
-            elif self._at_stage():
+            elif self._at_stage() and not self._force_nav:
                 self.get_logger().info(
                     f'이미 도크 앞이다(위치추정 ({self._pose[0]:.2f}, {self._pose[1]:.2f}), 방향 {math.degrees(self._pose[2]):.0f}°): '
                     '이동하지 않고 바로 도킹한다')
                 self._seq.start(skip_nav=True)
             else:
+                self._force_nav = False
                 self._nav2_ok, self._active_future = False, None   # 복귀마다 Nav2 활성 여부를 다시 확인한다(켜 둔 Nav2가 중간에 다시 켜졌을 수 있다)
                 self._seq.start()
                 self._start_nav2()
@@ -659,6 +678,7 @@ class ReturnHomeNode(Node):
     def _begin_return_for_next_round(self) -> None:
         """복귀를 시작한다: 이 로봇의 이동 준비 신호를 끄고, 이전 회차의 관문·다시 연 절차를 지운다."""
         self._pair_gate, self._pair_done_for_return, self._rearmed = None, False, False
+        self._retry_n, self._retry_at = 0, None
         self._ready_pub.publish(Bool(data=False))
         self.get_logger().info('복귀를 시작하므로 start_ready를 끈다. 도킹이 끝나면 두 로봇의 도킹을 확인한 뒤 다음 시작 절차를 연다')
 
@@ -670,6 +690,22 @@ class ReturnHomeNode(Node):
             self._pair_done_for_return = True
             self.get_logger().error('도킹에 실패해 다음 레벨 시작 절차를 열지 않는다. 로봇을 확인하고 start_override로 지정할 것')
             self._publish_status('PAIR_DOCK_FAILED: 도킹 실패로 다음 레벨 시작 절차를 열지 않았다')
+            if self._retry_max == 0 or self._retry_n < self._retry_max:
+                self._retry_at = now + Duration(seconds=self._retry_wait_s)
+                self.get_logger().warn(f'{self._retry_wait_s:.0f} s 뒤 도크 앞 이동부터 복귀를 다시 시도한다'
+                                       f'(재시도 {self._retry_n + 1}/{self._retry_max if self._retry_max else "무제한"})')
+            return
+        if self._seq.phase == DockPhase.FAILED and self._retry_at is not None and now >= self._retry_at:
+            # 도킹이 끝내 실패해도 멈춘 채로 두지 않는다: 복귀를 처음(도크 앞 이동)부터 다시 한다. 도크 앞에 서 있어도 이동 목표를 다시 보내
+            # 자세를 맞춘 뒤 도킹한다. 게임이 다시 시작되면 _abort가 이 흐름을 끝낸다
+            self._retry_at = None
+            self._retry_n += 1
+            self._seq.reset()
+            self._pair_done_for_return = False
+            self._todo = DockAct.NONE
+            self._force_nav = True
+            self.get_logger().info(f'복귀 재시도 {self._retry_n}: 도크 앞 이동부터 다시 한다')
+            self._publish_status(f'RETRY: 도킹 실패 뒤 복귀 재시도 {self._retry_n}')
             return
         if (self._seq.phase != DockPhase.DONE and not self._pair_retry) or self._pair_done_for_return:
             return
@@ -824,6 +860,21 @@ class ReturnHomeNode(Node):
             self._exit_phase = 'DONE'
             return
         self._exit_off = wrap_angle(self._pose[2] - self._odom[2])     # map 방향 = odom 방향 + off
+        self._exit_legs = []
+        if abs(self._exit_shift_x) > 0.0:
+            self._exit_legs.append((0.0 if self._exit_shift_x > 0 else math.pi, abs(self._exit_shift_x)))
+            self.get_logger().info(
+                f'벽에서 떨어지려고 먼저 {"+x" if self._exit_shift_x > 0 else "-x"} 쪽으로 {abs(self._exit_shift_x):.2f} m 옮긴다 '
+                f'(현재 x={self._pose[0]:.2f}, /cmd_vel 직접)')
+        elif self._exit_align_on:
+            dx = self._exit_align_x - self._pose[0]
+            if abs(dx) >= 0.05:      # 5 cm 안이면 이미 가운데다
+                self._exit_legs.append((0.0 if dx > 0 else math.pi, min(abs(dx), self._exit_align_max)))
+                self.get_logger().info(
+                    f'통로 가운데(x={self._exit_align_x:.2f})에 서려고 먼저 현재 x={self._pose[0]:.2f}에서 '
+                    f'{"+x" if dx > 0 else "-x"} 쪽으로 {self._exit_legs[0][1]:.2f} m 옮긴다 (/cmd_vel 직접)')
+        self._exit_legs.append((self._exit_heading, self._exit_dist))
+        self._exit_cur_heading, self._exit_cur_dist = self._exit_legs.pop(0)
         self._exit_phase, self._exit_t0 = 'TURN', now
         cx, cy, _ = self._exit_zone
         self.get_logger().info(
@@ -831,7 +882,7 @@ class ReturnHomeNode(Node):
             f'{self._exit_dist:.2f} m 빠져나온다 (/cmd_vel 직접)')
 
     def _exit_tick(self) -> None:
-        """빠져나오기 동작(10 Hz): TURN(방향 맞추기) → MOVE(직진) → DONE. 허가가 꺼지거나 복귀가 중단되면 멈춘다."""
+        """빠져나오기 동작(10 Hz): [x 맞추기 구간 TURN → MOVE] → 빠져나오기 구간 TURN → MOVE → DONE. 허가가 꺼지거나 복귀가 중단되면 멈춘다."""
         if self._exit_phase not in ('TURN', 'MOVE'):
             return
         now = self.get_clock().now()
@@ -840,7 +891,7 @@ class ReturnHomeNode(Node):
             self._exit_phase = ''
             return
         t = (now - self._exit_t0).nanoseconds / 1e9
-        err = wrap_angle(self._exit_heading - (self._odom[2] + self._exit_off))
+        err = wrap_angle(self._exit_cur_heading - (self._odom[2] + self._exit_off))
         if self._exit_phase == 'TURN':
             if abs(err) < math.radians(8.0):
                 self._exit_phase, self._exit_t0, self._exit_xy0 = 'MOVE', now, (self._odom[0], self._odom[1])
@@ -855,11 +906,17 @@ class ReturnHomeNode(Node):
             self._exit_publish(0.0, ang)
             return
         moved = math.hypot(self._odom[0] - self._exit_xy0[0], self._odom[1] - self._exit_xy0[1])
-        limit = self._exit_dist / max(self._exit_speed, 0.01) * 2.0 + 3.0
-        if moved >= self._exit_dist or t > limit:
+        limit = self._exit_cur_dist / max(self._exit_speed, 0.01) * 2.0 + 3.0
+        if moved >= self._exit_cur_dist or t > limit:
             self._exit_publish(0.0, 0.0)
+            ok = '' if moved >= self._exit_cur_dist else '(시간 초과)'
+            if self._exit_legs:      # 다음 구간(x 맞추기 → +y 빠져나오기)
+                self._exit_cur_heading, self._exit_cur_dist = self._exit_legs.pop(0)
+                self._exit_phase, self._exit_t0 = 'TURN', now
+                self.get_logger().info(f'x 맞추기 끝: {moved:.2f} m 이동{ok}. 이어서 {math.degrees(self._exit_cur_heading):.0f}° 쪽으로 빠져나온다')
+                return
             self._exit_phase = 'DONE'
-            self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동' + ('' if moved >= self._exit_dist else '(시간 초과)'))
+            self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동{ok}')
             return
         self._exit_publish(self._exit_speed, max(-0.3, min(0.3, 0.8 * err)))
 
@@ -950,6 +1007,7 @@ class ReturnHomeNode(Node):
     def _finish_dock(self, docked: bool) -> None:
         """도킹 한 번이 끝났을 때 처리한다: 목표 handle을 지우고 DockSequence에 결과를 알리며, 실패면 재시도 대기 시간을 둔다."""
         self._dock_handle = None
+        self._dock_sent = None       # 지우지 않으면 다음 복귀의 DOCK 단계에서 낡은 시각 때문에 "90 s 안에 안 끝남"으로 잘못 실패한다
         self._seq.on_dock_result(docked)
         if not docked:
             self._not_before = self.get_clock().now() + Duration(seconds=self._retry_wait)
@@ -976,6 +1034,7 @@ class ReturnHomeNode(Node):
         self._nav.abandon()
         self._dock_token += 1          # 늦게 오는 도킹 결과를 무시한다
         self._cancel_dock()
+        self._dock_sent = None
         self._seq.reset()
         self._todo = DockAct.NONE
         self._nav_wait_since = None

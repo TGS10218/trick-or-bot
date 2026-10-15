@@ -258,3 +258,20 @@ def test_돌진_타이머는_활성_시간만_세고_30초마다_울린다():
     t.tick(0.2, active=True)
     assert t.due()
     assert not DashTimer(0.0).due()                          # 주기 0이면 돌진 없음
+
+
+def test_의심_추격_중에는_돌진_주기를_세지_않는다():
+    # 2026-10-15 확정: 돌진이 취소된 시점·추격이 끝난 시점부터 30 s를 다시 센다.
+    from types import SimpleNamespace
+    from tob_control.boo_controller_node import BooControllerNode
+    from tob_control.boo_fsm import Behavior, DashTimer
+
+    node = SimpleNamespace(_dash_timer=DashTimer(30.0), _dash_goal=None,
+                           _fsm=SimpleNamespace(behavior=Behavior.CHASE, dash_active=False),
+                           _last_target=None, _try_dash=lambda: (_ for _ in ()).throw(AssertionError('돌진하면 안 된다')))
+    for _ in range(10):
+        BooControllerNode._dash_tick(node, 10.0, True)       # 100 s 동안 추격
+    assert node._dash_timer.elapsed_s == 0.0
+    node._fsm.behavior = Behavior.PATROL
+    BooControllerNode._dash_tick(node, 29.0, True)
+    assert node._dash_timer.elapsed_s == 29.0
