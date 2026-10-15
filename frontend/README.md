@@ -375,3 +375,52 @@ npm run build
 모래시계는 0.30m 이내에서 획득하며 10초 동안 카운트다운과 부우만 멈춥니다. 망토는 0.30m 이내에서 획득해 보관했다가 2 키로 쓰면 5초 동안 펌킨을 원래 불투명도의 35%로 표시하고 부우 직접 감지·잡힘과 고정 웹캠 제보를 차단합니다. 두 효과의 시간은 독립적이며 사용자 PAUSED에서 함께 멈춥니다. 실제 고정 웹캠 인식 연결은 아직 `unlinked`이며, mock 입력과 자동 테스트로 차단 정책을 검증합니다.
 
 `http://127.0.0.1:5173/?artPreview&theme=4`는 외형만 보여줍니다. 효과를 실제로 체험하려면 `MOCK=1` 백엔드와 일반 게임 화면에서 레벨 4를 시작하세요. [구현·상태 전달·검증 기록](../docs/art-reference/LEVEL4-IMPLEMENTATION.txt)에 실행 방법과 실물 재빌드 대상이 있습니다.
+
+## 게임 시작 준비 설명 카드
+
+레벨 선택은 `HomePage`이고, 설명 카드가 나오는 준비 화면은 `PlayerPage`의 `Overlay`가 `ReadyOverlay`에 기존 시작 버튼을 전달하는 단계입니다. `game.s === 'ready'`만으로 구분하지 않습니다. 연결·오류·관전·로봇 준비 상태를 확인하는 기존 `canStart`와 `armed` 분기를 사용하며, 시작 버튼 또는 기존 Enter 처리에서 `armed`가 켜지면 첫 카운트다운 숫자 전에 카드를 제거합니다. 기존 카운트다운과 `engine.sendStart()` 경로를 유지합니다. 시작 거절 후 준비 화면으로 돌아오면 카드 공개도 새로 시작합니다.
+
+| 파일 | 수정·조정 위치 |
+| --- | --- |
+| [`src/game/readyCardData.js`](src/game/readyCardData.js) | 레벨별 제목·본문·안내문·대체 설명·효과 종류, 좌우 프레임·뒷면·일러스트 경로, 프레임별 정규화 안전 영역과 표시 위치 |
+| [`src/game/readyCardReveal.js`](src/game/readyCardReveal.js) | 준비 화면 진입 기준 공개 대기 시간(왼쪽 1초·오른쪽 2초), 회전 시간(0.65초), 타이머 정리 |
+| [`src/game/ReadyCards.jsx`](src/game/ReadyCards.jsx) | 공통 카드 합성, 이미지 실패 처리, 앞뒤 접근성, 움직임 줄이기 설정 |
+| [`src/game/readyCards.css`](src/game/readyCards.css) | 3D 회전·가벼운 장식, 앞뒤 몸체 정렬, 텍스트와 카드의 반응형 배치 |
+| [`src/game/RoundOverlays.jsx`](src/game/RoundOverlays.jsx) | 기존 중앙 레벨명·시작 버튼 양옆에 카드 연결 |
+| [`src/game/roundOverlays.css`](src/game/roundOverlays.css) | 준비 화면의 HUD 안전 공간, 카드·중앙 버튼·하단 안내 배치와 좁은 화면 스크롤 |
+| [`src/pages/PlayerPage.jsx`](src/pages/PlayerPage.jsx) | 실제 준비 화면 표시 조건, 기존 시작·Enter·카운트다운 전환 연결 |
+| [`src/pages/HomePage.jsx`](src/pages/HomePage.jsx) | 선택한 레벨 이미지 사전 로딩. 카드 표시와 공개 타이머는 시작하지 않음 |
+| [`test/ready-cards.test.js`](test/ready-cards.test.js) | 공개 시점·취소·이전 콜백 무효화, 레벨별 실제 PNG 패키징과 안전 영역 검증 |
+
+좌우 공통 연결은 왼쪽 `cardframe1.png` + `left_card_back_common.png`, 오른쪽 `cardframe2.png` + `right_card_back_common.png`입니다. 레벨 N의 윗칸은 각각 `lvN_card1.png`·`lvN_card2.png`를 사용합니다. 프레임 PNG를 바탕으로 유지하고 같은 좌표계 위에 그림과 DOM 텍스트를 올립니다. 일러스트는 `contain`으로 표시하며, 누락·실패 시 다른 레벨 그림으로 대체하지 않습니다. 프레임별 안전 영역과 앞뒤 투명 여백 차이는 데이터의 비율·위치 설정으로 보정합니다.
+
+실제 에셋은 [`public/assets/ui/ready-cards/`](public/assets/ui/ready-cards/)에 원래 파일명 그대로 14개를 연결했으며 누락 파일은 없습니다. 앞면 프레임 2개, 좌우 뒷면 2개, `lv1_card1.png`부터 `lv5_card2.png`까지 레벨별 일러스트 10개입니다. `lv1_card1.png`는 알파 채널이 없는 RGB 불투명 일러스트이고, 나머지 13개는 원래 알파 채널을 유지합니다. 프레임 바깥의 투명도나 내부 보라색 속지를 변경하거나 어두운 픽셀을 제거하지 않았습니다.
+
+앞뒤 PNG의 캔버스는 모두 1086×1448이지만 카드 몸체 비율은 다릅니다. 반투명 가장자리를 제외한 `alpha > 128` 경계 크기는 앞면 왼쪽 980×1310·오른쪽 992×1323, 뒷면 왼쪽 890×1321·오른쪽 896×1311입니다. `readyCardData.js`의 `frontAlignment`·`backAlignment`가 몸체 높이를 원본 좌표 기준 1320px로 비례 정규화하고 중심을 맞춥니다. 이때 뒷면 몸체 폭은 앞면보다 약 9~10% 좁게 남습니다. 원본 비율과 전체 장식을 보존했으며, 높이와 폭을 동시에 정확히 맞추려면 뒷면 원본을 보정한 에셋이 필요합니다.
+
+### 요청 원문과 실제 규칙 대조
+
+사용자가 승인한 두 곳을 수정했습니다. Lv3 왼쪽 본문은 “제한시간도, 부우도 잠깐 쉬어 가!”, Lv5 왼쪽 제목은 “틈틈이, 부우 출동!”, 본문은 “부우가 주기적으로 네 위치를 알고 달려와!”입니다. 그 외 문구는 제공된 초안을 보존하며, 아래의 Lv1 미니맵·아이템 표현과 Lv2·4 탈출 조건 표현은 아직 확인이 필요합니다. 설명에 맞추기 위해 게임 규칙을 바꾸지 않았습니다. 기준 배치는 [`ros2_ws/src/tob_game/config/levels/`](../ros2_ws/src/tob_game/config/levels/)의 공통 YAML이며, 백엔드는 [`backend/app/levels.py`](../backend/app/levels.py)의 `load_level`과 `public_session`을 통해 이를 읽습니다.
+
+| 요청 문구·항목 | 코드에서 확인한 동작과 확인 사항 |
+| --- | --- |
+| Lv1 “사탕과 아이템은 어디 있을까?”, “부우도 가까이 오면 미니맵에 보여!” | `level1.yaml`에는 사탕 3개가 있고 아이템은 없습니다. [`engine.js`](src/game/engine.js)의 `drawMinimap`은 부우를 항상 그린 뒤 펌킨 주변 밖을 `MINI_DIM = 0.65`로 어둡게 덮습니다. 거리 밖에서 부우가 완전히 사라지는 규칙은 아닙니다. |
+| Lv2 “감시존에서 들키면 부우가 네 위치를 알아채!” | 표시용 부채꼴에 진입하기만 하면 제보되는 구조가 아닙니다. [`boo_controller_node.py`](../ros2_ws/src/tob_control/tob_control/boo_controller_node.py)의 `_webcam_point`는 허용 출처의 실제 감지·유효 지도 좌표·신뢰도·프레임·관측 신선도·망토 정책을 검사합니다. 직접 Boo 카메라 관측이 우선입니다. |
+| Lv2 “패드에서 ‘트릭 오어 트릿!’ 세 번!”, “불 3개를 모두 켜야 탈출할 수 있어.” | [`interactions.py`](../ros2_ws/src/tob_game/tob_game/interactions.py)의 `advance`·`treat_stage`가 패드 안 총 4초 체류를 자동 누적해 3단계 램프를 만듭니다. 나갔다 와도 진행을 보존하며 음성 입력은 없습니다. 모든 사탕도 모아야 하므로 램프만으로 문이 열리는 뜻이 되지 않도록 문구 확정이 필요합니다. |
+| Lv3 원문 “시간도, 감시도 잠깐 쉬어 가!” → 승인 후 “제한시간도, 부우도 잠깐 쉬어 가!” | `engine.js`의 `USE_ITEM_KEYS`·`useItem`과 `interactions.py`의 `use_item`에 따라 획득 후 보관했다가 1 키 한 번으로 사용합니다. `level3.yaml` 효과와 [`rules.py`](../ros2_ws/src/tob_game/tob_game/rules.py)의 `evaluate`에 따르면 제한시간과 Boo 행동을 멈추며 펌킨·트릿 진행·일반 판정은 계속됩니다. 고정 웹캠 인식·표시 전체를 멈추는 효과가 아니므로 승인된 문구로 효과 범위를 명확히 했습니다. |
+| Lv3 “부우의 탐색이 더 꼼꼼”, “파수꾼도 하나 더” | [`control.yaml`](../ros2_ws/src/tob_control/config/control.yaml)의 `level3`과 컨트롤러 `_apply_level`에 추가 순찰 회전·속도·의심 충전·웹캠 2개 설정이 있습니다. MOCK의 의심 충전과 순찰은 [`mock_bridge.py`](../backend/app/bridge/mock_bridge.py)의 별도 구현이므로 ROS와 동일하지 않습니다. |
+| Lv4 “투명망토로 모습을 숨겨봐!” | 망토도 획득 후 2 키로 사용합니다. `level4.yaml`의 `blocks_webcams: true`, 컨트롤러 `_set_cloak`·`_cloak_blocks_source`, `rules.py`의 망토 분기에 따라 Boo 직접 감지·피격과 웹캠 제보 입력을 차단합니다. 원시 카메라 인식을 끄는 효과는 아니며, Lv5의 위치 기반 돌진은 망토 중에도 가능합니다. |
+| Lv4 “트릿하우스가 하나 더”, “집집마다 불을 밝히고 탈출하자.” | Lv2·3은 집 1개, Lv4·5는 집 2개이며 각 패드를 독립적으로 완료해야 합니다. [`rules.py`](../ros2_ws/src/tob_game/tob_game/rules.py)의 `exit_enabled`는 모든 사탕과 모든 트릿존을 요구합니다. 성공은 그 뒤 탈출존 안에 있을 때 판정합니다. MOCK도 [`game.py`](../backend/app/game.py)의 `exit_ready`·`_check_gate`에서 같은 조건을 사용합니다. |
+| Lv5 원문 “30초마다 부우가 네 위치를 알고 달려와!” → 승인 후 “부우가 주기적으로 네 위치를 알고 달려와!” | ROS `control.yaml`에는 `dash_interval_s: 30.0`이 있지만, 컨트롤러 `_dash_tick`·`_try_dash`는 의심·추격 중 주기를 초기화하고 돌진 종료 후 다시 세며 오래된 펌킨 위치에서는 재시도합니다. [`boo_fsm.py`](../ros2_ws/src/tob_control/tob_control/boo_fsm.py)의 `DashTimer`는 활성 시간만 누적합니다. 승인된 제목·본문으로 고정 30초마다 발동한다는 표현을 수정했습니다. MOCK에는 이 돌진이 없다는 차이는 남아 있습니다(`game.py`의 `_sync_boo`). |
+
+아이템은 Lv3 모래시계 1개, Lv4·5 모래시계와 망토 각 1개가 정의되어 있고 Lv1·2에는 없습니다. 파수꾼은 Lv2 1개, Lv3~5 2개입니다. MOCK 웹캠은 `game.py`의 `mock_webcam`에 명시적 개발 입력을 넣는 방식이며 부채꼴 겹침을 감지로 추정하지 않습니다. 실제 ROS는 고정 카메라 감지·좌표 변환·Boo 제어 경로를 사용합니다. 코드 대조와 프런트 검증은 실제 로봇에서의 인식·주행·감시 범위를 검증한 결과가 아닙니다.
+
+### 이번 카드 구현 검증 범위
+
+`npm run art:prepare`로 브리지·로봇을 실행하지 않고 오프라인 세션 스냅샷을 재생성한 뒤 `npm test`의 19개 테스트 파일이 모두 통과했습니다. 새 카드 단위 테스트는 공개 순서·재진입·타이머 정리 등을 다루는 5개 하위 테스트를 포함합니다. `npm run build`도 통과했으며 기존 큰 번들 경고는 남아 있습니다.
+
+브라우저에서는 독립 `ReadyOverlay`와 API·소켓을 대체한 실제 `PlayerPage`를 사용해 공개 순서, 재진입, 움직임 줄이기, 시작 불가 상태, 클릭·실제 Enter 입력, 시작 거절 후 카드 복구와 수락된 테스트 상태 입력의 `run` 전환을 확인했습니다. 실제 `PlayerPage` 시작 흐름은 13개 검사를 통과했습니다. 실제 `HomePage`에서도 레벨 1~5 선택 중 카드가 없고 기존 시작 콜백이 한 번 실행되는 7개 검사를 통과했습니다. 이미지 요청을 차단했을 때에도 문구·시작 버튼을 유지하고 깨진 이미지 아이콘은 노출하지 않았습니다.
+
+일반 글자 크기의 30개 조합과 확대 글자의 20개 조합을 확인한 뒤 발견한 레이아웃 문제를 수정하고 대상 화면을 다시 점검했습니다. 최종 1366×768 준비 화면에서 두 카드와 시작 버튼·하단 안내·타이머·미니맵·하트·아이템·키 안내의 겹침이 없습니다. 320×568·390×600·844×390에서는 시작 버튼과 두 카드 문구 전체를 스크롤로 읽을 수 있고, 1920×1080·1366×768의 200% 글자에서도 문구가 안전 영역 안에 들어갑니다. 320px 화면에는 약 1px의 반올림 여유가 남습니다. 움직임 줄이기에서는 두 앞면이 즉시 표시되고 회전·반복 효과의 계산된 애니메이션이 꺼지는 것까지 확인했습니다.
+
+실제 백엔드·게임 소켓·로봇은 사용하지 않았고, 시각 점검의 GLTF 모델은 기존 대체 모델을 사용했습니다. 실제 로봇의 게임 시작·인식·주행과 모든 화면 크기를 검증한 결과는 아닙니다. 로컬 점검 화면과 JSON 기록은 git 제외 경로인 [`artifacts/art-preview/ready-cards/`](../artifacts/art-preview/ready-cards/)에 보관했습니다. [`ready-desktop.png`](../artifacts/art-preview/ready-cards/ready-desktop.png)는 실제 `PlayerPage`에 테스트 세션을 넣은 화면입니다.
