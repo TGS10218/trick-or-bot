@@ -20,9 +20,9 @@
 .pr-ready-card-sparkles i { position: absolute; right: 0; bottom: 0; font-style: normal; }
 .pr-ready-card-copy { position: absolute; display: flex; align-items: center; justify-content: center; }
 .pr-ready-card-copy > div { width: 100%; }
-.pr-ready-card-copy h2 { margin: 0 0 8px; color: #ffe2a0; font: 700 clamp(1.125rem, 4.5cqw, 1.5rem)/1.4 'TOB Maple', sans-serif; word-break: keep-all; overflow-wrap: anywhere; text-shadow: 0 2px 3px #210331; }
-.pr-ready-card .pr-ready-card-copy p { margin: 0; color: #fff1f5; font-size: clamp(.9375rem, 3.5cqw, 1.125rem); line-height: 1.55; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
-.pr-ready-card-copy small { display: block; margin-top: 8px; color: #e5cdeb; font-size: .8125rem; line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.pr-ready-card-copy h2 { margin: 0 0 6px; color: #ffe2a0; font: 700 clamp(1.125rem, 4.2cqw, 1.375rem)/1.4 'TOB Maple', sans-serif; word-break: keep-all; overflow-wrap: anywhere; text-shadow: 0 2px 3px #210331; }
+.pr-ready-card .pr-ready-card-copy p { margin: 0; color: #fff1f5; font-size: clamp(.9375rem, 3.2cqw, 1.0625rem); line-height: 1.5; white-space: pre-line; word-break: keep-all; overflow-wrap: anywhere; }
+.pr-ready-card-copy small { display: block; margin-top: 6px; color: #e5cdeb; font-size: .8125rem; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
 .pr-ready-card-copy kbd { display: inline-block; min-width: 1.3em; padding: 0 .2em; border: 1px solid #e5c98f; border-radius: 4px; color: #fff0bf; background: #29123d; font: inherit; line-height: 1.25; vertical-align: baseline; }
 .pr-ready-card-copy .pr-ready-card-missing { color: #ffe2a0; }
 .pr-ready-card[data-phase='front'] .pr-ready-card-effect--float > img { animation: pr-ready-illustration-float 4s ease-in-out infinite; }
