@@ -1,8 +1,8 @@
-// 최상위 화면 전환(인트로 → 등급 안내 → 타이틀 → 레벨 선택 → 플레이 → 순위, 관리자)과
+// 최상위 화면 전환(인트로 → 인트로 영상 → 타이틀 → 레벨 선택 → 플레이 → 순위, 관리자)과
 // 관리자 로그인 상태·상단바·로비 배경음을 관리한다.
 
 import "./title.css";
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { useState } from 'react';
 import HomePage from './pages/HomePage.jsx';
 import GameMenus from './components/GameMenus.jsx';
@@ -10,6 +10,7 @@ import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
 import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
+import introVideo from '../assets/source/intro.mp4';
 
 // 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
 const ADMIN_MENU = [
@@ -30,20 +31,32 @@ export default function App() {
     if (page !== 'intro') return;
 
     const timer = setTimeout(() => {
-      setPage('warning');
+      setPage('video');
     }, 3500);
 
     return () => clearTimeout(timer);
   }, [page]);
 
+  // 인트로 영상: 끝나거나 Enter·ESC를 누르면 바로 타이틀로 넘어간다
+  const introVideoRef = useRef(null);
   useEffect(() => {
-    if (page !== 'warning') return;
+    if (page !== 'video') return;
 
-    const timer = setTimeout(() => {
-      setPage('title');
-    }, 5000);
+    const video = introVideoRef.current;
+    // 소리 있는 자동재생이 막히면(사용자 입력 전) 음소거로라도 재생한다
+    video?.play().catch(() => {
+      video.muted = true;
+      video.play().catch(() => setPage('title'));
+    });
 
-    return () => clearTimeout(timer);
+    const onKey = (e) => {
+      if (e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        setPage('title');
+      }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
   }, [page]);
 
   // 배경음: 타이틀·레벨 선택은 로비 곡, 관리자 화면은 끈다 (게임 화면 곡은 PlayerPage가 정한다)
@@ -111,17 +124,16 @@ export default function App() {
         </div>
       )}
 
-      {page === 'warning' && (
-        <div className="warning-screen">
-          <div className="warning-ratings">
-            <img src="/assets/rating/all.png" alt="전체이용가" />
-            <img src="/assets/rating/horror.png" alt="공포" />
-            <img src="/assets/rating/test-rating.png" alt="시험용" />
-          </div>
-
-          <p className="warning-message">
-            본 게임은 전체 이용가입니다.
-          </p>
+      {page === 'video' && (
+        <div className="intro-video-screen">
+          <video
+            ref={introVideoRef}
+            src={introVideo}
+            playsInline
+            onEnded={() => setPage('title')}
+            onError={() => setPage('title')}
+          />
+          <p className="intro-video-skip">Enter / ESC 건너뛰기</p>
         </div>
       )}
 
