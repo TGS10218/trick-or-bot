@@ -9,6 +9,8 @@ import GameMenus from './components/GameMenus.jsx';
 import PlayerPage from './pages/PlayerPage.jsx';
 import AdminPage from './pages/AdminPage.jsx';
 import LeaderboardPage from './pages/LeaderboardPage.jsx';
+import ComparePage from './pages/ComparePage.jsx';
+import ReplayPage from './pages/ReplayPage.jsx';
 import { playBgm, playClick, stopBgm, unlockAudio } from './game/audio.js';
 
 // 관리자 상단바 메뉴 (로그인한 동안 게임 화면 위에 고정)
@@ -17,7 +19,7 @@ const ADMIN_MENU = [
   { id: 'player', label: '플레이어 화면' },
   { id: 'admin', label: '로봇 제어' },
 ];
-const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'leaderboard']);
+const ADMIN_PAGES = new Set(['home', 'player', 'admin', 'leaderboard', 'replay', 'compare']);
 
 export default function App() {
   const [page, setPage] = useState('intro');
@@ -25,6 +27,8 @@ export default function App() {
   const [adminToken, setAdminToken] = useState(null);  // 게임 서버가 준 관리자 토큰 (새로고침하면 다시 로그인)
   const [adminConn, setAdminConn] = useState(null);    // 로봇 제어 화면의 /ws/admin 연결 상태 (상단바 표시)
   const [lastRecord, setLastRecord] = useState(null);  // 클리어 후 저장한 기록 {lv, id}
+  const [replayTarget, setReplayTarget] = useState(null);  // 리더보드에서 고른 리플레이 {id, lv, nickname, time}
+  const [compareTarget, setCompareTarget] = useState(null);  // 리더보드에서 고른 비교 대상 {a, b} (각각 위와 같은 모양)
 
   useEffect(() => {
     if (page !== 'intro') return;
@@ -152,7 +156,15 @@ export default function App() {
         />
       )}
       {page === 'leaderboard' && (
-        <LeaderboardPage lv={lastRecord?.lv ?? selectedLevel} highlightId={lastRecord?.id} onHome={() => setPage('home')} />
+        <LeaderboardPage lv={lastRecord?.lv ?? selectedLevel} highlightId={lastRecord?.id} onHome={() => setPage('home')}
+          onReplay={(target) => { setReplayTarget(target); setPage('replay'); }}
+          onCompare={(a, b) => { setCompareTarget({ a, b }); setPage('compare'); }} />
+      )}
+      {page === 'replay' && replayTarget && (
+        <ReplayPage target={replayTarget} onBack={() => setPage('leaderboard')} />
+      )}
+      {page === 'compare' && compareTarget && (
+        <ComparePage a={compareTarget.a} b={compareTarget.b} onBack={() => setPage('leaderboard')} />
       )}
       {page === 'admin' && (adminToken
         ? <AdminPage token={adminToken} onRelogin={logout} onConnChange={setAdminConn} />
