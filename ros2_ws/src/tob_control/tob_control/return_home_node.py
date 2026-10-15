@@ -321,6 +321,7 @@ class ReturnHomeNode(Node):
             'exit_align_enabled': False,     # True이면 빠져나오기 전에 먼저 map의 x = exit_align_x_m 쪽으로 /cmd_vel로 옮겨 좁은 통로의 가운데에 선다
             'exit_align_x_m': 0.0,           # 먼저 맞출 map x 좌표 [m]
             'exit_align_max_m': 0.4,         # x 맞추기에서 움직일 최대 거리 [m]. 위치추정이 크게 틀려도 이 이상은 가지 않는다
+            'exit_shift_x_m': 0.0,           # 0이 아니면 위치추정 값과 상관없이 현재 자리에서 map +x(음수면 -x)로 이만큼 먼저 옮긴다 [m]. 이 값이 있으면 exit_align_*은 쓰지 않는다
             'rearm_after_dock': False,       # 도킹이 끝나면 다음 회차 시작 절차(언도킹·위치 검증)를 다시 준비한다. Boo만 켠다(Lv1 종료 → Lv2 시작)
             'peer_dock_status_topic': '',    # 상대 로봇의 dock_status 토픽(예: /robot2/dock_status). 비우면 상대는 확인하지 않는다
             'pair_dock_hold_s': 3.0,         # 두 로봇이 이 시간[s] 계속 도킹 상태여야 다음 시작 절차를 연다
@@ -352,6 +353,7 @@ class ReturnHomeNode(Node):
         self._exit_align_on = bool(p('exit_align_enabled').value)
         self._exit_align_x = p('exit_align_x_m').value
         self._exit_align_max = p('exit_align_max_m').value
+        self._exit_shift_x = p('exit_shift_x_m').value
         self._exit_legs: list = []               # 남은 구간 [(방향[rad], 거리[m]), ...]
         self._exit_cur_heading = self._exit_heading
         self._exit_cur_dist = self._exit_dist
@@ -859,7 +861,12 @@ class ReturnHomeNode(Node):
             return
         self._exit_off = wrap_angle(self._pose[2] - self._odom[2])     # map 방향 = odom 방향 + off
         self._exit_legs = []
-        if self._exit_align_on:
+        if abs(self._exit_shift_x) > 0.0:
+            self._exit_legs.append((0.0 if self._exit_shift_x > 0 else math.pi, abs(self._exit_shift_x)))
+            self.get_logger().info(
+                f'벽에서 떨어지려고 먼저 {"+x" if self._exit_shift_x > 0 else "-x"} 쪽으로 {abs(self._exit_shift_x):.2f} m 옮긴다 '
+                f'(현재 x={self._pose[0]:.2f}, /cmd_vel 직접)')
+        elif self._exit_align_on:
             dx = self._exit_align_x - self._pose[0]
             if abs(dx) >= 0.05:      # 5 cm 안이면 이미 가운데다
                 self._exit_legs.append((0.0 if dx > 0 else math.pi, min(abs(dx), self._exit_align_max)))
