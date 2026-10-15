@@ -97,7 +97,7 @@ def _가짜_복귀_노드(pose_x, align=True):
 
     n = SimpleNamespace(
         _odom=(0.0, 0.0, 0.0), _pose=(pose_x, -1.6, 0.0), _exit_off=0.0, _exit_phase='', _exit_legs=[],
-        _exit_align_on=align, _exit_align_x=-4.6, _exit_align_max=0.4, _exit_heading=math.pi / 2, _exit_dist=1.0,
+        _exit_align_on=align, _exit_align_x=-4.6, _exit_align_max=0.4, _exit_shift_x=0.0, _exit_heading=math.pi / 2, _exit_dist=1.0,
         _exit_cur_heading=math.pi / 2, _exit_cur_dist=1.0, _exit_speed=0.08, _exit_zone=(-4.6, -1.8, 0.25),
         _latched=True, _t=0, cmd=(0.0, 0.0), log=[])
     n._motion_allowed = lambda: True
@@ -155,3 +155,18 @@ def test_x_맞추기를_끄면_예전처럼_바로_빠져나옴():
     n = _가짜_복귀_노드(-4.45, align=False)
     n._exit_start_fn()
     assert n._exit_legs == [] and n._exit_cur_heading == math.pi / 2
+
+
+def test_exit_shift_x가_있으면_위치추정과_상관없이_먼저_그만큼_옮김():
+    n = _가짜_복귀_노드(-4.6)
+    n._exit_shift_x = 0.5
+    n._exit_start_fn()
+    assert abs(n._exit_cur_dist - 0.5) < 1e-9 and n._exit_cur_heading == 0.0
+    assert n._exit_legs == [(math.pi / 2, 1.0)]
+
+
+def test_exit_shift_x가_음수면_x_음의_방향():
+    n = _가짜_복귀_노드(-4.6)
+    n._exit_shift_x = -0.3
+    n._exit_start_fn()
+    assert abs(n._exit_cur_dist - 0.3) < 1e-9 and abs(n._exit_cur_heading - math.pi) < 1e-9

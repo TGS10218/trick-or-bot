@@ -265,7 +265,8 @@ collision_monitor:
     cmd_vel_in_topic: "cmd_vel_smoothed"
     cmd_vel_out_topic: "cmd_vel"
     state_topic: "collision_monitor_state"
-    transform_tolerance: 0.2
+    # 0.2 → 0.5 (2026-10-15 통합 시험 2차): 로봇↔PC 사이 odom TF가 0.2~0.6 s 늦게 오는 순간마다 "Robot to stop due to invalid source"로 111번(합계 30 s) 멈췄다
+    transform_tolerance: 0.5
     source_timeout: 1.0
     base_shift_correction: True
     stop_pub_timeout: 2.0

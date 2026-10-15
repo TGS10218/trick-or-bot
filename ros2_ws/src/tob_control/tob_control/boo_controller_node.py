@@ -272,6 +272,11 @@ class BooControllerNode(Node):
         self._obs_stat = {'n': 0, 'det': 0, 'ok': 0, 'why': {}}   # 최근 5초 관측 통계(감지·무시 이유)
         self._obs_report_at = None
         self._state_pub = self.create_publisher(BooState, '/tob/boo/state', STATE_QOS)
+        # 다른 PC나 이전에 켠 터미널에서 boo_controller가 하나 더 돌면 BooState가 두 배로 오고 두 노드가 Nav2 목표를 서로 덮어쓴다
+        # (2026-10-15 통합 시험: 10 Hz여야 할 /tob/boo/state가 20 Hz였다). 내가 낸 개수와 받은 개수를 비교해 알려 준다.
+        self._state_tx = self._state_rx = 0
+        self.create_subscription(BooState, '/tob/boo/state', self._on_state_echo, STATE_QOS)
+        self.create_timer(5.0, self._check_duplicate)
         self.create_timer(self._period, self._tick)
         self.get_logger().info(
             f'boo_controller 시작: 순찰 지점 {len(points)}개, 게임 상태 필요={self._need_game}, '
@@ -1142,6 +1147,20 @@ class BooControllerNode(Node):
             self._fsm.on_nav_result(success=False)
 
     # ---- 발행 ----
+    def _on_state_echo(self, _msg: BooState) -> None:
+        """/tob/boo/state를 받을 때마다 센다(내가 낸 것 포함). _check_duplicate가 내가 낸 개수와 비교한다."""
+        self._state_rx += 1
+
+    def _check_duplicate(self) -> None:
+        """5초마다: 받은 BooState가 내가 낸 것보다 눈에 띄게 많으면 boo_controller가 둘 이상 켜진 것이다. 크게 경고한다."""
+        tx, rx = self._state_tx, self._state_rx
+        self._state_tx = self._state_rx = 0
+        if tx >= 10 and rx > tx * 1.5:
+            self.get_logger().error(
+                f'🔴 boo_controller가 둘 이상 켜져 있다: 5초 동안 내가 낸 BooState {tx}개, 받은 BooState {rx}개. '
+                '두 노드가 Nav2 목표를 서로 덮어써서 Boo가 끊기고 소리가 반복된다. '
+                'ROS_SUPER_CLIENT=True 터미널에서 ros2 node list | grep boo_controller 로 찾아 한쪽(다른 PC나 이전 터미널)을 끌 것')
+
     def _publish_state(self, visible: bool) -> None:
         """현재 행동·의심 게이지·마지막으로 본 위치·사유를 /tob/boo/state로 발행한다. visible은 이번 주기에 보였는지."""
         msg = BooState()
@@ -1163,6 +1182,7 @@ class BooControllerNode(Node):
             point.point.x, point.point.y = seen
             msg.last_seen_target = point
         msg.reason = '모래시계 효과로 정지' if self._hourglass_active else self._fsm.reason
+        self._state_tx = getattr(self, '_state_tx', 0) + 1
         self._state_pub.publish(msg)
 
 
