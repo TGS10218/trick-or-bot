@@ -7,7 +7,6 @@
 ![YOLOv8n](https://img.shields.io/badge/YOLOv8n-Ultralytics-111F68)
 ![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
 ![React](https://img.shields.io/badge/React-Three.js-61DAFB?logo=react&logoColor=black)
-![License](https://img.shields.io/github/license/shbong06-sketch/Trick_or_Bot)
 
 ## 개요
 
