@@ -36,7 +36,7 @@
 | 단계 | 설계서의 내용 | 현재 상태 | 위치 |
 |---|---|---|---|
 | T0 | 착수 전 읽기 전용 확인, 정지 중 위치 공백·지도 정렬 실물 확인 | 기록 폴더는 `.gitignore`의 `backend/data/`에 포함. **실물 실측(ros2 bag, 지도 정렬)은 아직 안 함** | — |
-| T1 | 판 번호·판 길이를 `last_clear`와 `records`에 저장 | **이 브랜치에 없음.** 다른 작업(`records.round_id`)과 겹쳐서 만들지 않았고, 리더보드는 T1이 채울 열을 읽도록 연결만 해 둠 (6장) | `backend/app/records.py` |
+| T1 | 판 번호·판 길이를 `last_clear`와 `records`에 저장 | **최소 구현.** `records`에 연결 열 4개를 덧붙이고, 리플레이가 저장된 판의 기록에 판 번호·형식 버전·레벨 지문·시험 여부를 남김 (6장). 판 길이 저장은 기록 일치 확인(API 6)을 안 만들어서 생략 | `records.py`, `replay_session.py`, `main.py` |
 | T2 | 파일 내용 구성(필드와 형식) | 구현 (3장) | `replay_recorder.py` 머리 주석, `replay_session.save` |
 | T3 | 기록기 | 구현. 순수 로직이라 게임·ROS 없이 시험 | `backend/app/replay_recorder.py` |
 | T4 | mock 연결, ROS 없이 끝까지 검증 | 구현. `Game`을 읽기만 하는 관찰 태스크 | `backend/app/replay_session.py`, `main.py` |
@@ -129,9 +129,10 @@
 
 ---
 
-## 6. T1 의존: `records`에 남겨야 하는 열
+## 6. T1: 기록과 리플레이 파일을 잇는 `records` 열
 
-리더보드의 재생 상태는 `records`의 아래 열로만 판정한다. **기록을 저장할 때(T1) 같이 남겨야 하며, 이 브랜치의 `Records`는 이 열을 만들지 않는다.**
+리더보드의 재생 상태는 `records`의 아래 열로만 판정한다(파일은 열지 않는다). `Records`가 서버를 시작할 때 옛 DB에 이 열을 덧붙이고(기존 열·기록은 그대로, 이미 있으면 건드리지 않음),
+`round_id`에는 같은 판을 한 번만 저장하는 유일 인덱스(`records_round`)를 둔다.
 
 | 열 | 값 | 없으면 |
 |---|---|---|
@@ -140,9 +141,13 @@
 | `replay_level_fp` | 저장 시점의 레벨 지문(`replay_recorder.level_fp`, 파일의 `meta.level_fp`와 같은 값) | 레벨 변경을 비교하지 않음 |
 | `replay_mock` | 시험(mock) 기록이면 1 | 시험 표시를 못 함(`mock: null`) |
 
-- 열이 없는 DB에서도 동작한다. 모든 줄이 `none`이거나(`round_id` 없음), 값이 비어 있으면 "있음"으로 본다.
-- 값이 비어 있던 기록은 `GET /api/replays/{id}`가 파일을 열 때 `meta`로 한 번 더 확인해 옛 버전이면 409를 준다.
-- `Records.get`, `Records.replay_infos`가 이 열을 읽는다(열이 없으면 `None`).
+**언제 남기나**: 닉네임을 저장할 때(`POST /api/records`). 리플레이를 저장한 `ReplayLog`가 판 번호별로 `{fmt, level_fp, mock}`를 기억해 두었다가(최근 64개),
+그 판의 기록을 저장할 때 `Records.add(..., round_id, replay)`로 같이 남긴다.
+
+- **리플레이가 저장된 판의 기록에만** 남긴다. 리플레이가 없는 판(`REPLAY_LOG=0`, 상한 초과, 저장 실패)의 기록은 연결이 비어 "리플레이 없음"이 된다.
+- 같은 판 번호가 이미 저장돼 있으면 아무것도 쓰지 않고 `POST /api/records`가 409를 준다.
+- 값이 비어 있는 기록(옛 기록)은 리더보드에서 "있음/없음"만 판단하고, `GET /api/replays/{id}`가 파일을 열 때 `meta`로 한 번 더 확인해 옛 버전이면 409를 준다.
+- `Records.get`, `Records.replay_infos`가 이 열을 읽는다. 연결 열이 없는 표(다른 쪽이 만든 DB)여도 없는 열은 `None`으로 읽는다.
 
 ---
 
@@ -189,8 +194,9 @@ cd frontend && node --test test/*.test.js                                       
 | 시험 파일 | 개수 | 확인하는 것 |
 |---|---|---|
 | `backend/test/test_replay_recorder.py` | 24 | 시계, 길 압축, 위치 없음 구간, 사건, 게이지, 상한, 레벨 지문, 프런트 샘플 모양 |
-| `backend/test/test_replay_session.py` | 15 | `Game` 연동(클리어 저장, 실패·리셋 미저장, 오류 격리, 상한 초과), 파일 쓰기 |
-| `backend/test/test_replay_api.py` | 17 | 리더보드 상태, 404/409/410, 캐시, 기록 조회 |
+| `backend/test/test_replay_session.py` | 16 | `Game` 연동(클리어 저장, 실패·리셋 미저장, 오류 격리, 상한 초과), 파일 쓰기 |
+| `backend/test/test_records_replay_link.py` | 7 | 옛 DB 올리기, 저장할 때 연결 값 남기기, 같은 판 한 번만, `POST /api/records` 연동 |
+| `backend/test/test_replay_api.py` | 18 | 리더보드 상태, 404/409/410, 캐시, 기록 조회 |
 | `backend/test/test_bridge_pose_checked.py` | 7 | 위치 나이 계산 |
 | `frontend/test/replay-engine.test.js` | 24 | 보간, 배속, 건너뛰기, 사건 발사, 실제 샘플 재생 |
 | `frontend/test/replay-view.test.js` | 8 | 버튼 상태, 사건 라벨·효과음 매핑, 시간 표시, 비교표 계산 |
@@ -220,7 +226,7 @@ cd frontend && node --test test/*.test.js                                       
 
 ## 10. 알려진 한계와 남은 확인
 
-- **T1**: `records`에 6장의 열을 저장하는 일은 기록을 저장하는 쪽의 작업이다. 없으면 리더보드가 모든 줄을 `none`(열이 없을 때)으로 보여 주거나 시험 배지를 못 붙인다.
+- **T1 병합 주의**: 다른 작업(`feature/session-stats`의 회차 통계, 미커밋)도 `records.round_id`와 같은 판 한 번만 저장하는 규칙을 가지고 있다. 열 이름을 `round_id`로 맞췄지만, 그쪽은 판 번호를 항상 저장하고 이쪽은 **리플레이가 저장된 판에만** 저장한다. 병합할 때는 한쪽의 표 정의(DDL)로 합치고 `replay_fmt`·`replay_level_fp`·`replay_mock` 세 열과 `main.py`의 저장 부분(`save_record`)을 같이 옮겨야 한다. 판 번호를 항상 저장하게 되면 리플레이가 없는 기록이 "파일 분실"로 보이므로, 그때는 파일 존재 확인으로 `none`/`missing`을 가르는 규칙을 다시 정해야 한다.
 - **실물 확인이 한 번도 없다.** 모든 확인은 mock 판이다. 정지 중 위치 발행 공백, 실제 TF의 위치 나이, 두 로봇의 지도 정렬, 가정값(위 4장) 조정이 남아 있다.
 - **부우 길은 정렬 확인 전**이라 어긋나 보일 수 있다. mock 부우는 순찰 지점 사이를 직선으로 가서 벽을 통과하는 것도 mock의 특성이다.
 - 판 도중 서버가 재시작되면 그 판의 리플레이는 사라진다(메모리에만 있음).
@@ -235,11 +241,11 @@ cd frontend && node --test test/*.test.js                                       
 | 파일 | 역할 |
 |---|---|
 | `backend/app/replay_recorder.py` | 기록기와 파일 형식 설명, 레벨 지문 (게임·ROS와 무관한 순수 로직) |
-| `backend/app/replay_session.py` | 관찰 태스크 `ReplayLog`, 파일 저장 `save` |
+| `backend/app/replay_session.py` | 관찰 태스크 `ReplayLog`(저장한 판의 연결 정보 `saved` 포함), 파일 저장 `save` |
 | `backend/app/replay_api.py` | 재생 데이터 조회, 리더보드 재생 상태 |
-| `backend/app/records.py` | `Records.get`, `Records.replay_infos` (연결 열 읽기) |
+| `backend/app/records.py` | 연결 열 덧붙이기(T1), `Records.add`(판 번호·리플레이 정보 저장), `Records.get`, `Records.replay_infos` |
 | `backend/app/bridge/base.py`, `ros_bridge.py` | 위치에 나이를 붙이는 `*_pose_checked` 추가 |
-| `backend/app/main.py`, `settings.py` | 관찰 태스크 시작·종료, 라우터, `replay=1`, 설정 |
+| `backend/app/main.py`, `settings.py` | 관찰 태스크 시작·종료, 라우터, `replay=1`, 기록 저장 때 연결 값 남기기(T1), 설정 |
 | `frontend/src/game/replayEngine.js` | 재생 상태기계 (보간, 배속, 건너뛰기, 사건 발사) |
 | `frontend/src/game/replayView.js` | 버튼 상태, 사건 라벨·색·효과음, 시간 표시, 비교표 계산 |
 | `frontend/src/game/replayCanvas.js` | 재생·비교가 같이 쓰는 지도 그리기 도구 |

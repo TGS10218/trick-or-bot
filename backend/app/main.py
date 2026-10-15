@@ -129,7 +129,12 @@ def save_record(body: RecordIn):
     nickname = body.nickname.strip()
     if not nickname:
         raise HTTPException(422, "닉네임을 입력하세요")
-    rid = app.state.records.add(clear["lv"], nickname, clear["time"])
+    # 리플레이가 저장된 판이면 기록에 판 번호와 리플레이 정보를 같이 남긴다 (T1). 리더보드가 이 값으로 재생 상태를 판정한다
+    round_id = app.state.game.round_id or None
+    replay = getattr(getattr(app.state, "replay_log", None), "saved", {}).get(round_id)
+    rid = app.state.records.add(clear["lv"], nickname, clear["time"], round_id if replay else None, replay)
+    if rid is None:
+        raise HTTPException(409, "이미 저장한 기록입니다")
     clear["saved"] = True
     return {"id": rid, "lv": clear["lv"], "time": clear["time"]}
 

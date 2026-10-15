@@ -8,15 +8,16 @@ from pathlib import Path
 from .settings import BACKEND_DIR
 
 DB_PATH = BACKEND_DIR / "data" / "records.db"
-# 리더보드가 리플레이 상태를 파일을 열지 않고 판정하려고 읽는 열. 기록을 저장할 때(T1) 남겨야 하는 값이고, 없으면 None으로 읽는다.
-REPLAY_COLUMNS = ("round_id", "replay_fmt", "replay_level_fp", "replay_mock")
+# 기록과 리플레이 파일을 잇는 열(T1). 리플레이가 저장된 판의 기록에만 값이 있고, 리더보드는 이 열로만 리플레이 상태를 판정한다 (파일은 열지 않는다).
+REPLAY_COLUMN_TYPES = {"round_id": "TEXT", "replay_fmt": "INTEGER", "replay_level_fp": "TEXT", "replay_mock": "INTEGER"}
+REPLAY_COLUMNS = tuple(REPLAY_COLUMN_TYPES)
 
 
 class Records:
     """클리어 기록 (SQLite). 기록 시간은 서버가 판정한 값만 저장한다."""
 
     def __init__(self, path: Path = DB_PATH):
-        """DB 파일·테이블·(레벨, 시간) 인덱스를 만든다."""
+        """DB 파일·테이블·(레벨, 시간) 인덱스를 만들고, 옛 DB에는 리플레이 연결 열만 덧붙인다 (기존 열·기록은 그대로)."""
         path.parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path, check_same_thread=False)
         self._lock = threading.Lock()
@@ -29,13 +30,29 @@ class Records:
                 created_at REAL NOT NULL
             )""")
         self._db.execute("CREATE INDEX IF NOT EXISTS records_lv_time ON records (lv, time_s)")
+        have = {col[1] for col in self._db.execute("PRAGMA table_info(records)")}
+        for column, kind in REPLAY_COLUMN_TYPES.items():
+            if column not in have:
+                self._db.execute(f"ALTER TABLE records ADD COLUMN {column} {kind}")
+        self._db.execute("CREATE UNIQUE INDEX IF NOT EXISTS records_round ON records (round_id) WHERE round_id IS NOT NULL")
         self._db.commit()
 
-    def add(self, lv: int, nickname: str, time_s: float) -> int:
-        """기록을 저장하고 새 ID를 돌려준다."""
+    def add(self, lv: int, nickname: str, time_s: float, round_id: str | None = None, replay: dict | None = None) -> int | None:
+        """기록을 저장하고 새 ID를 돌려준다.
+
+        round_id와 replay({fmt, level_fp, mock})는 리플레이가 저장된 판의 기록에 남기는 연결 값이다(없으면 비워 둔다).
+        같은 판 번호가 이미 저장돼 있으면 아무것도 쓰지 않고 None을 돌려준다.
+        """
+        replay = replay or {}
+        mock = replay.get("mock")
         with self._lock:
-            cur = self._db.execute("INSERT INTO records (lv, nickname, time_s, created_at) VALUES (?, ?, ?, ?)",
-                                   (lv, nickname, time_s, time.time()))
+            try:
+                cur = self._db.execute(
+                    "INSERT INTO records (lv, nickname, time_s, created_at, round_id, replay_fmt, replay_level_fp, replay_mock) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (lv, nickname, time_s, time.time(), round_id, replay.get("fmt"), replay.get("level_fp"), None if mock is None else int(mock)))
+            except sqlite3.IntegrityError:           # 같은 판 번호 (records_round)
+                return None
             self._db.commit()
             return cur.lastrowid
 
@@ -47,7 +64,7 @@ class Records:
         return [{"rank": i + 1, "id": r[0], "nickname": r[1], "time": r[2]} for i, r in enumerate(rows)]
 
     def _replay_select(self) -> str:
-        """리플레이 연결 열의 SELECT 목록. 아직 없는 열(옛 DB, T1 전)은 NULL로 읽는다."""
+        """리플레이 연결 열의 SELECT 목록. 열이 없는 DB(다른 쪽이 만든 표)여도 읽을 수 있게 없는 열은 NULL로 읽는다."""
         have = {col[1] for col in self._db.execute("PRAGMA table_info(records)")}
         return ", ".join(col if col in have else "NULL" for col in REPLAY_COLUMNS)
 

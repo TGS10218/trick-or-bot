@@ -17,6 +17,7 @@ from .replay_recorder import ReplayOverflow, ReplayRecorder, Snapshot, level_fp
 log = logging.getLogger("replay")
 
 PERIOD = 0.1  # 10 Hz. 게임 판정 주기(game.CHECK_PERIOD)와 같다
+SAVED_LIMIT = 64  # 저장한 판의 연결 정보를 기억하는 개수 (닉네임을 저장할 때까지만 필요하다)
 # 파일 이름이 되는 판 번호는 uuid 형식만 받는다 (경로 조작 방지). fullmatch로 쓴다: $는 끝의 줄바꿈을 통과시킨다.
 ROUND_ID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -61,6 +62,7 @@ class ReplayLog:
         self.recorder = ReplayRecorder()
         self.task: asyncio.Task | None = None
         self._round_id: str | None = None       # 지금 기록 중인 판 번호
+        self.saved: dict[str, dict] = {}        # 리플레이를 저장한 판 번호 → {fmt, level_fp, mock}. 기록(records)을 저장할 때 잇는 값(T1)
 
     @classmethod
     def start(cls, game) -> "ReplayLog":
@@ -132,6 +134,10 @@ class ReplayLog:
             return
         try:
             save(self.directory, round_id, doc)
+            meta = doc["meta"]
+            self.saved[round_id] = {"fmt": meta["fmt"], "level_fp": meta["level_fp"], "mock": meta["mock"]}
+            while len(self.saved) > SAVED_LIMIT:
+                self.saved.pop(next(iter(self.saved)))
             log.info("리플레이 저장: %s (길 %d·%d점, 사건 %d개)", round_id, len(doc["tracks"]["pumpkin"]),
                      len(doc["tracks"]["boo"]), len(doc["events"]))
         except FileExistsError:

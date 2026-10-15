@@ -11,7 +11,7 @@ import pytest
 from backend.app import levels, replay_recorder, replay_session, settings
 from backend.app.bridge.mock_bridge import MockBridge
 from backend.app.game import Game
-from backend.app.replay_recorder import level_fp
+from backend.app.replay_recorder import FMT as rf_fmt, level_fp
 from backend.app.replay_session import ReplayLog, save
 
 
@@ -86,6 +86,7 @@ def test_cleared_round_leaves_one_file_with_every_candy_the_start_position_and_t
     assert doc['tracks']['pumpkin'][0] == [0, 4.0, 4.0, 0.73]               # 첫 점은 시작 자세 (fixture: 4, 4, 0.73)
     assert doc['tracks']['boo'] and meta['duration_ms'] == 400              # 첫 주기가 t=0이라 5번의 주기는 4개의 간격(0.4초)
     assert meta['timer_ms'] >= 0 and not replay.recorder.active and replay.directory == settings.REPLAY_DIR
+    assert replay.saved == {round_id: {'fmt': rf_fmt, 'level_fp': level_fp(game.level), 'mock': True}}    # 기록 저장 때 잇는 값(T1)
     last = doc['events'][-1]       # 마지막 사탕과 클리어가 같은 주기여도 마지막 스냅샷이 사건을 메운다
     assert last['kind'] == 'CANDY' and last['candy_id'] == 'last-id' and (last['x'], last['y']) == (1.0, 0.0)
 
@@ -161,6 +162,17 @@ def test_overflow_means_no_replay_but_the_clear_and_the_game_are_untouched(level
     assert game.state == 'clear' and game.last_clear['time'] >= 0
     assert files(replay) == [] and not replay.recorder.active
     assert any('저장하지 않습니다' in r.getMessage() for r in caplog.records)
+
+
+def test_only_the_latest_saved_rounds_are_remembered_for_linking_records(level_configs, clock, monkeypatch):
+    monkeypatch.setattr(replay_session, 'SAVED_LIMIT', 1)
+    game, bridge, replay = new_game(level_configs)
+
+    async def run():
+        first = await play_to_clear(game, replay, bridge, clock)
+        return first, await play_to_clear(game, replay, bridge, clock)         # 같은 서버에서 다음 판 (clear → start)
+    first, second = asyncio.run(run())
+    assert list(replay.saved) == [second] and first != second and len(files(replay)) == 2     # 파일은 둘 다 있고, 연결 정보는 최근 것만
 
 
 def test_switch_off_records_nothing(level_configs, clock, monkeypatch):

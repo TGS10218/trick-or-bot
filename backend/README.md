@@ -132,15 +132,16 @@ backend/
 
 **실행:** `MOCK=1 .venv/bin/python -m uvicorn app.main:app --port 8000` (실물은 ROS를 source하고 `MOCK` 없이 실행, Gazebo는 `ROBOT_CONFIG=robot_sim.yaml`, 리플레이 파일 폴더는 `TOB_REPLAY_DIR`, 기록을 끄려면 `REPLAY_LOG=0`)
 
-### 리플레이 연동 (T1이 채워야 하는 `records` 열)
-리더보드의 재생 상태(`replay`·`mock`)는 `records`의 아래 열로만 판정한다. 기록을 저장할 때(T1) 같이 남겨야 하며, 이 저장소의 `Records`는 이 열을 만들지 않는다.
+### 리플레이 연동 (T1: 기록과 리플레이 파일을 잇는 `records` 열)
+리더보드의 재생 상태(`replay`·`mock`)는 `records`의 아래 열로만 판정한다(파일은 열지 않는다). `Records`가 서버를 시작할 때 옛 DB에 이 열을 덧붙인다(기존 기록은 그대로).
 
-| 열 | 값 | 없으면 |
+| 열 | 값 | 비어 있으면 |
 |---|---|---|
-| `round_id` | 판 번호(uuid). 리플레이 파일 이름 `{round_id}.json` | 그 줄은 "리플레이 없음"(`none`) |
+| `round_id` | 판 번호(uuid). 리플레이 파일 이름 `{round_id}.json`. 같은 판은 한 번만 저장(유일 인덱스) | 그 줄은 "리플레이 없음"(`none`) |
 | `replay_fmt` | 리플레이 형식 버전 (`replay_recorder.FMT`) | 형식을 비교하지 않음 |
-| `replay_level_fp` | 저장 시점의 레벨 지문 (`replay_recorder.level_fp`, 파일 `meta.level_fp`와 같은 값) | 레벨 변경을 비교하지 않음 |
+| `replay_level_fp` | 저장 시점의 레벨 지문 (파일 `meta.level_fp`와 같은 값) | 레벨 변경을 비교하지 않음 |
 | `replay_mock` | 시험(mock) 기록이면 1 | 시험 표시를 못 함(`mock: null`) |
 
-- 형식·지문 값이 있고 현재와 다르면 `legacy`(옛 버전)이고, 파일이 없으면 `missing`이다. 값이 없으면 "있음"으로 보며, 그런 기록은 `GET /api/replays/{id}`가 열 때 파일의 `meta`로 한 번 더 확인해 옛 버전이면 409를 준다.
-
+- **남기는 때:** `POST /api/records`(닉네임 저장). `ReplayLog.saved`가 기억한 `{fmt, level_fp, mock}`를 `Records.add(..., round_id, replay)`로 같이 저장한다. 리플레이가 저장된 판의 기록에만 남는다.
+- 같은 판을 두 번 저장하면 409다. 형식·지문이 현재와 다르면 `legacy`, 파일이 없으면 `missing`이다.
+- 값이 비어 있는 기록은 `GET /api/replays/{id}`가 열 때 파일의 `meta`로 한 번 더 확인해 옛 버전이면 409를 준다.

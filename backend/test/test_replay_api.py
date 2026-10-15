@@ -1,7 +1,6 @@
 # 리플레이 6단계: 리더보드의 재생 상태와 GET /api/replays/{record_id}의 응답·오류 코드.
 
-"""replay_api: 연결 열(round_id·replay_fmt·replay_level_fp·replay_mock)은 이 저장소의 Records가 만들지 않는다(T1, 기록을 저장하는 쪽의 몫).
-그래서 시험이 ALTER TABLE로 직접 만들고, 리더보드가 파일을 열지 않고 이 열로만 판정하는지 본다."""
+"""replay_api: 리더보드가 파일을 열지 않고 records의 연결 열(round_id·replay_fmt·replay_level_fp·replay_mock, Records가 만든다)로만 판정하는지 본다."""
 from copy import deepcopy
 import json
 import sqlite3
@@ -37,10 +36,6 @@ def env(tmp_path, level_configs, monkeypatch):
     path, folder = tmp_path / "r.db", tmp_path / "replays"
     records = Records(path)
     db = sqlite3.connect(path)
-    for column in ("round_id TEXT", "replay_fmt INTEGER", "replay_level_fp TEXT", "replay_mock INTEGER"):
-        db.execute(f"ALTER TABLE records ADD COLUMN {column}")
-    db.execute("CREATE UNIQUE INDEX records_round ON records (round_id) WHERE round_id IS NOT NULL")
-    db.commit()
     state = SimpleNamespace(records=records, level_configs=level_configs, replay_log=SimpleNamespace(directory=folder))
     monkeypatch.setattr(api.app, "state", state)
     yield SimpleNamespace(db=db, records=records, folder=folder, state=state, client=TestClient(api.app),
@@ -113,10 +108,10 @@ def test_level_change_after_the_record_was_saved_makes_it_legacy(env):
     assert board(env)["records"][0]["replay"] == "legacy"
 
 
-def test_non_uuid_round_id_and_missing_columns_mean_none(env):
+def test_non_uuid_round_id_and_records_without_link_values_mean_none(env):
     add(env, "A", 1.0, "not-a-uuid")
     assert board(env)["records"][0]["replay"] == "none"
-    plain = Records(env.folder.parent / "plain.db")                               # 연결 열이 하나도 없는 옛 DB
+    plain = Records(env.folder.parent / "plain.db")                               # 연결 값이 하나도 없는 기록
     plain.add(1, "OLD", 9.0)
     env.state.records = plain
     assert board(env)["records"] == [{"rank": 1, "id": 1, "nickname": "OLD", "time": 9.0, "replay": "none", "mock": None}]
@@ -215,3 +210,14 @@ def test_records_accessors_with_and_without_the_replay_columns(env, tmp_path):
     assert plain.get(1)["round_id"] is None and plain.replay_infos([1])[1] == {
         "round_id": None, "replay_fmt": None, "replay_level_fp": None, "replay_mock": None}
     plain.close()
+
+
+def test_foreign_table_without_the_replay_columns_is_still_readable(env):
+    """다른 쪽이 만든 표처럼 연결 열이 없어도 읽는다 (없는 열은 None)."""
+    add(env, "A", 1.0, R1)
+    for column in ("replay_fmt", "replay_level_fp", "replay_mock"):
+        env.db.execute(f"ALTER TABLE records DROP COLUMN {column}")
+    env.db.commit()
+    assert env.records.replay_infos([1])[1] == {"round_id": R1, "replay_fmt": None, "replay_level_fp": None, "replay_mock": None}
+    write(env, R1)
+    assert board(env)["records"][0]["replay"] == "ready"
