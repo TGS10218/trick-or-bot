@@ -64,7 +64,7 @@ RESET(READY, round_id 빈 값)이나 새 round_id만으로는 취소하지 않�
 계속한다(팀 결정 2026-10-12: 종료 직후 운영자가 RESET을 눌러도 복귀를 끝까지 수행). 이동 허용이 꺼졌다 다시 켜져도 이어서 다시 한다.
 비상정지를 임의로 풀지 않는다.
 [실패 처리]
-이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(무한 재시도 없음). Nav2가 nav2_ready_timeout_s 안에 준비되지
+이동 nav_tries번, 도킹 dock_tries번까지만 다시 시도하고 FAILED로 멈춘다(한 번의 복귀 안에서는 무한 재시도 없음). 단 rearm_after_dock일 때는 FAILED 뒤 return_retry_wait_s마다 도크 앞 이동부터 복귀를 return_retry_max번까지 다시 시도해, 한 번 실패로 start_ready가 꺼진 채 멈추지 않게 한다. Nav2가 nav2_ready_timeout_s 안에 준비되지
 않으면 이동 실패로 세어, 준비되지 않은 로봇은 움직이지 않는다.
 복귀용 Nav2(켜 둔 것이든 manage_nav2로 켠 것이든)는 생명주기 관리자가 "모두 활성"이라고 답한 뒤에만 이동 목표를 보낸다(켜진 직후 보내면 거절되고 그 응답마저
 유실돼 노드가 영원히 기다린 적이 있다). 이동 목표의 수락·거절 응답이 goal_accept_timeout_s(10 s) 안에 안 오거나 이동이 nav_timeout_s를
@@ -322,6 +322,8 @@ class ReturnHomeNode(Node):
             'peer_dock_status_topic': '',    # 상대 로봇의 dock_status 토픽(예: /robot2/dock_status). 비우면 상대는 확인하지 않는다
             'pair_dock_hold_s': 3.0,         # 두 로봇이 이 시간[s] 계속 도킹 상태여야 다음 시작 절차를 연다
             'pair_dock_timeout_s': 90.0,     # 이 시간[s] 안에 두 로봇의 도킹을 확인하지 못하면 다음 시작 절차를 열지 않는다(FAILED)
+            'return_retry_wait_s': 5.0,      # 도킹이 최종 실패하면 이 시간[s] 뒤 도크 앞 이동부터 복귀를 다시 한다(rearm_after_dock일 때)
+            'return_retry_max': 5,           # 복귀 재시도 최대 횟수(0이면 게임이 다시 시작되기 전까지 계속)
             'goal_accept_timeout_s': 10.0,   # 이동 목표를 보낸 뒤 수락·거절 응답이 이 시간[s] 안에 안 오면 목표를 버리고 다시 보낸다(응답 유실 대비)
         }
         for name, value in defaults.items():
@@ -394,6 +396,11 @@ class ReturnHomeNode(Node):
         self._peer_topic = str(p('peer_dock_status_topic').value)
         self._pair_hold = float(p('pair_dock_hold_s').value)
         self._pair_timeout = float(p('pair_dock_timeout_s').value)
+        self._retry_wait_s = float(p('return_retry_wait_s').value)
+        self._retry_max = int(p('return_retry_max').value)
+        self._retry_n = 0                        # 이번 종료에서 복귀를 다시 시도한 횟수
+        self._force_nav = False                  # 재시도 때 도크 앞에 서 있어도 이동 목표를 다시 보낸다
+        self._retry_at = None                    # 다음 복귀 재시도 시각(도킹이 최종 실패했을 때만 정한다)
         self._peer_docked: Optional[bool] = None
         self._peer_rx = None                     # 상대 dock_status를 마지막으로 받은 시각
         self._pair_gate: Optional[DockPairGate] = None
@@ -598,12 +605,13 @@ class ReturnHomeNode(Node):
             elif self._exit_phase == '' and not self._at_stage() and self._exit_needed():
                 self._exit_start(now)         # 좁은 탈출존에서 Nav2 코스트맵에 갇히지 않게 먼저 빠져나온다
                 return
-            elif self._at_stage():
+            elif self._at_stage() and not self._force_nav:
                 self.get_logger().info(
                     f'이미 도크 앞이다(위치추정 ({self._pose[0]:.2f}, {self._pose[1]:.2f}), 방향 {math.degrees(self._pose[2]):.0f}°): '
                     '이동하지 않고 바로 도킹한다')
                 self._seq.start(skip_nav=True)
             else:
+                self._force_nav = False
                 self._nav2_ok, self._active_future = False, None   # 복귀마다 Nav2 활성 여부를 다시 확인한다(켜 둔 Nav2가 중간에 다시 켜졌을 수 있다)
                 self._seq.start()
                 self._start_nav2()
@@ -659,6 +667,7 @@ class ReturnHomeNode(Node):
     def _begin_return_for_next_round(self) -> None:
         """복귀를 시작한다: 이 로봇의 이동 준비 신호를 끄고, 이전 회차의 관문·다시 연 절차를 지운다."""
         self._pair_gate, self._pair_done_for_return, self._rearmed = None, False, False
+        self._retry_n, self._retry_at = 0, None
         self._ready_pub.publish(Bool(data=False))
         self.get_logger().info('복귀를 시작하므로 start_ready를 끈다. 도킹이 끝나면 두 로봇의 도킹을 확인한 뒤 다음 시작 절차를 연다')
 
@@ -670,6 +679,22 @@ class ReturnHomeNode(Node):
             self._pair_done_for_return = True
             self.get_logger().error('도킹에 실패해 다음 레벨 시작 절차를 열지 않는다. 로봇을 확인하고 start_override로 지정할 것')
             self._publish_status('PAIR_DOCK_FAILED: 도킹 실패로 다음 레벨 시작 절차를 열지 않았다')
+            if self._retry_max == 0 or self._retry_n < self._retry_max:
+                self._retry_at = now + Duration(seconds=self._retry_wait_s)
+                self.get_logger().warn(f'{self._retry_wait_s:.0f} s 뒤 도크 앞 이동부터 복귀를 다시 시도한다'
+                                       f'(재시도 {self._retry_n + 1}/{self._retry_max if self._retry_max else "무제한"})')
+            return
+        if self._seq.phase == DockPhase.FAILED and self._retry_at is not None and now >= self._retry_at:
+            # 도킹이 끝내 실패해도 멈춘 채로 두지 않는다: 복귀를 처음(도크 앞 이동)부터 다시 한다. 도크 앞에 서 있어도 이동 목표를 다시 보내
+            # 자세를 맞춘 뒤 도킹한다. 게임이 다시 시작되면 _abort가 이 흐름을 끝낸다
+            self._retry_at = None
+            self._retry_n += 1
+            self._seq.reset()
+            self._pair_done_for_return = False
+            self._todo = DockAct.NONE
+            self._force_nav = True
+            self.get_logger().info(f'복귀 재시도 {self._retry_n}: 도크 앞 이동부터 다시 한다')
+            self._publish_status(f'RETRY: 도킹 실패 뒤 복귀 재시도 {self._retry_n}')
             return
         if (self._seq.phase != DockPhase.DONE and not self._pair_retry) or self._pair_done_for_return:
             return
@@ -950,6 +975,7 @@ class ReturnHomeNode(Node):
     def _finish_dock(self, docked: bool) -> None:
         """도킹 한 번이 끝났을 때 처리한다: 목표 handle을 지우고 DockSequence에 결과를 알리며, 실패면 재시도 대기 시간을 둔다."""
         self._dock_handle = None
+        self._dock_sent = None       # 지우지 않으면 다음 복귀의 DOCK 단계에서 낡은 시각 때문에 "90 s 안에 안 끝남"으로 잘못 실패한다
         self._seq.on_dock_result(docked)
         if not docked:
             self._not_before = self.get_clock().now() + Duration(seconds=self._retry_wait)
@@ -976,6 +1002,7 @@ class ReturnHomeNode(Node):
         self._nav.abandon()
         self._dock_token += 1          # 늦게 오는 도킹 결과를 무시한다
         self._cancel_dock()
+        self._dock_sent = None
         self._seq.reset()
         self._todo = DockAct.NONE
         self._nav_wait_since = None

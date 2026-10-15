@@ -166,6 +166,7 @@ class BooControllerNode(Node):
         self._dash_goal: Optional[Point] = None        # 돌진 목표(펌킨의 그때 위치). Nav2에 보낼 때까지 매 주기 시도한다
         self._dash_pose_age = float(p('dash_pose_max_age_s').value)
         self._dash_retry = float(p('dash_retry_s').value)
+        self._dash_stop = float(p('dash_stop_m').value)
         self._pumpkin_xy: Optional[Point] = None       # /tob/pumpkin/pose의 펌킨 실제 위치(돌진에만 쓴다. 감지와는 무관)
         self._pumpkin_xy_rx = None
         self._base_speed = float(p('base_speed_mps').value)
@@ -308,6 +309,7 @@ class BooControllerNode(Node):
             'dash_timeout_s': 45.0,
             'dash_pose_max_age_s': 1.0,
             'dash_retry_s': 5.0,
+            'dash_stop_m': 0.6,
             'base_speed_mps': 0.12,                  # Lv1 속도. nav2.yaml의 max_vel_x와 같아야 한다
             'level_speed_enabled': True,             # False이면 레벨별 속도를 Nav2에 내지 않는다
             'spin_angles_deg': [180.0, 180.0],       # 순찰 지점의 한 바퀴 돌기(합 360°)
@@ -821,7 +823,10 @@ class BooControllerNode(Node):
             return       # __init__을 거치지 않은 최소 객체(시험)
         if self._dash_goal is not None and not self._fsm.dash_active:
             self._dash_goal = None           # 돌진이 끝났다(도착·순찰 복귀·펌킨 발견으로 추격)
+            timer.reset()                    # 끝난 시점부터 다음 돌진 주기를 처음부터 센다(펌킨을 발견해 취소된 경우 포함, 개발팀장 확정)
         timer.tick(dt, enabled)
+        if self._fsm.behavior in (Behavior.SUSPECT, Behavior.CHASE):
+            timer.reset()                    # 펌킨을 의심·추격하는 동안은 세지 않는다: 추격이 끝난 때부터 다시 30초를 센다(2026-10-15 확정)
         if enabled and timer.due():
             self._try_dash()
         if self._dash_goal is not None and self._last_target != self._dash_goal:
@@ -842,6 +847,16 @@ class BooControllerNode(Node):
             self._dash_timer.retry_in(1.0)   # 피격 흔들기가 끝난 뒤에 한다
             return
         target = self._pumpkin_xy
+        boo = getattr(self, '_boo_xy', None)
+        stop = getattr(self, '_dash_stop', 0.0)       # 속성이 없는 최소 객체(시험)에서는 당기지 않는다
+        if boo is not None and stop > 0.0:
+            # 펌킨 위치 그대로가 목표면 0.3 m까지 붙어 카메라가 펌킨을 놓친다(2026-10-14 실물 시험: 0.31 m에서 HIT 못 함).
+            # Boo가 오는 쪽으로 dash_stop_m만큼 당긴 지점에서 멈춰 잡힘 거리(0.7 m) 안이면서 카메라에 보이는 거리를 유지한다
+            dx, dy = boo[0] - target[0], boo[1] - target[1]
+            dist = math.hypot(dx, dy)
+            if dist > stop:
+                k = stop / dist
+                target = (target[0] + dx * k, target[1] + dy * k)
         if self._gesture.active:
             self._gesture.cancel()           # 순찰 지점 한 바퀴 돌기·두리번거림 중이면 멈추고 돌진한다
         self._look_pending = self._spin_pending = False
@@ -849,7 +864,7 @@ class BooControllerNode(Node):
         self._dash_goal = target
         self._last_target, self._last_send, self._hold = None, None, None
         self._dash_timer.reset()
-        self.get_logger().info(f'돌진: 펌킨의 지금 위치 ({target[0]:.2f}, {target[1]:.2f})로 Nav2 이동(속도는 레벨 속도 그대로)')
+        self.get_logger().info(f'돌진: 펌킨의 지금 위치 쪽 ({target[0]:.2f}, {target[1]:.2f})로 Nav2 이동(속도는 레벨 속도 그대로)')
 
     def _speed_tick(self, now) -> None:
         """레벨이 정한 속도를 Nav2에 낸다(controller_server·velocity_smoother 파라미터). 응답을 받을 때까지 2초마다 다시 시도하고,
