@@ -1,5 +1,7 @@
-import React from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import CryingPumpkin from './CryingPumpkin.jsx';
+import ReadyCards from './ReadyCards.jsx';
+import { READY_CARD_CONTENT } from './readyCardData.js';
 import './roundOverlays.css';
 
 function Candy() {
@@ -14,12 +16,84 @@ function Wordmark({ start = false }) {
   </svg>;
 }
 
+// Fit real DOM copy, including font substitutions and enlarged text, instead
+// of shrinking fonts or clipping a fixed number of lines. Both cards share the
+// largest minimum and the row rearranges when its available space is smaller.
+function PreparationLayout({ session, readySessionKey, title, guide, onStart }) {
+  const layoutRef = useRef(null);
+  const [fit, setFit] = useState({ minimum: 0, layout: 'row' });
+  useLayoutEffect(() => {
+    const layout = layoutRef.current;
+    const measure = () => {
+      const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
+      let minimum = Math.max(19 * rootSize, fit.minimum);
+      for (const copy of layout.querySelectorAll('.pr-ready-card-copy')) {
+        const content = copy.firstElementChild;
+        const ratio = content.offsetHeight / copy.clientHeight;
+        if (ratio > 1.01) minimum = Math.max(minimum, Math.ceil(copy.closest('.pr-ready-card').clientWidth * Math.sqrt(ratio)) + 4);
+      }
+      const width = layout.parentElement.clientWidth;
+      // Use the prospective row padding even when currently stacked, so a
+      // layout change cannot alternate between two different width budgets.
+      const sidePadding = window.innerWidth > 895 ? Math.max(24, Math.min(284, 2028 - window.innerWidth)) : 24;
+      const rowAvailable = width - 24 - sidePadding;
+      const rowHeight = window.innerHeight - 306; // top HUD and bottom guide/status rails
+      const preferred = Math.max(540, minimum); // about 1.5 × the previous desktop cards
+      const pairMinimum = Math.max(456, minimum);
+      const pairFits = rowAvailable >= 2 * pairMinimum + 24;
+      const mapHeight = 260 * (session.map?.h ?? 1) / (session.map?.w ?? 1);
+      const startFitsBelowMap = window.innerWidth > 895 && rootSize <= 16 && window.innerHeight - mapHeight >= 360;
+      const arrangement = rowAvailable >= 2 * preferred + 17 * rootSize + 48 && preferred * 4 / 3 <= rowHeight ? 'row'
+        : pairFits ? (startFitsBelowMap ? 'rail' : 'pair') : 'column';
+      setFit(previous => previous.minimum === minimum && previous.layout === arrangement ? previous : { minimum, layout: arrangement });
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(layout.parentElement);
+    for (const copy of layout.querySelectorAll('.pr-ready-card-copy')) {
+      observer.observe(copy); observer.observe(copy.firstElementChild);
+    }
+    window.addEventListener('resize', measure);
+    measure();
+    return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
+  }, [fit.minimum]);
+  return <><div className="pr-ready-scroll" data-layout={fit.layout}>
+    <div className="pr-ready-content">
+      <div ref={layoutRef} className="pr-ready-layout" data-layout={fit.layout} style={{ '--pr-ready-card-min': `${fit.minimum || 304}px` }}>
+        <div className="pr-ready-center">
+          {title}
+          <div className="pr-round-count"><button type="button" className="pr-button pr-start" onClick={(e) => { e.currentTarget.blur(); onStart(); }}>게임 시작 (Enter)</button></div>
+        </div>
+        <ReadyCards key={`${readySessionKey ?? ''}:${session.lv}`} level={session.lv} />
+      </div>
+      {!['row', 'rail'].includes(fit.layout) && guide}
+    </div>
+  </div>
+    {['row', 'rail'].includes(fit.layout) && <div className="pr-ready-content pr-ready-instructions">{guide}</div>}
+  </>;
+}
+
 // onStart: 두 로봇이 준비돼서 시작 버튼을 기다릴 때만 넘어온다 (누르면 3 · 2 · 1)
-export function ReadyOverlay({ session, total, count, status, onStart }) {
+export function ReadyOverlay({ session, total, count, status, onStart, readySessionKey }) {
   const started = !status && count === 0;
+  const title = <div className="pr-round-title"><span>LEVEL {String(session?.lv ?? '-').padStart(2, '0')}</span><b>{session?.name ?? ''}</b></div>;
+  const guide = <div className="pr-round-guide">
+    <p><Candy /><span>달빛 사탕 <b>{total}개</b>{session?.treatZones?.length
+      ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고 탈출하세요`
+      : '를 모아 탈출하세요'}</span></p>
+    <div><span><kbd>W</kbd> 전진</span><span><kbd>A</kbd><kbd>D</kbd> 회전</span><i /><span>부우에게 3번 잡히면 끝</span></div>
+    <small>게임패드 · 왼쪽 스틱 / 방향키</small>
+  </div>;
+  // This is the actual start-button branch, not merely game.s === 'ready':
+  // connection/robot waiting, spectators and the armed countdown have no cards.
+  if (!status && onStart && READY_CARD_CONTENT[session?.lv]) {
+    return <div className="pr-overlay pr-round-ready pr-round-preparing"
+      style={{ '--pr-ready-map-height': `${Math.round(260 * (session.map?.h ?? 1) / (session.map?.w ?? 1))}px` }}>
+      <PreparationLayout key={`${readySessionKey ?? ''}:${session.lv}`} session={session} readySessionKey={readySessionKey} title={title} guide={guide} onStart={onStart} />
+    </div>;
+  }
   return <div className={`pr-overlay pr-round-ready ${started ? 'started' : ''}`}>
     <div className="pr-round-stage">
-      <div className="pr-round-title"><span>LEVEL {String(session?.lv ?? '-').padStart(2, '0')}</span><b>{session?.name ?? ''}</b></div>
+      {title}
       <div className="pr-round-count" role="status">
         {status ? <p className="pr-round-wait">{status}</p>
           : onStart ? <button type="button" className="pr-button pr-start" onClick={(e) => { e.currentTarget.blur(); onStart(); }}>게임 시작 (Enter)</button>
@@ -28,13 +102,7 @@ export function ReadyOverlay({ session, total, count, status, onStart }) {
       </div>
       {!status && !onStart && <div className="pr-round-dots" aria-hidden="true">{[3, 2, 1].map((n) => <i key={n} className={count <= n ? 'lit' : ''} />)}</div>}
       {!status && !onStart && <p className="pr-round-caption">{started ? '부우를 피해 사탕을 모으세요!' : '곧 시작해요'}</p>}
-      <div className="pr-round-guide">
-        <p><Candy /><span>달빛 사탕 <b>{total}개</b>{session?.treatZones?.length
-          ? `와 트릿하우스 ${session.treatZones.length}곳을 모두 완료하고 탈출하세요`
-          : '를 모아 탈출하세요'}</span></p>
-        <div><span><kbd>W</kbd> 전진</span><span><kbd>A</kbd><kbd>D</kbd> 회전</span><i /><span>부우에게 3번 잡히면 끝</span></div>
-        <small>게임패드 · 왼쪽 스틱 / 방향키</small>
-      </div>
+      {guide}
     </div>
   </div>;
 }

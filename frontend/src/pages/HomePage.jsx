@@ -2,10 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { levels } from '../data/levels.js';
+import { preloadReadyCards } from '../game/readyCardData.js';
 
 // 레벨 선택. 게임 서버에 설정이 있는 레벨만 시작할 수 있다 (GET /api/levels)
 export default function HomePage({ selectedLevel, onSelectLevel, onOpenPlayer }) {
   const [available, setAvailable] = useState(null);  // 서버에 준비된 레벨 id 목록, null = 확인 중
+  useEffect(() => { preloadReadyCards(selectedLevel); }, [selectedLevel]);
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/levels', { signal: controller.signal }).then((r) => (r.ok ? r.json() : []))

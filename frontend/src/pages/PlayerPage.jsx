@@ -680,7 +680,7 @@ function Overlay({ snap, engine, total, collected, watching, onRestart, onLeader
       : snap?.notReady === undefined ? '로봇 상태 확인 중…' : snap.notReady;
     // 두 로봇이 준비를 마쳤으면 시작 버튼(또는 Enter)을 기다린다
     const onStart = canStart && !armed ? () => setArmed(true) : null;
-    return <ReadyOverlay session={session} total={total} count={game.s === 'run' ? 0 : count} status={status} onStart={onStart} />;
+    return <ReadyOverlay session={session} total={total} count={game.s === 'run' ? 0 : count} status={status} onStart={onStart} readySessionKey={game.round} />;
   }
 
   if (game.s === 'paused') {
