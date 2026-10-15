@@ -30,7 +30,7 @@ boo_detector_node:
     model_path: models/boo.pt
     device: 0
     target_class_id: 0
-    confidence_threshold: 0.74
+    confidence_threshold: 0.6
 
     image_topic: /robot1/oakd/rgb/image_raw/compressed
     detection_topic: /tob/perception/pumpkin_detection
