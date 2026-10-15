@@ -97,7 +97,7 @@ def _가짜_복귀_노드(pose_x, align=True):
 
     n = SimpleNamespace(
         _odom=(0.0, 0.0, 0.0), _pose=(pose_x, -1.6, 0.0), _exit_off=0.0, _exit_phase='', _exit_legs=[],
-        _exit_align_on=align, _exit_align_x=-4.6, _exit_align_max=0.4, _exit_shift_x=0.0, _exit_heading=math.pi / 2, _exit_dist=1.0,
+        _exit_align_on=align, _exit_lidar_on=False, _scan=None, _scan_rx=None, _exit_align_x=-4.6, _exit_align_max=0.4, _exit_shift_x=0.0, _exit_heading=math.pi / 2, _exit_dist=1.0,
         _exit_cur_heading=math.pi / 2, _exit_cur_dist=1.0, _exit_speed=0.08, _exit_zone=(-4.6, -1.8, 0.25),
         _latched=True, _t=0, cmd=(0.0, 0.0), log=[])
     n._motion_allowed = lambda: True

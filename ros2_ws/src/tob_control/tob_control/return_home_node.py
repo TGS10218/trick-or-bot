@@ -88,6 +88,7 @@ from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseWithCovarianceStamped, TwistStamped
 from irobot_create_msgs.action import Dock, Undock
 from nav_msgs.msg import Odometry
+from sensor_msgs.msg import LaserScan
 from irobot_create_msgs.msg import DockStatus
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
@@ -98,6 +99,7 @@ from std_msgs.msg import Bool, String
 from std_srvs.srv import Trigger
 from tob_interfaces.msg import GameState, SafetyState
 
+from tob_control.corridor_exit import CorridorExit, Params as CorridorParams, scan_to_points
 from tob_control.nav2_client import Nav2Client, Nav2State
 from tob_control.start_sequence import DockPairGate, PairState, StartAct, StartConfig, StartPhase, StartSequence
 
@@ -318,6 +320,9 @@ class ReturnHomeNode(Node):
             'exit_distance_m': 0.5,          # 빠져나오는 거리 [m]
             'exit_speed_mps': 0.08,          # 직진 속도 [m/s]
             'exit_zone_margin_m': 0.5,       # 탈출존 반경 + 이 값 안에 있을 때만 빠져나온다 [m]
+            'exit_lidar_enabled': False,     # True이면 빠져나오기를 라이다 통로 가운데 주행으로 한다(아래 exit_shift_x_m·exit_align_*·exit_heading_deg는 쓰지 않는다). 라이다가 안 오면 기존 방식으로 돌아간다
+            'exit_lidar_xy_yaw': [-0.04, 0.0, 1.5708],   # base_link에서 본 라이다 위치 x, y [m]와 방향 [rad] (2026-10-15 실측 tf: x=-0.040, y=0, yaw=+90°)
+            'exit_lidar_max_s': 60.0,        # 라이다 빠져나오기 최대 시간 [s]. 넘으면 멈추고 Nav2 복귀로 넘어간다
             'exit_align_enabled': False,     # True이면 빠져나오기 전에 먼저 map의 x = exit_align_x_m 쪽으로 /cmd_vel로 옮겨 좁은 통로의 가운데에 선다
             'exit_align_x_m': 0.0,           # 먼저 맞출 map x 좌표 [m]
             'exit_align_max_m': 0.4,         # x 맞추기에서 움직일 최대 거리 [m]. 위치추정이 크게 틀려도 이 이상은 가지 않는다
@@ -350,6 +355,13 @@ class ReturnHomeNode(Node):
         self._exit_dist = p('exit_distance_m').value
         self._exit_speed = p('exit_speed_mps').value
         self._exit_margin = p('exit_zone_margin_m').value
+        self._exit_lidar_on = bool(p('exit_lidar_enabled').value)
+        self._lidar_mount = tuple(float(v) for v in p('exit_lidar_xy_yaw').value)
+        self._exit_lidar_max = float(p('exit_lidar_max_s').value)
+        self._lidar_ctrl: Optional[CorridorExit] = None
+        self._lidar_xy0 = None                   # 라이다 주행(FOLLOW)을 시작한 odom 위치(이동 거리 계산용)
+        self._scan: Optional[LaserScan] = None
+        self._scan_rx = None                     # 마지막 scan을 받은 시각
         self._exit_align_on = bool(p('exit_align_enabled').value)
         self._exit_align_x = p('exit_align_x_m').value
         self._exit_align_max = p('exit_align_max_m').value
@@ -435,6 +447,8 @@ class ReturnHomeNode(Node):
         self._odom: Optional[Tuple[float, float, float]] = None   # odom 위치·방향(빠르게 갱신되어 회전·직진 피드백에 쓴다)
         self._cmd_pub = self.create_publisher(TwistStamped, 'cmd_vel', 10)
         self.create_subscription(Odometry, 'odom', self._on_odom, qos_profile_sensor_data)
+        if self._exit_lidar_on:
+            self.create_subscription(LaserScan, 'scan', self._on_scan, qos_profile_sensor_data)
         self.create_timer(0.1, self._exit_tick)
         self._undock_client = ActionClient(self, Undock, 'undock')
         self._seq = DockSequence(int(p('nav_tries').value), int(p('dock_tries').value))
@@ -611,7 +625,7 @@ class ReturnHomeNode(Node):
                 return
             if self._docked:
                 self._seq.on_already_docked()
-            elif self._exit_phase in ('TURN', 'MOVE'):
+            elif self._exit_phase in ('TURN', 'MOVE', 'LIDAR'):
                 return                        # 빠져나오는 중(_exit_tick이 /cmd_vel을 낸다)
             elif self._exit_phase == '' and not self._at_stage() and self._exit_needed():
                 self._exit_start(now)         # 좁은 탈출존에서 Nav2 코스트맵에 갇히지 않게 먼저 빠져나온다
@@ -860,6 +874,17 @@ class ReturnHomeNode(Node):
             self._exit_phase = 'DONE'
             return
         self._exit_off = wrap_angle(self._pose[2] - self._odom[2])     # map 방향 = odom 방향 + off
+        if self._exit_lidar_on and self._scan is not None and self._scan_rx is not None \
+                and (now - self._scan_rx).nanoseconds / 1e9 < 1.0:
+            self._lidar_ctrl = CorridorExit(CorridorParams(speed=self._exit_speed, distance=self._exit_dist))
+            self._lidar_xy0 = None
+            self._exit_phase, self._exit_t0 = 'LIDAR', now
+            cx, cy, _ = self._exit_zone
+            self.get_logger().info(
+                f'탈출존({cx:.2f}, {cy:.2f}) 근처라서 복귀 이동 전에 라이다로 열린 방향을 찾아 통로 가운데로 {self._exit_dist:.2f} m 빠져나온다 (/cmd_vel 직접)')
+            return
+        if self._exit_lidar_on:
+            self.get_logger().warn('exit_lidar_enabled인데 scan이 1초 안에 오지 않아 기존 방식(지도 방향 직진)으로 빠져나온다')
         self._exit_legs = []
         if abs(self._exit_shift_x) > 0.0:
             self._exit_legs.append((0.0 if self._exit_shift_x > 0 else math.pi, abs(self._exit_shift_x)))
@@ -883,12 +908,15 @@ class ReturnHomeNode(Node):
 
     def _exit_tick(self) -> None:
         """빠져나오기 동작(10 Hz): [x 맞추기 구간 TURN → MOVE] → 빠져나오기 구간 TURN → MOVE → DONE. 허가가 꺼지거나 복귀가 중단되면 멈춘다."""
-        if self._exit_phase not in ('TURN', 'MOVE'):
+        if self._exit_phase not in ('TURN', 'MOVE', 'LIDAR'):
             return
         now = self.get_clock().now()
         if not self._latched or not self._motion_allowed() or self._odom is None:
             self._exit_publish(0.0, 0.0)
             self._exit_phase = ''
+            return
+        if self._exit_phase == 'LIDAR':
+            self._exit_lidar_tick(now)
             return
         t = (now - self._exit_t0).nanoseconds / 1e9
         err = wrap_angle(self._exit_cur_heading - (self._odom[2] + self._exit_off))
@@ -919,6 +947,46 @@ class ReturnHomeNode(Node):
             self.get_logger().info(f'빠져나오기 끝: {moved:.2f} m 이동{ok}')
             return
         self._exit_publish(self._exit_speed, max(-0.3, min(0.3, 0.8 * err)))
+
+    def _on_scan(self, msg: LaserScan) -> None:
+        """scan 콜백: 라이다 빠져나오기에 쓸 최신 한 장과 받은 시각을 저장한다."""
+        self._scan = msg
+        self._scan_rx = self.get_clock().now()
+
+    def _exit_lidar_tick(self, now) -> None:
+        """라이다 빠져나오기(10 Hz): 열린 방향을 향해 돈 뒤 좌우 벽 거리가 같도록 조향하며 exit_distance_m를 간다(corridor_exit.CorridorExit).
+        scan이 0.5초 넘게 끊기면 멈추고, 최대 시간(exit_lidar_max_s)을 넘거나 계산이 FAIL이면 멈춘 뒤 Nav2 복귀로 넘어간다."""
+        t = (now - self._exit_t0).nanoseconds / 1e9
+        if t > self._exit_lidar_max:
+            self.get_logger().warn(f'라이다 빠져나오기가 {self._exit_lidar_max:.0f} s 안에 안 끝나 멈추고 Nav2 복귀로 넘어간다')
+            self._exit_publish(0.0, 0.0)
+            self._exit_phase = 'DONE'
+            return
+        if self._scan is None or self._scan_rx is None or (now - self._scan_rx).nanoseconds / 1e9 > 0.5:
+            self._exit_publish(0.0, 0.0)             # scan이 끊기면 제자리에 선다(최대 시간 안에 다시 오면 이어간다)
+            return
+        s = self._scan
+        pts = scan_to_points(s.ranges, s.angle_min, s.angle_increment, s.range_min, s.range_max,
+                             (self._lidar_mount[0], self._lidar_mount[1]), self._lidar_mount[2])
+        moved = None
+        if self._lidar_ctrl.phase == 'FOLLOW' and self._odom is not None:
+            if self._lidar_xy0 is None:
+                self._lidar_xy0 = (self._odom[0], self._odom[1])
+            moved = math.hypot(self._odom[0] - self._lidar_xy0[0], self._odom[1] - self._lidar_xy0[1])
+        before = self._lidar_ctrl.phase
+        cmd = self._lidar_ctrl.update(pts, 0.1, moved)
+        self._exit_publish(cmd.v, cmd.w)
+        info = self._lidar_ctrl.last_info
+        if cmd.phase != before or cmd.phase in ('DONE', 'FAIL') or int(t * 10) % 20 == 0:
+            self.get_logger().info(
+                f'[라이다 빠져나오기] {cmd.phase} v={cmd.v:.2f} w={cmd.w:+.2f} | {cmd.note} | 왼쪽 {info.get("dL", float("inf")):.2f} m '
+                f'오른쪽 {info.get("dR", float("inf")):.2f} m')
+        if cmd.phase == 'DONE':
+            self._exit_phase = 'DONE'
+            self.get_logger().info(f'라이다 빠져나오기 끝: {info.get("moved", 0.0):.2f} m 이동. 이어서 Nav2로 도크 앞까지 간다')
+        elif cmd.phase == 'FAIL':
+            self._exit_phase = 'DONE'
+            self.get_logger().warn(f'라이다 빠져나오기 중단: {cmd.note}. 멈추고 Nav2 복귀로 넘어간다')
 
     def _frame_id(self) -> str:
         """frame_id 파라미터(초기 위치 메시지의 좌표계)를 돌려준다."""
