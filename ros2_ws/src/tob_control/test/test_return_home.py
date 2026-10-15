@@ -84,3 +84,74 @@ if __name__ == '__main__':
             except AssertionError as exc:
                 fails += 1; print('FAIL', name, exc)
     sys.exit(1 if fails else 0)
+
+
+def _가짜_복귀_노드(pose_x, align=True):
+    """빠져나오기(_exit_start·_exit_tick)만 시험하려고 만든 가짜 node. 직진·회전 명령을 odom에 그대로 적분한다."""
+    from types import SimpleNamespace
+    from tob_control.return_home_node import ReturnHomeNode
+
+    class Time:
+        def __init__(self, ns): self.nanoseconds = ns
+        def __sub__(self, o): return Time(self.nanoseconds - o.nanoseconds)
+
+    n = SimpleNamespace(
+        _odom=(0.0, 0.0, 0.0), _pose=(pose_x, -1.6, 0.0), _exit_off=0.0, _exit_phase='', _exit_legs=[],
+        _exit_align_on=align, _exit_align_x=-4.6, _exit_align_max=0.4, _exit_heading=math.pi / 2, _exit_dist=1.0,
+        _exit_cur_heading=math.pi / 2, _exit_cur_dist=1.0, _exit_speed=0.08, _exit_zone=(-4.6, -1.8, 0.25),
+        _latched=True, _t=0, cmd=(0.0, 0.0), log=[])
+    n._motion_allowed = lambda: True
+    n.get_clock = lambda: SimpleNamespace(now=lambda: Time(n._t))
+    n.get_logger = lambda: SimpleNamespace(info=lambda m: n.log.append(m), warn=lambda m: n.log.append(m))
+    n._exit_publish = lambda lin, ang: setattr(n, 'cmd', (lin, ang))
+    n._exit_start_fn = lambda: ReturnHomeNode._exit_start(n, Time(n._t))
+    n._exit_tick_fn = lambda: ReturnHomeNode._exit_tick(n)
+    return n
+
+
+def _빠져나오기_실행(n):
+    """0.1초 간격으로 돌리며 odom을 적분하고, 지나간 map 좌표 경로를 돌려준다."""
+    n._exit_start_fn()
+    x, y, yaw = n._pose[0], n._pose[1], 0.0
+    path = [(x, y)]
+    for _ in range(3000):
+        n._t += 100_000_000
+        n._odom = (x - n._pose[0], y - n._pose[1], yaw)     # odom 원점은 시작 자리, 방향은 map과 같다
+        n._exit_tick_fn()
+        if n._exit_phase == 'DONE':
+            break
+        lin, ang = n.cmd
+        yaw += ang * 0.1
+        x += lin * math.cos(yaw) * 0.1
+        y += lin * math.sin(yaw) * 0.1
+        path.append((x, y))
+    return path
+
+
+def test_빠져나오기_전에_통로_가운데로_먼저_옮긴다():
+    n = _가짜_복귀_노드(-4.45)           # 10/14 기록처럼 오른쪽 벽에 붙은 끝 자리
+    path = _빠져나오기_실행(n)
+    assert n._exit_phase == 'DONE'
+    xs_at_turn = [p for p in path if abs(p[0] - (-4.6)) < 0.03]
+    assert xs_at_turn, '통로 가운데(x=-4.6) 근처를 지나야 한다'
+    end = path[-1]
+    assert abs(end[0] - (-4.6)) < 0.1, end              # x를 맞춘 채로 +y로 나간다
+    assert 0.9 < end[1] - (-1.6) < 1.2, end             # +y로 약 1.0 m
+
+
+def test_x가_이미_가운데면_x_맞추기를_건너뜀():
+    n = _가짜_복귀_노드(-4.58)
+    n._exit_start_fn()
+    assert len(n._exit_legs) == 0 and n._exit_cur_heading == math.pi / 2
+
+
+def test_x_맞추기는_최대_거리를_넘지_않는다():
+    n = _가짜_복귀_노드(-3.5)            # 위치추정이 크게 틀린 경우
+    n._exit_start_fn()
+    assert abs(n._exit_cur_dist - 0.4) < 1e-9 and abs(n._exit_cur_heading - math.pi) < 1e-9
+
+
+def test_x_맞추기를_끄면_예전처럼_바로_빠져나옴():
+    n = _가짜_복귀_노드(-4.45, align=False)
+    n._exit_start_fn()
+    assert n._exit_legs == [] and n._exit_cur_heading == math.pi / 2
