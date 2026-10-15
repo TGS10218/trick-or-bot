@@ -119,7 +119,7 @@
 - `duration_ms`는 진행 시계(일시정지 제외), `timer_ms`는 카운트다운 시계로 잰 시간이다. 이 판은 두 값이 약 0.1초 다르다.
 - `game_version`이 `unknown`인 것은 그 서버가 git 저장소 밖에서 돌았기 때문이다(git이 없거나 저장소가 아니면 `unknown`).
 
-실제로 저장된 파일 7개는 [`sample-logs/`](sample-logs/README.md)에 그대로 모아 두었다(mock 판, 닉네임 없음).
+실제로 저장된 파일 12개(시험용 8, 웹에서 직접 플레이 4)는 [`sample-logs/`](sample-logs/README.md)에 그대로 모아 두었다(mock 판, 닉네임 없음).
 
 ### 메모리에만 있는 데이터 (서버가 꺼지면 사라짐)
 | 데이터 | 설명 |
