@@ -59,7 +59,7 @@
    At wide desktop sizes it is centered; tighter desktops reserve the map rail.
    The existing dimmer is the parent background, never a layer over the cards. */
 .pr-round-preparing { display: block; width: 100%; min-width: 0; }
-.pr-ready-scroll { position: absolute; inset: 156px 0 150px; width: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.pr-ready-scroll { position: absolute; inset: 156px 0 150px; width: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: #9670ac #21102f; }
 .pr-ready-content { min-height: 100%; width: 100%; min-width: 0; padding: 8px max(24px, min(284px, calc(2028px - 100vw))) 16px 24px; display: grid; align-content: center; gap: 20px; color: #fff0d8; font: 500 1rem 'TOB Gmarket', 'Noto Sans KR', sans-serif; }
 .pr-ready-layout { --pr-ready-card-width: max(540px, var(--pr-ready-card-min)); width: min(calc(2 * var(--pr-ready-card-width) + 17rem + 48px), 100%); margin-inline: auto; display: grid; grid-template-areas: 'left center right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr) 17rem minmax(var(--pr-ready-card-min), 1fr); align-items: center; gap: 24px; }
 .pr-ready-layout[data-layout='pair'] { max-width: calc(2 * var(--pr-ready-card-width) + 24px); grid-template-areas: 'center center' 'left right'; grid-template-columns: repeat(2, minmax(var(--pr-ready-card-min), 1fr)); }
@@ -67,7 +67,7 @@
 .pr-ready-scroll[data-layout='rail'] .pr-ready-content { align-content: start; }
 .pr-ready-layout[data-layout='rail'] .pr-ready-center { position: fixed; right: 14px; top: calc(var(--pr-ready-map-height) + 48px); width: 260px; gap: 20px; }
 .pr-ready-layout[data-layout='rail'] .pr-start { padding-inline: 26px; }
-.pr-ready-layout[data-layout='rail'] .pr-ready-card-copy { align-items: flex-start; padding-top: 16px; }
+.pr-ready-layout[data-layout='rail'] .pr-ready-card-copy { align-items: flex-start; }
 .pr-ready-layout[data-layout='column'] { max-width: var(--pr-ready-card-width); grid-template-areas: 'center' 'left' 'right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr); }
 .pr-ready-scroll[data-layout='pair'] .pr-ready-content, .pr-ready-scroll[data-layout='column'] .pr-ready-content { padding-block: 16px 24px; align-content: start; }
 .pr-ready-center { grid-area: center; display: flex; flex-direction: column; align-items: center; gap: 28px; }
@@ -111,13 +111,13 @@
   /* A portrait minimap plus HUD can occupy the entire short viewport. Scroll
      that initial HUD area away with the page rather than making a zero-height
      nested scrollport. This is scoped to the preparation screen only. */
-  .pr-screen:has(.pr-round-preparing) { overflow: auto; display: block; }
+  .pr-screen:has(.pr-round-preparing) { overflow-y: auto; overflow-x: hidden; display: block; }
   .pr-round-preparing { position: relative; inset: auto; min-height: 100dvh; }
   .pr-ready-scroll, .pr-ready-scroll[data-layout] { position: relative; inset: auto; overflow: visible; padding-top: max(100dvh, calc(var(--pr-ready-map-height) + 184px)); }
   .pr-ready-content { padding-bottom: 32px; }
 }
 @media (max-width: 895px) and (min-height: 701px) and (max-height: 760px) {
-  .pr-screen:has(.pr-round-preparing) { overflow: auto; display: block; }
+  .pr-screen:has(.pr-round-preparing) { overflow-y: auto; overflow-x: hidden; display: block; }
   .pr-round-preparing { position: relative; inset: auto; min-height: 100dvh; }
   .pr-ready-scroll, .pr-ready-scroll[data-layout] { position: relative; inset: auto; overflow: visible; padding-top: max(100dvh, calc(var(--pr-ready-map-height) + 184px)); }
   .pr-ready-content { padding-bottom: 32px; }

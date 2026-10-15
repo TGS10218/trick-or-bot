@@ -13,7 +13,7 @@ export const READY_CARD_FRAMES = {
   },
   right: {
     frontFrameSrc: asset('cardframe2.png'), backSrc: asset('right_card_back_common.png'),
-    illustrationArea: rect(165, 286, 756, 250), textArea: rect(175, 690, 736, 495),
+    illustrationArea: rect(165, 286, 756, 250), textArea: rect(175, 675, 736, 510),
     frontAlignment: { scale: 1320 / 1323, y: -.5 / 1448 },
     backAlignment: { scale: 1320 / 1311, y: -4.5 / 1448 },
   },
