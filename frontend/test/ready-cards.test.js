@@ -78,8 +78,10 @@ test('every level maps its own two originals and every referenced PNG is package
   for (const src of originals) {
     const png = await readFile(new URL(`../public${src}`, import.meta.url));
     assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', src);
-    assert.equal(png.readUInt32BE(16), src.includes('lv') ? 1448 : 1086, src);
-    assert.equal(png.readUInt32BE(20), src.includes('lv') ? 1086 : 1448, src);
+    const [width, height] = src.includes('lv') ? [1448, 1086]
+      : src.endsWith('/cardframe2.png') ? [1084, 1451] : [1086, 1448];
+    assert.equal(png.readUInt32BE(16), width, src);
+    assert.equal(png.readUInt32BE(20), height, src);
   }
 });
 
@@ -93,7 +95,7 @@ test('each frame keeps normalized content areas below its own crest and divider'
       assert.ok(rect.x + rect.width < 1 && rect.y + rect.height < 1);
     }
     assert.ok(frame.illustrationArea.y + frame.illustrationArea.height < frame.textArea.y);
-    assert.ok(frame.textArea.y > .45 && frame.textArea.y + frame.textArea.height < .83);
+    assert.ok(frame.textArea.y > .64 && frame.textArea.y + frame.textArea.height < .85);
   }
   assert.notDeepEqual(READY_CARD_FRAMES.left.illustrationArea, READY_CARD_FRAMES.right.illustrationArea);
 });

@@ -69,6 +69,10 @@
 .pr-ready-layout[data-layout='rail'] .pr-start { padding-inline: 26px; }
 .pr-ready-layout[data-layout='rail'] .pr-ready-card-copy { align-items: flex-start; }
 .pr-ready-layout[data-layout='column'] { max-width: var(--pr-ready-card-width); grid-template-areas: 'center' 'left' 'right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr); }
+/* Shorter copy panels can require a card wider than a small phone. Keep that
+   measured width readable and allow panning within the card content only. */
+.pr-ready-scroll[data-layout='column'] .pr-ready-content { overflow-x: auto; scrollbar-color: #9670ac #21102f; }
+.pr-ready-layout[data-layout='column'] .pr-ready-card-copy > div { max-width: calc(100vw - 40px); }
 .pr-ready-scroll[data-layout='pair'] .pr-ready-content, .pr-ready-scroll[data-layout='column'] .pr-ready-content { padding-block: 16px 24px; align-content: start; }
 .pr-ready-center { grid-area: center; display: flex; flex-direction: column; align-items: center; gap: 28px; }
 .pr-ready-center .pr-round-title { position: static; gap: 12px; }

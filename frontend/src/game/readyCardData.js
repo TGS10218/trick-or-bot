@@ -1,20 +1,26 @@
 // Original supplied PNGs live in public, so the same URLs work in Vite and dist.
 const asset = (name) => `/assets/ui/ready-cards/${name}`;
 
-// Measured against each original 1086 × 1448 image. Content and frame share
-// this artboard, including its transparent margins and uniform alignment.
-const rect = (x, y, width, height) => ({ x: x / 1086, y: y / 1448, width: width / 1086, height: height / 1448 });
+// Native PNG coordinates map into the same 3:4 artboard as object-fit: contain.
+// The replacement ghost frame is 1084 × 1451; include its small letterbox so
+// its illustration and copy stay aligned without resizing the original file.
+const rect = (x, y, width, height, canvasWidth = 1086, canvasHeight = 1448) => {
+  const fit = Math.min(1086 / canvasWidth, 1448 / canvasHeight);
+  return { x: (x * fit + (1086 - canvasWidth * fit) / 2) / 1086,
+    y: (y * fit + (1448 - canvasHeight * fit) / 2) / 1448,
+    width: width * fit / 1086, height: height * fit / 1448 };
+};
 export const READY_CARD_FRAMES = {
   left: {
     frontFrameSrc: asset('cardframe1.png'), backSrc: asset('left_card_back_common.png'),
-    illustrationArea: rect(165, 238, 756, 292), textArea: rect(175, 675, 736, 490),
-    frontAlignment: { scale: 1320 / 1310, y: 7 / 1448 },
+    illustrationArea: rect(170, 215, 746, 615), textArea: rect(170, 940, 746, 280),
+    frontAlignment: { scale: 1320 / 1325, y: 5.384906 / 1448 },
     backAlignment: { scale: 1320 / 1321, y: -.5 / 1448 },
   },
   right: {
     frontFrameSrc: asset('cardframe2.png'), backSrc: asset('right_card_back_common.png'),
-    illustrationArea: rect(165, 286, 756, 250), textArea: rect(175, 675, 736, 510),
-    frontAlignment: { scale: 1320 / 1323, y: -.5 / 1448 },
+    illustrationArea: rect(205, 245, 674, 600, 1084, 1451), textArea: rect(200, 960, 684, 260, 1084, 1451),
+    frontAlignment: { scale: 1320 / (1314 * 1448 / 1451), y: 1.621005 / 1448 },
     backAlignment: { scale: 1320 / 1311, y: -4.5 / 1448 },
   },
 };
@@ -41,7 +47,7 @@ export const READY_CARD_CONTENT = {
     card(3, 'right', '더 꼼꼼해진 부우!', '부우의 탐색이 더 꼼꼼해졌어!\n파수꾼도 하나 더 늘었으니 조심조심!', '두 파수꾼의 감시 범위와 부우의 탐색 경로', 'glow'),
   ],
   4: [
-    card(4, 'left', '스르륵, 투명 펌킨!', '투명망토로 모습을 숨겨봐!\n보이지 않는 틈을 타 사탕을 모으자.', '마법 망토를 두르고 부우 옆에서 사탕을 모으는 펌킨', 'magic'),
+    card(4, 'left', '스르륵, 투명 펌킨!', '[2] 키를 눌러 투명망토로 모습을 숨겨봐!\n보이지 않는 틈을 타 사탕을 모으자.', '마법 망토를 두르고 부우 옆에서 사탕을 모으는 펌킨', 'magic'),
     card(4, 'right', '똑똑! 들를 집이 또 있어!', '이번엔 트릿하우스가 하나 더!\n집집마다 불을 밝히고 탈출하자.', '두 트릿하우스 사이를 이동하는 펌킨'),
   ],
   5: [
