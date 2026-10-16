@@ -28,7 +28,7 @@
 #
 # [구현 메모]
 # - 실행 노드는 모두 중앙 PC에서 돈다. TurtleBot 드라이버·센서·도킹은 로봇에서 이미 실행 중이어야 한다.
-# - 각 부분은 인자로 끌 수 있다: localization, perception, robot, game, navigation, rviz, web.
+# - 각 부분은 인자로 끌 수 있다: localization, perception, robot, game, navigation, pumpkin_nav2, rviz, web.
 # - 저장소 위치는 TOB_REPO → 이 파일의 실제 경로(--symlink-install) 순서로 찾는다.
 #   찾으면 소스의 level1.yaml을 game_manager와 웹 서버에 같은 절대 경로로 넘긴다.
 # - SafetyState 발행자(safety_supervisor)는 아직 없다. 시험용 허가는 test_safety.launch.py로 따로 띄운다.
@@ -51,6 +51,7 @@ PARTS = {
     'robot': '펌킨 velocity_gate·collision_monitor',
     'game': 'game_manager·pumpkin_controller',
     'navigation': 'Boo Nav2·boo_controller',
+    'pumpkin_nav2': 'Pumpkin 복귀용 Nav2·return_home (자동 언도킹·처음 위치·도크 복귀)',
 }
 
 
@@ -78,6 +79,8 @@ def _setup(context):
     actions = [LogInfo(msg=f'저장소: {repo or "찾지 못함 (TOB_REPO 지정)"} / 레벨: {level or "기본값"}')]
 
     on = {p: IfCondition(LaunchConfiguration(p)) for p in PARTS}
+    # level_path를 넘기지 않으면 위에서 선언한 빈 값('')이 그대로 상속되어 return_home이 시작 위치를 못 읽는다
+    level_arg = {'level_path': level} if level else {}
     actions += [
         _include('localization', on['localization'], use_sim_time=use_sim_time),
         _include('perception', on['perception'], use_sim_time=use_sim_time,
@@ -86,7 +89,9 @@ def _setup(context):
                  collision_monitor=LaunchConfiguration('collision_monitor')),
         _include('game', on['game'], use_sim_time=use_sim_time, level_path=level),
         _include('navigation', on['navigation'], namespace='robot1',
-                 use_sim_time=use_sim_time),
+                 use_sim_time=use_sim_time, **level_arg),
+        _include('pumpkin_nav2', on['pumpkin_nav2'], namespace='robot2',
+                 use_sim_time=use_sim_time, **level_arg),
     ]
 
     viz = Path(get_package_share_directory('turtlebot4_viz')) / 'launch/view_navigation.launch.py'

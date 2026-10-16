@@ -11,7 +11,7 @@
 | `launch/perception.launch.py` | 감지 노드, `target_localizer_node`(웹캠 선택) | 감지 담당 |
 | `launch/game.launch.py` | `game_manager`, `pumpkin_controller` | 게임 담당 |
 | `launch/test_safety.launch.py` | 안전 감독 구현 전 시험용: 두 로봇의 이동 허가를 발행 | 시험용, 운용에는 쓰지 않음 |
-| `launch/system.launch.py`, `launch/robot.launch.py` | 중앙 PC 전체 구성, 로봇별 안전 구성(`velocity_gate`·Collision Monitor) | 아직 통합 시험에서 쓰지 않음 |
+| `launch/system.launch.py`, `launch/robot.launch.py` | 중앙 PC 전체 구성(위 launch를 모두 포함, `pumpkin_nav2` 포함), 로봇별 안전 구성(`velocity_gate`·Collision Monitor) | 아직 통합 시험에서 쓰지 않음 |
 | `maps/holloween_boo.*`, `maps/holloween_pumpkin.*` | 지도(두 지도의 좌표계는 같다) | |
 | `config/robots.yaml`, `rviz/game.rviz` | 로봇 설정, RViz 설정 | |
 
@@ -29,6 +29,8 @@ source install/setup.bash
 레벨을 정하려면 `export TOB_LEVEL_PATH=~/Trick_or_Bot/ros2_ws/src/tob_game/config/levels/level1.yaml`처럼 절대 경로를 준다(비우면 `level1.yaml`).
 
 ## 실행 순서 (두 PC 구성)
+
+중앙 PC 한 대에서 모두 켤 때는 아래 1~6번 대신 `ros2 launch tob_bringup system.launch.py` 하나로 실행한다(루트 README의 "실행" 참고). 아래는 PC를 나눠 켤 때의 순서다.
 
 시작 전에 두 로봇이 도크에 들어가 있어야 한다. 이미 켜진 같은 노드가 없는지 먼저 본다.
 
