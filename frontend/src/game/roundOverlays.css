@@ -55,20 +55,25 @@
 .pr-round-guide i { height: 1.3cqw; width: 1px; background: #8c69915c; }
 .pr-round-guide small { display: block; margin-top: 1.41cqw; font-size: 1.2cqw; color: #8e7b9c; }
 
-/* The preparation UI occupies available space beside the real 260px minimap.
-   At wide desktop sizes it is centered; tighter desktops reserve the map rail.
-   The existing dimmer is the parent background, never a layer over the cards. */
+/* Equal side gutters keep the heading and cards on the same screen center.
+   Compact desktops scroll cards below the heading and the minimap. */
 .pr-round-preparing { display: block; width: 100%; min-width: 0; }
-.pr-ready-scroll { position: absolute; inset: 156px 0 150px; width: 100%; min-width: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-color: #9670ac #21102f; }
-.pr-ready-content { min-height: 100%; width: 100%; min-width: 0; padding: 8px max(24px, min(284px, calc(2028px - 100vw))) 16px 24px; display: grid; align-content: center; gap: 20px; color: #fff0d8; font: 500 1rem 'TOB Gmarket', 'Noto Sans KR', sans-serif; }
+/* Only the card pane scrolls here; offscreen HUD decorations must not let
+   scrollIntoView shift the entire game sideways. */
+.pr-screen:has(.pr-ready-presentation:not([data-flow='page'])) { overflow: clip; }
+.pr-ready-presentation { position: absolute; inset: 156px 0 150px; min-width: 0; display: flex; flex-direction: column; }
+.pr-ready-scroll { width: 100%; min-width: 0; min-height: 0; flex: 1; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; scrollbar-color: #9670ac #21102f; }
+.pr-ready-heading { flex: none; padding: 16px 16px 8px; color: #fff0d8; font: 500 1rem 'TOB Gmarket', 'Noto Sans KR', sans-serif; }
+.pr-ready-heading .pr-round-count { width: 100%; grid-template-columns: minmax(0, 1fr); }
+.pr-ready-heading .pr-start-art { max-width: 100%; }
+.pr-ready-presentation[data-flow='split'] > .pr-ready-heading { min-height: max(0px, calc(var(--pr-ready-map-height) - 124px)); }
+@media (min-width: 896px) {
+  .pr-ready-heading .pr-ready-center { max-width: calc(100vw - 568px); margin-inline: auto; }
+}
+.pr-ready-content { min-height: 100%; width: 100%; min-width: 0; padding: 8px 24px 16px; display: grid; align-content: center; gap: 20px; color: #fff0d8; font: 500 1rem 'TOB Gmarket', 'Noto Sans KR', sans-serif; }
 .pr-ready-layout { --pr-ready-card-width: max(540px, var(--pr-ready-card-min)); width: min(calc(2 * var(--pr-ready-card-width) + 17rem + 48px), 100%); margin-inline: auto; display: grid; grid-template-areas: 'left center right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr) 17rem minmax(var(--pr-ready-card-min), 1fr); align-items: center; gap: 24px; }
-.pr-ready-layout[data-layout='pair'] { max-width: calc(2 * var(--pr-ready-card-width) + 24px); grid-template-areas: 'center center' 'left right'; grid-template-columns: repeat(2, minmax(var(--pr-ready-card-min), 1fr)); }
-.pr-ready-layout[data-layout='rail'] { max-width: calc(2 * var(--pr-ready-card-width) + 24px); grid-template-areas: 'left right'; grid-template-columns: repeat(2, minmax(var(--pr-ready-card-min), 1fr)); }
-.pr-ready-scroll[data-layout='rail'] .pr-ready-content { align-content: start; }
-.pr-ready-layout[data-layout='rail'] .pr-ready-center { position: fixed; right: 14px; top: calc(var(--pr-ready-map-height) + 48px); width: 260px; gap: 20px; }
-.pr-ready-layout[data-layout='rail'] .pr-start-art { width: 260px; }
-.pr-ready-layout[data-layout='rail'] .pr-ready-card-copy { align-items: flex-start; }
-.pr-ready-layout[data-layout='column'] { max-width: var(--pr-ready-card-width); grid-template-areas: 'center' 'left' 'right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr); }
+.pr-ready-layout[data-layout='pair'] { max-width: calc(2 * var(--pr-ready-card-width) + 24px); grid-template-areas: 'left right'; grid-template-columns: repeat(2, minmax(var(--pr-ready-card-min), 1fr)); }
+.pr-ready-layout[data-layout='column'] { max-width: var(--pr-ready-card-width); grid-template-areas: 'left' 'right'; grid-template-columns: minmax(var(--pr-ready-card-min), 1fr); }
 /* Shorter copy panels can require a card wider than a small phone. Keep that
    measured width readable and allow panning within the card content only. */
 .pr-ready-scroll[data-layout='column'] .pr-ready-content { overflow-x: auto; scrollbar-color: #9670ac #21102f; }
@@ -99,41 +104,26 @@
 .pr-ready-content .pr-round-guide i { height: 14px; }
 .pr-ready-content .pr-round-guide small { margin-top: 10px; font-size: .75rem; }
 .pr-ready-content.pr-ready-instructions { position: absolute; left: max(560px, calc((100% - 700px) / 2)); right: 110px; bottom: 26px; width: auto; max-width: 700px; min-height: 0; display: block; padding: 0; }
-@media (min-width: 1271px) and (min-height: 701px) {
-  .pr-ready-scroll[data-layout='row'] { overflow: visible; }
-  .pr-ready-scroll[data-layout='row'] .pr-ready-content { padding-block: 0; }
-}
-/* Flow layout prevents clipped copy at narrow widths, low heights and large
-   font settings. Start stays first and is always reachable through scrolling. */
+.pr-ready-presentation[data-flow='row'] > .pr-ready-scroll { overflow: visible; }
+.pr-ready-presentation[data-flow='row'] .pr-ready-content { padding-block: 0; }
+/* Narrow screens share a vertical scroller; cards can still pan horizontally. */
+.pr-ready-presentation[data-flow='stack'] { top: calc(var(--pr-ready-map-height) + 168px); bottom: 160px; overflow: auto; scrollbar-gutter: stable both-edges; scrollbar-color: #9670ac #21102f; }
+.pr-ready-presentation[data-flow='stack'] > .pr-ready-scroll,
+.pr-ready-presentation[data-flow='page'] > .pr-ready-scroll { flex: none; overflow: visible; }
+.pr-ready-presentation[data-flow='stack'] .pr-ready-content,
+.pr-ready-presentation[data-flow='page'] .pr-ready-content { min-height: 0; }
+/* Low heights and enlarged copy need page scrolling instead of a card pane
+   too short to read. The initial HUD area scrolls away with the page. */
+.pr-screen:has(.pr-ready-presentation[data-flow='page']) { overflow-y: auto; overflow-x: hidden; display: block; }
+.pr-round-preparing:has(.pr-ready-presentation[data-flow='page']) { position: relative; inset: auto; min-height: 100dvh; }
+.pr-ready-presentation[data-flow='page'] { position: relative; inset: auto; min-height: 100dvh; padding-top: max(100dvh, calc(var(--pr-ready-map-height) + 184px)); }
+.pr-ready-presentation[data-flow='page'] .pr-ready-content { padding-bottom: 32px; }
 @media (max-width: 1270px) {
   .pr-ready-center { gap: 16px; }
-}
-@media (max-width: 895px) {
-  .pr-ready-scroll, .pr-ready-scroll[data-layout] { top: calc(var(--pr-ready-map-height) + 156px); bottom: 160px; }
-  .pr-ready-content { padding-inline: 24px; }
 }
 @media (max-width: 680px) {
   .pr-ready-content { padding-inline: 16px; }
   .pr-ready-scroll[data-layout='column'] .pr-ready-content { padding-inline: 0; }
-}
-@media (max-height: 700px) {
-  .pr-ready-scroll { inset-block: 150px 130px; }
-  .pr-ready-content { align-content: start; }
-}
-@media (max-height: 700px) {
-  /* A portrait minimap plus HUD can occupy the entire short viewport. Scroll
-     that initial HUD area away with the page rather than making a zero-height
-     nested scrollport. This is scoped to the preparation screen only. */
-  .pr-screen:has(.pr-round-preparing) { overflow-y: auto; overflow-x: hidden; display: block; }
-  .pr-round-preparing { position: relative; inset: auto; min-height: 100dvh; }
-  .pr-ready-scroll, .pr-ready-scroll[data-layout] { position: relative; inset: auto; overflow: visible; padding-top: max(100dvh, calc(var(--pr-ready-map-height) + 184px)); }
-  .pr-ready-content { padding-bottom: 32px; }
-}
-@media (max-width: 895px) and (min-height: 701px) and (max-height: 760px) {
-  .pr-screen:has(.pr-round-preparing) { overflow-y: auto; overflow-x: hidden; display: block; }
-  .pr-round-preparing { position: relative; inset: auto; min-height: 100dvh; }
-  .pr-ready-scroll, .pr-ready-scroll[data-layout] { position: relative; inset: auto; overflow: visible; padding-top: max(100dvh, calc(var(--pr-ready-map-height) + 184px)); }
-  .pr-ready-content { padding-bottom: 32px; }
 }
 
 .pr-gameover-overlay { background: radial-gradient(ellipse at 50% 42%, #170a2f95 0%, #12081ed6 75%, #0c0612ee 100%); backdrop-filter: blur(3px); }
