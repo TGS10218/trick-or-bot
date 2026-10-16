@@ -32,54 +32,78 @@ function StartButton({ onStart }) {
 // largest minimum and the row rearranges when its available space is smaller.
 function PreparationLayout({ session, readySessionKey, title, guide, onStart }) {
   const layoutRef = useRef(null);
-  const [fit, setFit] = useState({ minimum: 0, layout: 'row' });
+  const headingRef = useRef(null);
+  const [fit, setFit] = useState({ minimum: 0, layout: 'row', flow: 'row' });
   useLayoutEffect(() => {
     const layout = layoutRef.current;
     const measure = () => {
       const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
       let minimum = Math.max(19 * rootSize, fit.minimum);
+      let copyHeight = 0;
       for (const copy of layout.querySelectorAll('.pr-ready-card-copy')) {
         const content = copy.firstElementChild;
+        copyHeight = Math.max(copyHeight, content.offsetHeight);
         const ratio = content.offsetHeight / copy.clientHeight;
         if (ratio > 1.01) minimum = Math.max(minimum, Math.ceil(copy.closest('.pr-ready-card').clientWidth * Math.sqrt(ratio)) + 4);
       }
       const width = layout.parentElement.clientWidth;
-      // Use the prospective row padding even when currently stacked, so a
-      // layout change cannot alternate between two different width budgets.
-      const sidePadding = window.innerWidth > 895 ? Math.max(24, Math.min(284, 2028 - window.innerWidth)) : 24;
-      const rowAvailable = width - 24 - sidePadding;
+      // All arrangements share a screen center and equal horizontal padding.
+      const rowAvailable = width - 48;
       const rowHeight = window.innerHeight - 306; // top HUD and bottom guide/status rails
       const preferred = Math.max(540, minimum); // about 1.5 × the previous desktop cards
       const pairMinimum = Math.max(456, minimum);
       const pairFits = rowAvailable >= 2 * pairMinimum + 24;
-      const mapHeight = 260 * (session.map?.h ?? 1) / (session.map?.w ?? 1);
-      const startFitsBelowMap = window.innerWidth > 895 && rootSize <= 16 && window.innerHeight - mapHeight >= 360;
       const arrangement = rowAvailable >= 2 * preferred + 17 * rootSize + 48 && preferred * 4 / 3 <= rowHeight ? 'row'
-        : pairFits ? (startFitsBelowMap ? 'rail' : 'pair') : 'column';
-      setFit(previous => previous.minimum === minimum && previous.layout === arrangement ? previous : { minimum, layout: arrangement });
+        : pairFits ? 'pair' : 'column';
+      const mapHeight = 260 * (session.map?.h ?? 1) / (session.map?.w ?? 1);
+      const paneTop = Math.max(156 + (headingRef.current?.offsetHeight ?? 0), mapHeight + 32);
+      const pageFlow = window.innerHeight <= 700 || (window.innerWidth <= 895 && window.innerHeight <= 780)
+        || (window.innerWidth > 895 && window.innerHeight - 150 - paneTop < copyHeight + 48);
+      const flow = arrangement === 'row' ? 'row' : pageFlow ? 'page' : window.innerWidth <= 895 ? 'stack' : 'split';
+      setFit(previous => previous.minimum === minimum && previous.layout === arrangement && previous.flow === flow
+        ? previous : { minimum, layout: arrangement, flow });
     };
     const observer = new ResizeObserver(measure);
     observer.observe(layout.parentElement);
+    if (headingRef.current) observer.observe(headingRef.current);
     for (const copy of layout.querySelectorAll('.pr-ready-card-copy')) {
       observer.observe(copy); observer.observe(copy.firstElementChild);
     }
     window.addEventListener('resize', measure);
     measure();
     return () => { observer.disconnect(); window.removeEventListener('resize', measure); };
-  }, [fit.minimum]);
-  return <><div className="pr-ready-scroll" data-layout={fit.layout}>
-    <div className="pr-ready-content">
-      <div ref={layoutRef} className="pr-ready-layout" data-layout={fit.layout} style={{ '--pr-ready-card-min': `${fit.minimum || 304}px` }}>
-        <div className="pr-ready-center">
-          {title}
-          <div className="pr-round-count"><StartButton onStart={onStart} /></div>
+  }, [fit.minimum, fit.layout]);
+  useLayoutEffect(() => {
+    // Oversized phone cards start centered; subsequent manual panning is free.
+    const content = layoutRef.current.parentElement;
+    const centerCards = () => {
+      const cards = layoutRef.current.getBoundingClientRect();
+      const viewport = content.getBoundingClientRect();
+      content.scrollLeft = fit.layout === 'column'
+        ? Math.max(0, content.scrollLeft + cards.x + cards.width / 2 - viewport.x - content.clientLeft - content.clientWidth / 2)
+        : 0;
+    };
+    centerCards();
+    window.addEventListener('resize', centerCards);
+    return () => window.removeEventListener('resize', centerCards);
+  }, [fit.minimum, fit.layout, fit.flow]);
+  const center = <div className="pr-ready-center">
+    {title}
+    <div className="pr-round-count"><StartButton onStart={onStart} /></div>
+  </div>;
+  return <><div className="pr-ready-presentation" data-layout={fit.layout} data-flow={fit.flow}>
+    {fit.layout !== 'row' && <div ref={headingRef} className="pr-ready-heading">{center}</div>}
+    <div className="pr-ready-scroll" data-layout={fit.layout}>
+      <div className="pr-ready-content">
+        <div ref={layoutRef} className="pr-ready-layout" data-layout={fit.layout} style={{ '--pr-ready-card-min': `${fit.minimum || 304}px` }}>
+          {fit.layout === 'row' && center}
+          <ReadyCards key={`${readySessionKey ?? ''}:${session.lv}`} level={session.lv} />
         </div>
-        <ReadyCards key={`${readySessionKey ?? ''}:${session.lv}`} level={session.lv} />
+        {fit.layout !== 'row' && guide}
       </div>
-      {!['row', 'rail'].includes(fit.layout) && guide}
     </div>
   </div>
-    {['row', 'rail'].includes(fit.layout) && <div className="pr-ready-content pr-ready-instructions">{guide}</div>}
+    {fit.layout === 'row' && <div className="pr-ready-content pr-ready-instructions">{guide}</div>}
   </>;
 }
 
