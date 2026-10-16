@@ -15,7 +15,7 @@ TurtleBot4 두 대가 실제 무대 위에서 술래잡기를 합니다.
 제한 시간 안에 사탕 3개를 모아 탈출구에 도착하면 클리어입니다. 레벨은 1~5까지 있고, 레벨이 오를수록 부우가 똑똑해집니다.
 
 <p align="center">
-  <img src="docs/media/hero.gif" width="720" alt="대표 시연: 웹 조작 화면 + 실물 무대">
+  <img src="docs/media/full-run-timelapse.gif" width="720" alt="대표 시연: 웹 조작 화면 + 실물 무대">
   <br><sub>▶ <a href="#">전체 시연 영상</a> <!-- TODO: 영상 링크 --></sub>
 </p>
 
