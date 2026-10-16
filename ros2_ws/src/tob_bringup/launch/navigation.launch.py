@@ -91,6 +91,17 @@ def generate_launch_description():
         condition=IfCondition(LaunchConfiguration('nav2_watchdog')),
         output='screen')
 
+    # 상대 로봇 몸 크기의 가상 장애물(점 고리)을 local costmap에 알린다. 2D 라이다는 상대 로봇을 가는 기둥으로만 봐서(2026-10-15 기록)
+    # Boo와 Pumpkin이 서로 닿을 때까지 다가갔다. 게임 RUNNING에서는 빈 구름을 내므로 추격에는 영향이 없다.
+    peer_obstacle = Node(
+        package='tob_control',
+        executable='peer_obstacle_node',
+        name='peer_obstacle',
+        namespace=namespace,
+        parameters=[LaunchConfiguration('control_params'), {'use_sim_time': use_sim_time}],
+        condition=IfCondition(LaunchConfiguration('peer_obstacle')),
+        output='screen')
+
     return LaunchDescription([
         OpaqueFunction(function=_super_client_guard),       # 값을 바꾸기 전에 원래 값을 보고 안내한다
         SetEnvironmentVariable('ROS_SUPER_CLIENT', 'False'),
@@ -110,10 +121,14 @@ def generate_launch_description():
         DeclareLaunchArgument('nav2_watchdog', default_value='true',
                               choices=['true', 'false'],
                               description='Nav2 lifecycle manager가 active가 안 되면 다시 시작하는 감시 노드를 함께 실행할지'),
+        DeclareLaunchArgument('peer_obstacle', default_value='true',
+                              choices=['true', 'false'],
+                              description='상대 로봇(Pumpkin) 위치를 가상 장애물로 local costmap에 알리는 노드를 함께 실행할지'),
         DeclareLaunchArgument('level_path', default_value=_default_level(),
                               description='레벨 YAML(시작 위치·도크 앞 계산). 기본: 환경변수 TOB_LEVEL_PATH 또는 level1.yaml'),
         nav2,
         watchdog,
+        peer_obstacle,
         controller,
         return_home,
     ])

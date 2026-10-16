@@ -170,3 +170,45 @@ def test_exit_shift_x가_음수면_x_음의_방향():
     n._exit_shift_x = -0.3
     n._exit_start_fn()
     assert abs(n._exit_cur_dist - 0.3) < 1e-9 and abs(n._exit_cur_heading - math.pi) < 1e-9
+
+
+def _게임_상태_노드():
+    """_on_game·_want_return만 시험하려고 만든 가짜 node."""
+    from types import SimpleNamespace
+    from tob_control.return_home_node import ReturnHomeNode
+
+    class Time:
+        def __init__(self, ns): self.nanoseconds = ns
+        def __sub__(self, o): return Time(self.nanoseconds - o.nanoseconds)
+
+    n = SimpleNamespace(_game=None, _game_rx=None, _quit_return=False, _auto=True, _rearm=False, _returned_round=None,
+                        _latched=False, _manual=False, _game_timeout=2.0, log=[])
+    n.get_clock = lambda: SimpleNamespace(now=lambda: Time(0))
+    n.get_logger = lambda: SimpleNamespace(info=lambda m: n.log.append(m), warn=lambda m: n.log.append(m))
+    n._age_s = lambda rx: 0.0 if rx is not None else float('inf')
+    n._game_running = lambda: ReturnHomeNode._game_running(n)
+    n.send = lambda phase, rid='r1': ReturnHomeNode._on_game(n, SimpleNamespace(phase=phase, round_id=rid))
+    n.want = lambda: ReturnHomeNode._want_return(n)
+    return n
+
+
+def test_일시정지_중_종료하면_도크로_복귀한다():
+    from tob_interfaces.msg import GameState
+    n = _게임_상태_노드()
+    n.send(GameState.RUNNING)
+    n.send(GameState.PAUSED)
+    assert not n.want()                      # 일시정지 중에는 복귀하지 않는다(재개할 수 있다)
+    n.send(GameState.READY, '')              # 웹의 '종료' = RESET → READY, round_id 빈 값
+    assert n.want()
+
+
+def test_진행_중_종료도_복귀하고_처음부터_READY이면_복귀하지_않는다():
+    from tob_interfaces.msg import GameState
+    n = _게임_상태_노드()
+    n.send(GameState.READY, '')
+    assert not n.want()                      # 게임을 한 적 없는 READY
+    n.send(GameState.RUNNING)
+    n.send(GameState.READY, '')
+    assert n.want()
+    n.send(GameState.RUNNING, 'r2')          # 새 게임이 시작되면 중도 종료 표시는 지워진다
+    assert not n._quit_return and not n.want()

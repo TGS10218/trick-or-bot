@@ -68,9 +68,16 @@ def _setup(context):
         parameters=[{'use_sim_time': LaunchConfiguration('use_sim_time')}],
         condition=IfCondition(LaunchConfiguration('nav2_watchdog')))
 
+    # 상대 로봇(Boo) 위치를 가상 장애물로 local costmap에 알린다(Boo가 라이다에 가는 기둥으로만 보여 몸이 닿을 때까지 다가가던 문제, 2026-10-15)
+    peer_obstacle = Node(
+        package='tob_control', executable='peer_obstacle_node', name='peer_obstacle', namespace=ns, output='screen',
+        parameters=[LaunchConfiguration('control_params'), {'use_sim_time': LaunchConfiguration('use_sim_time')}],
+        condition=IfCondition(LaunchConfiguration('peer_obstacle')))
+
     return [
         return_home,
         watchdog,
+        peer_obstacle,
         server('controller_server', [('cmd_vel', cmd_vel)]),
         server('planner_server'),
         server('behavior_server', [('cmd_vel', cmd_vel)]),
@@ -114,6 +121,8 @@ def generate_launch_description():
                               description='Pumpkin 복귀 노드를 함께 실행할지(시작 때 자동 언도킹·처음 위치, 게임 종료 뒤 탈출존에서 빠져나와 도크 복귀)'),
         DeclareLaunchArgument('nav2_watchdog', default_value='true', choices=['true', 'false'],
                               description='Nav2 lifecycle manager가 시작에 실패하면 RESET → STARTUP을 다시 요청하는 감시 노드를 함께 실행할지'),
+        DeclareLaunchArgument('peer_obstacle', default_value='true', choices=['true', 'false'],
+                              description='상대 로봇(Boo) 위치를 가상 장애물로 local costmap에 알리는 노드를 함께 실행할지'),
         DeclareLaunchArgument('control_params',
                               default_value=PathJoinSubstitution([control_share, 'config', 'control.yaml'])),
         DeclareLaunchArgument('level_path', default_value=_default_level()),

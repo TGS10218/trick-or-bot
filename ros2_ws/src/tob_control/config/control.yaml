@@ -22,8 +22,8 @@
       goal_min_interval_s: 0.5     # 새 목표를 보내는 최소 간격 [s]
       chase_standoff_m: 0.67       # 추격 정지 거리 [m]: 경로상 남은 거리가 이 값 이하면 목표를 취소하고 그 자리에서 기다린다.
                                    # 🔴 Boo가 펌킨 플레이트 위 호박 바구니를 인식할 수 있는 최소 간격은 0.63 m다(사용자 보고 2026-10-11).
-                                   #   이보다 가까이 가면 감지가 끊겨 추격·잡힘이 모두 풀린다. 잡힘 거리는 0.70 m(level1.yaml, 개발팀장 동의)라서
-                                   #   Boo가 설 자리는 0.63~0.70 m 구간이다. 정지 거리를 그 가운데(0.67 m)로 둬서, 멈출 때 조금 밀리거나
+                                   #   이보다 가까이 가면 감지가 끊겨 추격·잡힘이 모두 풀린다. 잡힘 거리는 0.80 m(level1.yaml, 2026-10-15 0.70→0.80)라서
+                                   #   Boo가 설 자리는 0.63~0.80 m 구간이다. 정지 거리를 그 가운데(0.67 m)로 둬서, 멈출 때 조금 밀리거나
                                    #   위치가 몇 cm 흔들려도 두 한계를 넘지 않게 한다. 멈춘 뒤에도 잡힘 거리 밖이면 아래 접근 보정이
                                    #   0.01 m씩 더 다가간다(최소 chase_min_standoff_m).
                                    #   (이전 값 0.45 m는 감지 한계 안쪽이라 잡힘이 성립할 수 없었다. 안전 정지 거리 0.64 m보다는 3 cm 바깥이다 [확인])
@@ -160,11 +160,11 @@
 
       # --- 잡힘(피격) 감시와 접근 보정 ---
       # Boo는 하트를 깎는 메시지를 보내지 않는다. 게임 관리 노드(tob_game)가 /tob/target/observation만 보고
-      # "거리 <= rules.capture.distance_m(0.70 m)인 유효 관측이 rules.capture.hold_s(2.0 s) 이어지면 HIT,
+      # "거리 <= rules.capture.distance_m(0.80 m, 2026-10-15 0.70→0.80)인 유효 관측이 rules.capture.hold_s(2.0 s) 이어지면 HIT,
       #  쿨다운 cooldown_s(3.0 s) 뒤에도 계속 가까우면 또 HIT"로 판정한다(config/levels/level1.yaml, docs/interfaces.md §8.4).
       # Boo는 그 조건을 채우는 자리에 서서 펌킨이 계속 보이게 하는 것까지 맡는다. 아래는 그것을 돕는 설정이다.
       capture_monitor: true          # 같은 규칙을 Boo 쪽에서도 세어 로그([잡힘 감시], [잡힘 조건 충족], [HIT 없음], [피격 HIT 확인])를 남긴다
-      level_path: ''                 # 비우면 환경변수 TOB_LEVEL_PATH(공통 레벨 YAML)를 읽는다. 둘 다 없으면 기본값 0.70 m / 2.0 s / 3.0 s
+      level_path: ''                 # 비우면 환경변수 TOB_LEVEL_PATH(공통 레벨 YAML)를 읽는다. 둘 다 없으면 기본값 0.80 m / 2.0 s / 3.0 s
       # --- 충돌 예방과 거짓 감지 거르기 (2026-10-13 통합 시험 실측) ---
       # 실측(bag_real43): 멈추라는 판단 뒤에도 0.12 m 더 가서 0.55 m에 섰고, 정지 거리 안에서 펌킨을 다시 볼 때마다 새 목표를 보내
       # 0.2 m씩 밀고 들어갔으며, 수색이 펌킨의 '중심'을 향해 가서 두 로봇 중심 거리가 0.38 m(닿는 거리)까지 줄었다.
@@ -175,7 +175,7 @@
                                      # 실측: 펌킨이 Boo 뒤라 보일 수 없을 때의 감지 55건은 0.50~0.84(중앙값 0.66), 정면 ±20°의 감지 1254건은 5퍼센타일 0.88·중앙값 0.95
       chase_min_standoff_m: 0.64     # 접근 보정으로 정지 거리를 줄여도 이 거리보다 가까이는 가지 않는다 [m]. 감지 최소 간격 0.63 m(그보다 가까우면 호박 바구니가 안 보인다)보다 1 cm 크게
       capture_creep_after_s: 1.0     # 정지했는데 거리가 잡힘 기준 밖인 상태가 이 시간[s] 이어지면 정지 거리를 capture_creep_step_m 줄여 다시 접근한다
-      capture_creep_step_m: 0.01     # 접근 보정 한 번에 줄이는 정지 거리 [m]. 잡힘 구간(0.63~0.70 m)이 좁아 작게 둔다
+      capture_creep_step_m: 0.01     # 접근 보정 한 번에 줄이는 정지 거리 [m]. 잡힘 구간(0.63~0.80 m)이 좁아 작게 둔다
       capture_report_s: 1.0          # 추격 중 [잡힘 감시] 로그를 남기는 간격 [s]
       capture_hit_grace_s: 1.5       # 조건을 채운 뒤 이 시간[s] 안에 HIT가 안 오면 [HIT 없음] 경고를 남긴다
       round_confirm_msgs: 3          # 새 round_id를 이 횟수만큼 연속으로 받아야 라운드 변경으로 본다(발행자가 둘이라 값이 번갈아 와도 초기화가 반복되지 않게)
@@ -195,7 +195,13 @@
     auto_on_game_end: true                 # 게임이 끝나면 자동으로 복귀한다(false면 명시적 요청만)
     start_delay_s: 1.5                     # 요청을 확인한 뒤 이만큼 기다렸다 시작한다(Boo 컨트롤러가 먼저 자기 목표를 취소할 시간) [s]
     stage_offset_m: 0.0                    # 시작 자리에서 시작 방향으로 더 나와 서는 거리 [m]
-    stage_reach_m: 0.35                    # 위치추정이 도크 앞 목표에서 이 거리[m] 안이고 방향도 맞으면 Nav2 이동 없이 바로 도킹한다(0이면 항상 이동)
+    # 🔴 도크 앞 목표를 도크 축(x -3.48)에 맞춘다 (2026-10-15 실측 bag_real49_261015_181359 / bag_real49_261015_143123).
+    #   기존 목표 (-3.37, -1.61)은 순찰 첫 지점이라 도크 축에서 0.11 m 벗어나 있고, Nav2 도착 허용 오차(xy_goal_tolerance 0.25 m) 때문에
+    #   +x 쪽에서 오면 실제로 x -3.21~-3.25(도크 축에서 0.23~0.27 m)에 선다. 도킹 요청 시작 위치와 결과: 도크 축에서 0.20 m 이내(x -3.30~-3.40)면 성공 4건,
+    #   0.23 m 이상(x -3.21~-3.25)이면 실패 6건. y 거리는 영향이 없었다(성공은 y -1.38~-1.58, 실패는 y -1.50~-1.58).
+    #   그래서 x를 도크 축보다 2 cm 더 -x로 둔다: +x 쪽 도착 오차 0.00~0.15 m가 더해져도 도크 축에서 0.17 m 이내다. y와 방향은 그대로 둔다.
+    stage_xy_yaw: [-3.50, -1.61, -1.5708]
+    stage_reach_m: 0.15                    # (0.35→0.15, 2026-10-15: 0.35이면 도크 축에서 0.25 m 벗어난 자리도 '이미 도크 앞'으로 보고 이동 없이 도킹해 실패했다) 위치추정이 도크 앞 목표에서 이 거리[m] 안이고 방향도 맞으면 Nav2 이동 없이 바로 도킹한다(0이면 항상 이동)
     stage_reach_yaw_deg: 40.0              # 위 판단에서 허용하는 방향 차이 [도]
     auto_undock: true                      # 시작 직후 도킹 상태이고 게임이 진행 중이 아니면 Undock을 한 번 실행한다(이어서 아래 처음 위치 자동 알림이 동작)
     exit_move_enabled: false               # Boo는 탈출존이 없다
@@ -266,3 +272,20 @@ pumpkin_controller:
     game_state_timeout_s: 1.0    # GameState를 이만큼 못 받으면 조작 중지 (game_manager state_period_s 0.1초 기준) [조정 필요]
     request_max_age_s: 0.5       # 만든 지 이만큼 지난 이동 요청은 넘기지 않는다
     check_rate_hz: 10.0          # 게임 상태 만료 검사 주기
+
+# 상대 로봇 가상 장애물 (tob_control/peer_obstacle_node.py)
+# 2D 라이다는 상대 로봇의 몸을 가는 기둥(점 4~7개, 지름 0.03~0.24 m)으로만 본다. 몸 지름은 0.378 m라서, 상대 위치를 중심으로 한 점 고리를
+# local costmap의 관측 출처로 넣어 DWB가 상대 몸 안으로 들어가지 않게 한다. 고리 반지름은 "내 footprint 반지름 + 고리 반지름 ≈ 0.41 m"가 되게 정했다
+# (닿는 거리 0.378 m + 여유 약 3 cm).
+/robot1/peer_obstacle:
+  ros__parameters:
+    peer_pose_topic: /tob/pumpkin/pose
+    ring_radius_m: 0.26        # Boo local costmap footprint 반지름 0.151 m + 0.26 = 0.41 m
+    ring_points: 36            # 비용 지도 칸(0.06 m)보다 촘촘하게(둘레 1.63 m / 36 = 0.045 m)
+    ring_z_m: 0.19             # 라이다 면 높이(base_link→rplidar_link z 0.193 m). 다르면 voxel 층의 scan 광선이 지우지 못한다
+/robot2/peer_obstacle:
+  ros__parameters:
+    peer_pose_topic: /tob/boo/pose
+    ring_radius_m: 0.22        # Pumpkin local costmap footprint 반지름 0.189 m + 0.22 = 0.41 m
+    ring_points: 36
+    ring_z_m: 0.19

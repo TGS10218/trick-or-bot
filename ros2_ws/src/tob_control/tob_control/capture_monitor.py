@@ -4,7 +4,7 @@
 Boo는 펌킨에게 "공격 메시지"를 보내지 않는다. 하트를 깎는 판정은 게임 관리 노드(tob_game/game_manager_node.py,
 tob_game/rules.py의 apply_capture)가 /tob/target/observation만 보고 한다(docs/interfaces.md §8.4,
 config/levels/level1.yaml의 rules.capture 주석):
-  ① 유효한 관측(detected, map_valid)의 distance_m이 capture.distance_m(0.70 m) 이하이고
+  ① 유효한 관측(detected, map_valid)의 distance_m이 capture.distance_m(0.80 m) 이하이고
   ② 그 상태가 끊기지 않고 capture.hold_s(2.0 s) 동안 이어지면 HIT(하트 damage_hp만큼 감소)
   ③ 피격 직후 capture.cooldown_s(3.0 s) 동안은 추가 피격이 없고, 쿨다운이 끝난 뒤 조건이 계속 이어지면
      hold_s를 새로 세어 또 HIT. (그래서 "한 번 맞고, 여전히 가까우면 일정 시간 뒤 또 맞는" 동작이 된다.)
@@ -27,8 +27,8 @@ from typing import Optional, Tuple
 
 @dataclass
 class CaptureRule:
-    """level1.yaml의 rules.capture와 같은 값. 기본값은 2026-10-11 운영 규칙이다(0.70 m: Boo가 호박 바구니를 인식할 수 있는 최소 간격 0.63 m보다 7 cm 크게)."""
-    distance_m: float = 0.70    # 두 로봇 지도 위치 기준점 사이 평면 거리(표면 간 거리가 아니다) [m]
+    """level1.yaml의 rules.capture와 같은 값. 기본값은 운영 규칙이다(2026-10-11 0.70 m, 2026-10-15 0.80 m: Boo가 호박 바구니를 인식할 수 있는 최소 간격 0.63 m보다 17 cm 크게)."""
+    distance_m: float = 0.80    # 두 로봇 지도 위치 기준점 사이 평면 거리(표면 간 거리가 아니다) [m]
     hold_s: float = 2.0         # 위 조건이 끊기지 않고 이어져야 하는 시간 [s]
     cooldown_s: float = 3.0     # 피격 직후 추가 피격을 막는 시간 [s]
 
