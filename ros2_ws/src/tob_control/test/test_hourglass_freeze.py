@@ -91,7 +91,7 @@ def test_server_freeze_cancels_navigation_and_spin_once_and_suspends_fsm():
     assert node._fsm._state_s == pytest.approx(0.1), 'frozen wall time never reaches FSM'
 
 
-@pytest.mark.parametrize('phase', [GameState.PAUSED, GameState.READY, GameState.CLEARED, GameState.FAILED])
+@pytest.mark.parametrize('phase', [GameState.READY, GameState.CLEARED, GameState.FAILED])
 def test_effect_end_in_non_running_phase_never_resumes_motion(phase):
     node, clock = controller()
     receive(node, True)
@@ -102,6 +102,24 @@ def test_effect_end_in_non_running_phase_never_resumes_motion(phase):
     assert not node._moving_enabled
     assert node._fsm.behavior == Behavior.IDLE
     assert node._frozen_target is None
+
+
+def test_user_pause_freezes_like_hourglass_and_resume_restores_state():
+    # 웹 일시정지(PAUSED)는 모래시계처럼 동결한다: FSM 상태·의심 게이지가 그대로 남고, 재개(RUNNING)하면 이어서 간다
+    node, clock = controller()
+    node._fsm.suspicion = 0.4
+    before = dict(node._fsm.__dict__)
+    receive(node, False, GameState.PAUSED)
+    for i in range(1, 51):
+        clock.ns = 1_000_000_000 + i * 100_000_000
+        node._tick()
+    assert node._fsm.__dict__ == before and node._fsm.suspicion == 0.4
+    assert not node.sent and not node._moving_enabled
+    receive(node, False, GameState.RUNNING)
+    clock.ns += 100_000_000
+    node._tick()
+    assert node.sent == [(2.0, 3.0)]
+    assert node._fsm.suspicion == 0.4
 
 
 def test_already_frozen_first_state_does_not_start_patrol_or_spin():

@@ -119,7 +119,7 @@ local_costmap:
         z_voxels: 16
         max_obstacle_height: 2.0
         mark_threshold: 0
-        observation_sources: scan
+        observation_sources: scan peer
         scan:
           topic: scan
           max_obstacle_height: 2.0
@@ -129,6 +129,17 @@ local_costmap:
           raytrace_max_range: 3.0
           raytrace_min_range: 0.0
           obstacle_max_range: 2.5
+          obstacle_min_range: 0.0
+        # 상대 로봇 몸 크기의 가상 장애물 고리(peer_obstacle_node). 마킹만 한다(지우는 것은 scan이 한다). 구름의 좌표계가 map이라
+        # 센서 원점이 지도 원점이 되므로 obstacle_max_range를 넉넉히 둔다
+        peer:
+          topic: /robot1/peer_obstacles     # TB4 launch는 scan만 /robot1/scan으로 다시 잇는다(local_costmap/scan → scan). 상대 이름은 앞이 '/'인 절대 이름으로 써야 한다
+          min_obstacle_height: 0.0
+          max_obstacle_height: 2.0
+          clearing: false
+          marking: true
+          data_type: "PointCloud2"
+          obstacle_max_range: 100.0
           obstacle_min_range: 0.0
       static_layer:
         plugin: "nav2_costmap_2d::StaticLayer"
