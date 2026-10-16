@@ -194,14 +194,60 @@ export ROS_SUPER_CLIENT=False                    # launch 터미널은 False (Tr
 | `ROS_SUPER_CLIENT` | launch `False` / 확인용 `True` | `ros2 topic list`는 `True` 터미널에서 |
 
 > 디스커버리 서버가 먼저 켜져 있어야 합니다: `fastdds discovery --server-id 0 --ip-address 192.168.107.22 --port 11811`
+>
+> 처음 설정하거나 토픽이 안 보일 때: [Discovery 설정 가이드](docs/discovery-setup.md)
+
+시작 전에 두 로봇이 도크에 들어가 있어야 합니다. 이미 켜진 같은 노드가 없는지 먼저 봅니다(`ros2 node list`).
+
+### 단계별 실행 (실물 로봇 권장)
+
+한 단계씩 올리고, **확인이 끝난 뒤 다음 터미널을 켭니다.** 확인 명령은 별도의 확인용 터미널(`ROS_SUPER_CLIENT=True`)에서 실행합니다.
+
+| 터미널 | 실행 | 다음 단계로 넘어가는 조건 |
+| --- | --- | --- |
+| 0 | 디스커버리 서버 (서버 PC) | 두 로봇의 `scan`에 값이 들어옴 |
+| 1 | 위치 추정 (지도 · 두 로봇 AMCL) | 두 로봇의 `map_server`가 `active` |
+| 2 | 부우 Nav2 · 시작 절차 | 로그에 `시작 절차 READY`, `/robot1/start_ready` = `true` |
+| 3 | 펌킨 복귀 Nav2 · 시작 절차 | 로그에 `시작 절차 READY`, `/robot2/start_ready` = `true` |
+| 4 | 탐지 · 안전 게이트 · 게임 · 웹 서버 | 브라우저에서 웹 화면이 열림 |
+| 5 | 이동 허가 (시험용) | 게임 시작 |
 
 ```bash
-# 터미널 1: 위치 추정 · 탐지 · 게임 · 안전 · 부우 Nav2 · 웹 서버 전체
-ros2 launch tob_bringup system.launch.py
+# 터미널 0 (서버 PC, 한 번만): 로봇을 쓰는 동안 계속 켜 둡니다
+fastdds discovery --server-id 0 --ip-address 192.168.107.22 --port 11811
+#   확인: 두 로봇 데이터가 실제로 들어오는지 (Ctrl+C로 종료)
+ros2 topic hz /robot1/scan
+ros2 topic hz /robot2/scan
 
-# 터미널 2: 이동 허가 (시험용, 사람이 지켜볼 때만. Ctrl+C면 로봇 정지)
+# 터미널 1: 위치 추정
+ros2 launch tob_bringup localization.launch.py
+#   확인: 둘 다 active. AMCL의 "Please set the initial pose" 경고는 다음 단계 전까지 정상
+ros2 lifecycle get /robot1/map_server
+ros2 lifecycle get /robot2/map_server
+
+# 터미널 2: 부우 Nav2 + 시작 절차 (자동 언도킹 → 처음 위치 알림)
+ros2 launch tob_bringup navigation.launch.py
+#   확인: 로그에 "시작 절차 READY" 후
+timeout 5 ros2 topic echo /robot1/start_ready --once
+
+# 터미널 3: 펌킨 복귀 Nav2 + 시작 절차 (터미널 2가 READY가 된 뒤에 켭니다)
+ros2 launch tob_bringup pumpkin_nav2.launch.py
+#   확인: 로그에 "시작 절차 READY" 후
+timeout 5 ros2 topic echo /robot2/start_ready --once
+
+# 터미널 4: 나머지 전부. 이미 켠 부분은 반드시 false로 끕니다
+ros2 launch tob_bringup system.launch.py localization:=false navigation:=false pumpkin_nav2:=false
+
+# 터미널 5: 이동 허가 (시험용, 사람이 지켜볼 때만. Ctrl+C면 로봇 정지)
 ros2 launch tob_bringup test_safety.launch.py
 ```
+
+> ⚠️ 터미널 4에서 `localization:=false navigation:=false pumpkin_nav2:=false`를 빼먹으면 같은 노드가 두 번 떠서 오동작합니다. 실수했다면 터미널 4를 끄고 `ros2 node list`로 중복이 없어진 것을 확인한 뒤 다시 켭니다.
+
+- 한 단계에서 막히면 그 터미널만 `Ctrl+C`로 끄고 원인을 고친 뒤 다시 켭니다. 시작 절차가 `FAILED`일 때는 `ros2_ws/src/tob_control/README.md`의 "실패했을 때"를 봅니다.
+- 끌 때는 켠 순서의 반대(5 → 1)로 끕니다. 터미널 0의 디스커버리 서버는 계속 켜 둡니다.
+- 시작 절차는 켠 뒤 30초 안에 로봇의 `dock_status`를 받아야 합니다. 터미널 0의 `scan` 확인을 건너뛰지 않습니다.
+
 
 브라우저에서 **http://<서버 IP>:8000** → GAME START → 레벨 선택 → **Enter**
 
@@ -213,8 +259,8 @@ ros2 launch tob_bringup test_safety.launch.py
 | G | 개발 정보 |
 
 - RViz는 기본으로 꺼져 있습니다. 켜면 RViz 창 2개가 두 로봇의 LiDAR·코스트맵·TF를 Wi-Fi로 받아 네트워크가 끊길 수 있으니, 위치를 직접 확인할 때만 `rviz:=true`로 켭니다. 시작 위치는 `return_home_node`가 자동으로 알려 줍니다.
-- 레벨 지정: `level_path:=$TOB_REPO/ros2_ws/src/tob_game/config/levels/level2.yaml`
-- 일부만 실행: `localization` · `perception` · `robot` · `game` · `navigation` · `web`을 `:=false`로 끕니다.
+- 레벨 지정: 모든 터미널에서 `export TOB_LEVEL_PATH=$TOB_REPO/ros2_ws/src/tob_game/config/levels/level2.yaml`을 해 둡니다. 단계별 실행에서는 터미널마다 같은 레벨을 읽어야 시작 위치와 게임 규칙이 맞습니다. 한 번에 실행할 때는 `level_path:=...` 인자로도 됩니다.
+- 일부만 실행: `localization` · `perception` · `robot` · `game` · `navigation` · `pumpkin_nav2` · `web`을 `:=false`로 끕니다.
 - 로봇 없이 화면만 보기: `cd backend && MOCK=1 .venv/bin/python -m uvicorn app.main:app --port 8000`
 
 ## API
